@@ -53,6 +53,7 @@ for (const c of L.crew ?? [{ kind: L.machine ?? 'dozer', ...L.spawn }]) {
   else if (c.kind === 'skid') { const s = new SkidSteer(t); s.catcher = catchLoad; s.rockCatcher = catchRock; m = s; }
   else m = new Truck(t, c.kind as 'truck' | 'wagon');
   m.rocks = rocks; m.others = () => crew;
+  rocks.obstacles = () => crew;
   m.place(c.x, c.z, c.heading);
   all[c.kind] = m; crew.push(m);
 }
@@ -72,7 +73,8 @@ const pct = () => prog().map(p => Math.min(100, Math.floor(p / 0.9 * 100)));
 const cam = { fwd: new THREE.Vector2(-1, -1).normalize(), right: new THREE.Vector2(0.7071, -0.7071) };
 const IDLE: any = { tank: true, throttle: 0, turn: 0, moveX: 0, moveY: 0, cut: false, raise: false, gearUp: false, gearDown: false };
 const aim = new THREE.Vector3();
-let time = 0, won = -1, frames = 0, buried = 0;
+let time = 0, won = -1, frames = 0, buried = 0, maxRisk = 0;
+const rolledLog: string[] = [];
 const LIMIT = 900;
 
 function tick(active: Tracked | null, inp: any) {
@@ -81,6 +83,8 @@ function tick(active: Tracked | null, inp: any) {
   for (let i = 0; i < 3; i++) t.relax();
   time += 1 / 60; frames++;
   buried = Math.max(buried, ...crew.map(c => c.buriedRatio));
+  for (const c of crew) { maxRisk = Math.max(maxRisk, c.tipRisk); if (c.rolled && !rolledLog.includes(c.kind)) rolledLog.push(c.kind + '@' + time.toFixed(0)); if (c.rolled) c.rightItself(); }
+  rocks.update(1 / 60); rocks.events.length = 0;
   if (won < 0 && frames % 30 === 0 && prog().every(p => p >= 0.9)) won = time;
 }
 const done = () => won >= 0 || time > LIMIT;
@@ -169,6 +173,6 @@ function run(ops: any[]) {
 run(plan);
 // idle out a little so slumps settle, then judge
 for (let f = 0; f < 120 && won < 0; f++) tick(null, IDLE);
-console.log(`${id}: won=${won >= 0 ? won.toFixed(0) + 's' : 'NO'} t=${time.toFixed(0)} goals=${pct()} stuck=${stalls} maxBuried=${buried.toFixed(2)} par=${L.par}`);
+console.log(`${id}: won=${won >= 0 ? won.toFixed(0) + 's' : 'NO'} t=${time.toFixed(0)} goals=${pct()} stuck=${stalls} maxBuried=${buried.toFixed(2)} maxTip=${maxRisk.toFixed(2)} rolled=[${rolledLog}] par=${L.par}`);
 if (V) { console.log('rocks', rocks.list.map(r => `(${r.x.toFixed(1)},${r.z.toFixed(1)} r${r.r}${r.held ? ' held' : ''})`).join(' ')); for (const c of crew) console.log(c.kind, c.pos.x.toFixed(2), c.pos.y.toFixed(2), 'hd', c.heading.toFixed(2)); }
 if (process.env.PROFILE) { const z = +process.env.PROFILE; const j = Math.round(t.gi(z)); let row = ''; for (let x = -0.5; x <= 4.6; x += 0.3) row += t.h[t.idx(Math.round(t.gi(x)), j)].toFixed(2) + ' '; console.log('profile z=' + z, row); }

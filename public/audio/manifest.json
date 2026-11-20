@@ -12,7 +12,10 @@
   "tip.m4a",
   "plop",
   "slide",
-  "slide_2"
+  "slide_2",
+  "rock",
+  "rock_2",
+  "grind"
  ],
  "small": [
   "engine",
@@ -24,7 +27,10 @@
   "slide",
   "tip",
   "place",
-  "reverse"
+  "reverse",
+  "rock",
+  "rock_2",
+  "grind"
  ],
  "big": [
   "engine",
@@ -36,6 +42,9 @@
   "slide",
   "tip",
   "place",
-  "reverse"
+  "reverse",
+  "rock",
+  "rock_2",
+  "grind"
  ]
 }

@@ -70,6 +70,16 @@ export class Excavator extends Tracked {
 
   protected pivots() { return { body: this.body, house: this.house, boom: this.boomPivot, stick: this.stickPivot, bucket: this.bucketPivot }; }
   protected modelDims() { return { L1, L2 }; }
+  /** arm out and a loaded bucket raise the centre of mass: less lean before it goes */
+  protected tipLimits() {
+    const out = Math.max(0, this.reach - 1.0) * 0.12 + (this.fill / 0.03) * 0.06 + (this.held ? 0.08 : 0);
+    return { roll: 0.58 - out, pitch: 0.66 - out };
+  }
+  protected onRolled() {
+    if (this.held && this.rocks) { this.rocks.drop(this.held, this.bucket.x, this.bucket.z, 1); this.held = null; }
+    this.fill = 0;
+  }
+
   protected cabFacesBack() { return Math.abs(wrap(this.houseYaw - this.heading)) > Math.PI / 2; }
 
   protected onPlace() {

@@ -8,13 +8,14 @@ import { Tracked } from './machine';
 import { Particles } from './fx';
 import { Sticks } from './sticks';
 import { Rocks } from './rocks';
+import { Cockpit } from './cockpit';
 import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
 import { mat } from './machine';
 import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
-import { ensureAudio, engine, sfx, setPack, sand } from './audio';
+import { ensureAudio, engine, sfx, setPack, sand, rockHit, grind } from './audio';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -29,6 +30,9 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8fc7e3);
 scene.fog = new THREE.Fog(0x8fc7e3, 22, 45);
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
+const cockpit = new Cockpit();
+camera.add(cockpit.group);
+scene.add(camera);
 scene.add(new THREE.HemisphereLight(0xdff2ff, 0x8a6a3a, 0.9));
 const sun = new THREE.DirectionalLight(0xfff1d6, 3.0);
 sun.position.set(-8, 9, 3);
@@ -139,6 +143,7 @@ scene.add(sticks.group);
 const rocks = new Rocks(terrain, wallTop);
 scene.add(rocks.group);
 for (const mc of ALL) mc.rocks = rocks;
+rocks.obstacles = () => crew;
 excavator.rockCatcher = (x, z, y, r) => haulers().some(h => h.catchRock(x, z, y, r));
 skid.rockCatcher = excavator.rockCatcher;
 let prevCut = false, prevRaise = false;
@@ -431,6 +436,35 @@ function lose() {
   $('bMenu').onclick = openMenu;
 }
 
+/** a real-machine accident ends the job (toys just get picked back up) */
+function crash(reason: string) {
+  if (!level || state !== 'play') return;
+  state = 'result';
+  sfx.stall();
+  shake = Math.max(shake, 0.3); rumble(1, 1, 600);
+  if (award(save, 'wrecked')) { store(save); toast(`${PATCHES.wrecked.icon} Patch: ${PATCHES.wrecked.name}`); }
+  $('resultPanel').innerHTML = `
+    <div class="logo" style="font-size:44px">WRECKED!</div>
+    <p>${reason} On a real site that's the end of the shift. Keep off faces steeper than the sand's natural slope, carry loads low, and never dig under a boulder you're standing below.</p>
+    <p><button class="btn" id="bRetry">Retry</button><button class="btn" id="bMenu">Menu</button></p>`;
+  $('result').classList.add('show');
+  $('bRetry').onclick = () => startLevel(level!);
+  $('bMenu').onclick = openMenu;
+}
+
+/** machines that have gone over: toys get righted by the kid, real ones end the job */
+function rollovers() {
+  for (const c of crew) {
+    if (!c.rolled) continue;
+    if (theme.id === 'Sandbox') {
+      if (performance.now() - c.rolledAt > 1600) { c.rightItself(); toast('🤚 Oops! Back on its tracks.'); time += 3; }
+    } else if (performance.now() - c.rolledAt > 900) {
+      crash(`The ${c.title.toLowerCase()} rolled over.`);
+      return;
+    }
+  }
+}
+
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 const MACHINES = [
@@ -525,6 +559,8 @@ function juiceFor(m: Tracked, dt: number) {
       fx.clods(e.x, e.y, e.z, 1, -e.dx, -e.dz, 0.5);
       if (time > tipSoundAt) { sfx.tip(); tipSoundAt = time + 1.2; }
       if (Math.random() < 0.25) { const gy = terrain.heightAt(e.x, e.z); fx.dust(e.x, gy, e.z, 2, 0.7); sfx.plop(0.2); }
+    } else if (e.type === 'roll') {
+      rockHit(0.6); sfx.clunk(); fx.dust(e.x, e.y, e.z, 14, 1.4); shake = Math.max(shake, 0.22); rumble(1, 0.8, 500);
     } else if (e.type === 'horn') {
       sfx.horn();
     }
@@ -558,6 +594,29 @@ function juiceFor(m: Tracked, dt: number) {
     }
   }
   if (load > 1 && Math.random() < dt * 4) rumble(0.25, 0.1, 100);
+}
+
+/** stones: thuds, cracks and dust by impact energy; a rock that runs into a machine hurts it */
+function rockFx() {
+  for (const e of rocks.events) {
+    rockHit(e.energy);
+    const big = Math.min(1, e.energy * 4);
+    if (e.energy > 0.01) {
+      fx.dust(e.x, e.y, e.z, 2 + Math.floor(big * 6), 0.5 + big, undefined, 0.05 + big * 0.05);
+      shake = Math.max(shake, Math.min(0.2, e.energy * 0.6));
+      rumble(Math.min(1, e.energy * 3), 0.3, 120 + big * 200);
+    }
+    if (e.kind === 'rock' && e.energy > 0.05) fx.clods(e.x, e.y + 0.1, e.z, 3, 0, 0, 0.8);
+    if (e.kind === 'machine') rockStrike(e.energy);
+  }
+  rocks.events.length = 0;
+}
+let hurt = 0;
+function rockStrike(energy: number) {
+  // the job-site rule: getting hit by a rolling boulder is how you get hurt
+  hurt += energy;
+  shake = Math.max(shake, 0.25);
+  if (theme.id === 'Job Site' && energy > 0.15) crash('A boulder rolled into your machine.');
 }
 
 // ---------- main loop ----------
@@ -650,6 +709,9 @@ function frame(now: number) {
       wasBlocked = m.blocked;
       juice(dt);
       let moved = 0;
+      rocks.update(dt);
+      rockFx();
+      rollovers();
       if (crew.includes(dozer)) dozer.markBlade(terrain.block); else terrain.block.fill(0);
       for (let i = 0; i < 3; i++) moved += terrain.relax();
       // sand you can hear: slumping plus whatever the blades and buckets are moving, per second
@@ -698,6 +760,8 @@ function frame(now: number) {
     : 'BUILDING · mouse aim · LMB plant / pick up · Q/E rotate · RMB or F done';
   if (state === 'play') {
     if (m.hint.startsWith('STALLED')) showMsg('STALLED!<small>' + m.hint.slice(9) + '</small>', 0.2);
+    else if (m.rolled) showMsg(theme.id === 'Sandbox' ? 'OOPS!<small>It tipped over</small>' : 'ROLLED!', 0.2);
+    else if (m.tipRisk > 0.85 || m.tipLean > 0.1) showMsg('<small>⚠ Tipping! Ease off the slope / lower the load</small>', 0.2);
     else if (m.buriedRatio > 0.45) showMsg('<small>Sand is coming down on you — move!</small>', 0.2);
     else if (m.hint) showMsg(`<small>${m.hint}</small>`, 0.2);
   }
@@ -705,6 +769,7 @@ function frame(now: number) {
   if (toastQ.length && toastT <= 0) { const t = $('toast'); t.textContent = toastQ.shift()!; t.style.opacity = '1'; toastT = 2.5; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = '0'; }
   sand(state === 'play' ? sandRate : 0, state === 'play' && focused);
+  grind(state === 'play' ? rocks.scrape : 0, state === 'play' && focused);
   engine(m.rpm, m === dozer ? dozer.load : m === skid ? skid.load : 0, state === 'play' && focused, m.v < -0.05);
 
   // camera
@@ -730,6 +795,8 @@ function frame(now: number) {
   camera.lookAt(camTarget);
   let wantFov = 38;
   const cabless = theme.id === 'Sandbox' || m.kind === 'wagon';
+  cockpit.group.visible = fpv && !cabless;
+  if (cockpit.group.visible) cockpit.update(dt, m, inp, theme.id);
   if (fpv) {
     m.mesh.updateMatrixWorld(true);
     if (cabless) {
