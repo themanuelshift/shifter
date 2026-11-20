@@ -51,6 +51,8 @@ export function ensureAudio() {
 export function attachContext(c0: BaseAudioContext) {
   ctx = c0;
   kForm = [];
+  // nodes from a previous context can't be reused: drop every cached loop and bus
+  resetNodes();
   master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
   const c = ctx;
   const osc = (type: OscillatorType, f: number) => { const o = c.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
@@ -516,6 +518,23 @@ function pitchShift(b: AudioBuffer, k: number): AudioBuffer {
   return out;
 }
 
+function levelRms(b: AudioBuffer, target: number): AudioBuffer {
+  const d = b.getChannelData(0);
+  let a = 0; for (let i = 0; i < d.length; i++) a += d[i] * d[i];
+  const rms = Math.sqrt(a / Math.max(1, d.length));
+  if (rms < 1e-5) return b;
+  const g = Math.min(6, target / rms);
+  for (let c = 0; c < b.numberOfChannels; c++) { const x = b.getChannelData(c); for (let i = 0; i < x.length; i++) x[i] = Math.max(-1, Math.min(1, x[i] * g)); }
+  return b;
+}
+
+function resetNodes() {
+  grains = []; nextGrain = 0; loopGain = null; loopPack = null;
+  sandSrc = null; sandGain = null; sandPack = null; sandLevel = 0;
+  grindSrc = null; grindGain = null; grindPack = null; grindLevel = 0;
+  revSrc = null; revGain = null; cur = null;
+}
+
 /** cut leading/trailing silence so voice clips land on the beat */
 function trim(b: AudioBuffer): AudioBuffer {
   if (!ctx) return b;
@@ -550,6 +569,8 @@ export async function loadManifest() {
         let buf = trim(await ctx.decodeAudioData(await res.arrayBuffer()));
         if (p === 'kid' && ev.endsWith('.m4a') && voicePitch !== 1) buf = pitchShift(buf, voicePitch);
         const key = ev.replace(/\.[a-z0-9]+$/, '').replace(/_\d+$/, '') as Ev;
+        // continuous beds are levelled by loudness (RMS), not peak, so every pack's engine sits at the same level
+        if (key === 'engine' || key === 'struggle' || key === 'grind' || key === 'slide') buf = levelRms(buf, key === 'slide' ? 0.12 : 0.2);
         ((overrides[p as Pack] ??= {})[key] ??= []).push(buf);
       }
     }

@@ -32,7 +32,7 @@ window.renderPack = async (pack) => {
   const buf = await oc.startRendering();
   const d = buf.getChannelData(0);
   let peak = 0; for (const v of d) peak = Math.max(peak, Math.abs(v));
-  const gain = peak > 0 ? 0.9 / peak : 1;
+  const gain = window.noNorm ? 1 : peak > 0 ? 0.9 / peak : 1;
   const out = new DataView(new ArrayBuffer(44 + d.length * 2));
   const w = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
   w(0, 'RIFF'); out.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
