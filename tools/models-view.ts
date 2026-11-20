@@ -43,7 +43,7 @@ show.forEach(([, m], i) => {
     a.house.rotation.y = tip ? 0.5 : 0;
     a.boomPivot.rotation.x = tip ? -0.75 : -0.45; a.stickPivot.rotation.x = tip ? 0.9 : 1.55; a.bucketPivot.rotation.x = tip ? 0.3 : 0.4;
   }
-  if (m instanceof SkidSteer) { a.arms.rotation.x = tip ? -1.0 : 0.09; a.bucketG.rotation.x = -a.arms.rotation.x - 0.3; }
+  if (m instanceof SkidSteer) { a.arms.rotation.x = tip ? -1.05 : 0.094; a.bucketG.rotation.x = -a.arms.rotation.x - (tip ? -0.9 : 0.36) + 0.1; }
   if (m instanceof Truck && tip) a.bed.rotation.x = -0.8;
   if (m instanceof Dozer && tip) a.bladeMesh.position.y = 0.2;
   if (!tip && a.load3d) a.load3d.visible = false;

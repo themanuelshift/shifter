@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bx, rbx, cyl, rod, prism, track, marker, part, mat, pm } from './kit';
+import { bx, rbx, cyl, rod, prism, track, marker, cabEye, part, mat, pm } from './kit';
 import type { Parts, Dims, Tier } from './index';
 
 const AX = -0.05;   // the arm runs just right of centre (the cab sits on the left)
@@ -41,6 +41,7 @@ export function excavatorModel(tier: Tier, d: Dims['excavator']): Parts {
     cyl(house, 0.04, 0.14, pm.red, -0.2, 0.3, -0.2, 'y', 8);
     cyl(house, 0.055, 0.03, pm.black, -0.2, 0.38, -0.2, 'y', 8);
     marker(house, 'stack', -0.2, 0.4, -0.2);
+    cabEye(house, 0.16, 0.45, 0.15, 0.1, 0.18, 1.2);
     prism(boom, boomProfile(L1, 0.15, 0.12), 0.14, mat.yellow, AX);
     for (const z of [0, L1]) cyl(boom, 0.06, 0.18, pm.red, AX, 0, z, 'x', 10);
     prism(stick, stickProfile(L2, 0.11), 0.11, mat.yellow, AX);
@@ -72,6 +73,7 @@ export function excavatorModel(tier: Tier, d: Dims['excavator']): Parts {
     bx(house, 0.05, 0.03, 0.02, pm.lamp, 0.24, 0.56, 0.2);
     cyl(house, 0.018, 0.12, mat.dark, -0.18, 0.24, -0.24, 'y', 6);
     marker(house, 'stack', -0.18, 0.31, -0.24);
+    cabEye(house, 0.12, 0.44, 0.08, 0.1, 0.15, 1.2);
     prism(boom, boomProfile(L1, 0.09, 0.1), 0.08, mat.yellow, AX);
     rod(boom, 0.02, mat.steel, [AX, -0.05, 0.08], [AX, 0.06, 0.55]);              // boom ram
     for (const z of [0, L1]) cyl(boom, 0.035, 0.11, mat.steel, AX, 0, z, 'x', 8);
@@ -108,6 +110,7 @@ export function excavatorModel(tier: Tier, d: Dims['excavator']): Parts {
   for (const z of [0.2, -0.02, -0.25]) rod(house, 0.01, mat.steel, [-0.3, 0.26, z], [-0.3, 0.38, z]);
   cyl(house, 0.024, 0.18, mat.dark, -0.2, 0.33, -0.2, 'y', 6);
   marker(house, 'stack', -0.2, 0.43, -0.2);
+  cabEye(house, 0.17, 0.41, 0.2, 0.1, 0.18, 1.2);
   bx(house, 0.18, 0.12, 0.18, mat.dark, AX, 0.08, 0.24);                          // boom foot
   prism(boom, boomProfile(L1, 0.12, 0.13), 0.11, mat.yellow, AX);
   for (const s of [1, -1]) rod(boom, 0.024, mat.steel, [AX + s * 0.075, -0.1, 0.06], [AX + s * 0.075, 0.03, 0.5]);  // twin boom rams

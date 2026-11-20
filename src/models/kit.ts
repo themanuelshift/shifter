@@ -112,3 +112,8 @@ export function marker(p: P, name: string, x: number, y: number, z: number) {
 
 /** a fresh named group */
 export function part(name: string) { const g = new THREE.Group(); g.name = name; return g; }
+
+/** operator's eye (first-person cab camera) and the point it looks at: empties named `eye` and `eyeLook` */
+export function cabEye(p: P, x: number, y: number, z: number, lx: number, ly: number, lz: number) {
+  marker(p, 'eye', x, y, z); marker(p, 'eyeLook', lx, ly, lz);
+}

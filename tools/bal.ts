@@ -1,0 +1,174 @@
+// Headless balance harness: runs a scripted plan for any job with any crew.
+// usage: npx tsx tools/bal.ts <levelId> [planFile.json] [v]
+// Plan ops (machine kinds: dozer | excavator | truck | wagon | skid):
+//   ["go", kind, x, z, gear, blade]      drive forward to a point (blade: 1 cut/bucket down, 0 float, -1 lift)
+//   ["back", kind, x, z, gear, blade]    reverse to a point
+//   ["dig", x, z]                        excavator: scoop at a point until the bucket is full
+//   ["dump", x, z]                       excavator: swing to a point and dump
+//   ["tip", kind]                        truck/wagon: tip the bed until empty
+//   ["skiddump"]                         skid steer: lift and hold until the bucket is empty
+//   ["stick", x, z, ang]                 plant a wall
+//   ["rep", n, [ops...]]                 repeat
+import { readFileSync, existsSync } from 'fs';
+import * as THREE from 'three';
+import { Terrain } from '../src/terrain';
+import { Dozer } from '../src/dozer';
+import { Excavator } from '../src/excavator';
+import { Truck } from '../src/truck';
+import { SkidSteer } from '../src/skid';
+import { Rocks } from '../src/rocks';
+import { Sticks } from '../src/sticks';
+import { Tracked } from '../src/machine';
+import { LEVELS, GRID, CELL } from '../src/levels';
+
+const [id, planArg, verb] = process.argv.slice(2); (globalThis as any).DBG = verb === 'v';
+const L = LEVELS.find(l => l.id === id)!;
+const planPath = planArg ?? `tools/plans/${id}.json`;
+const plan = JSON.parse(existsSync(planPath) ? readFileSync(planPath, 'utf8') : planArg);
+const V = verb === 'v';
+
+const t = new Terrain(GRID, CELL);
+L.build(t);
+const wallTop = new Float32Array(GRID * GRID);
+for (const w of L.walls) {
+  t.markSolidRect(w.x0, w.z0, w.x1, w.z1);
+  for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const x = t.wx(i), z = t.wz(j); if (x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1) wallTop[t.idx(i, j)] = w.h; }
+}
+for (let i = 0; i < 400; i++) if (t.relax() < 1e-3) break;
+const rocks = new Rocks(t, wallTop);
+for (const [x, z, r] of L.rocks ?? []) rocks.add(x, z, r);
+const sticks = new Sticks(t, wallTop); sticks.reset(L.sticks ?? 0);
+
+const solidTop = (x: number, z: number) => { const i = Math.round(t.gi(x)), j = Math.round(t.gi(z)); if (!t.inBounds(i, j)) return 2; const k = t.idx(i, j); return t.solid[k] ? wallTop[k] : null; };
+const all: Record<string, Tracked> = {};
+const crew: Tracked[] = [];
+const haulers = () => crew.filter((c): c is Truck => c instanceof Truck);
+const bedTop = (x: number, z: number) => { for (const h of haulers()) { const y = h.bedTop(x, z); if (y !== null) return y; } return null; };
+const catchLoad = (x: number, z: number, y: number, v: number) => { for (const h of haulers()) { const g = h.catchLoad(x, z, y, v); if (g > 0) return g; } return 0; };
+const catchRock = (x: number, z: number, y: number, r: any) => haulers().some(h => h.catchRock(x, z, y, r));
+for (const c of L.crew ?? [{ kind: L.machine ?? 'dozer', ...L.spawn }]) {
+  let m: Tracked;
+  if (c.kind === 'dozer') m = new Dozer(t);
+  else if (c.kind === 'excavator') { const e = new Excavator(t, (x, z) => solidTop(x, z) ?? bedTop(x, z)); e.catcher = catchLoad; e.rockCatcher = catchRock; m = e; }
+  else if (c.kind === 'skid') { const s = new SkidSteer(t); s.catcher = catchLoad; s.rockCatcher = catchRock; m = s; }
+  else m = new Truck(t, c.kind as 'truck' | 'wagon');
+  m.rocks = rocks; m.others = () => crew;
+  m.place(c.x, c.z, c.heading);
+  all[c.kind] = m; crew.push(m);
+}
+
+// goals, same rules as the game
+const zone = (g: any, k: number) => { const i = k % GRID, j = (k / GRID) | 0, x = t.wx(i), z = t.wz(j); return x >= g.x0 && x <= g.x1 && z >= g.z0 && z <= g.z1; };
+const err = (g: any) => {
+  if (g.type === 'rocks') return rocks.list.filter(r => !r.held && r.x >= g.x0 && r.x <= g.x1 && r.z >= g.z0 && r.z <= g.z1).length;
+  let e = 0;
+  for (let k = 0; k < t.h.length; k++) { if (t.solid[k] || !zone(g, k)) continue; e += g.type === 'fill' ? Math.max(0, g.target - t.h[k]) : Math.max(0, t.h[k] - g.target); }
+  return e;
+};
+const base = L.goals.map(err);
+const prog = () => L.goals.map((g, i) => { const e = err(g); return g.type === 'rocks' ? (e === 0 ? 1 : 0.9 * (1 - e / base[i])) : Math.max(0, 1 - e / base[i]); });
+const pct = () => prog().map(p => Math.min(100, Math.floor(p / 0.9 * 100)));
+
+const cam = { fwd: new THREE.Vector2(-1, -1).normalize(), right: new THREE.Vector2(0.7071, -0.7071) };
+const IDLE: any = { tank: true, throttle: 0, turn: 0, moveX: 0, moveY: 0, cut: false, raise: false, gearUp: false, gearDown: false };
+const aim = new THREE.Vector3();
+let time = 0, won = -1, frames = 0, buried = 0;
+const LIMIT = 900;
+
+function tick(active: Tracked | null, inp: any) {
+  for (const c of crew) c.update(1 / 60, c === active ? inp : IDLE, cam, false, c === all.excavator ? aim : null);
+  if (all.dozer) (all.dozer as Dozer).markBlade(t.block); else t.block.fill(0);
+  for (let i = 0; i < 3; i++) t.relax();
+  time += 1 / 60; frames++;
+  buried = Math.max(buried, ...crew.map(c => c.buriedRatio));
+  if (won < 0 && frames % 30 === 0 && prog().every(p => p >= 0.9)) won = time;
+}
+const done = () => won >= 0 || time > LIMIT;
+
+function stickToward(m: Tracked, x: number, z: number, reverse: boolean) {
+  const dx = x - m.pos.x, dz = z - m.pos.y, d = Math.hypot(dx, dz);
+  let wx = dx / d, wz = dz / d;
+  if (!reverse) {
+    const want = Math.atan2(wx, wz); let diff = want - m.heading;
+    while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
+    if (Math.abs(diff) > 1.6) { const a = m.heading + Math.sign(diff) * 1.5; wx = Math.sin(a); wz = Math.cos(a); }
+  }
+  return { tank: false, moveX: wx * cam.right.x + wz * cam.right.y, moveY: wx * cam.fwd.x + wz * cam.fwd.y };
+}
+
+function drive(kind: string, x: number, z: number, gear: number, blade: number, reverse: boolean) {
+  const m = all[kind];
+  let stuck = 0;
+  for (let f = 0; f < 60 * 25 && !done(); f++) {
+    if (Math.hypot(x - m.pos.x, z - m.pos.y) < 0.12) return;
+    tick(m, { ...IDLE, ...stickToward(m, x, z, reverse), cut: blade === 1, raise: blade === -1, gearUp: m.gear < gear, gearDown: m.gear > gear });
+    if (Math.abs(m.v) < 0.04) stuck++; else stuck = 0;
+    if (stuck > 90) { stalls++; if (V) console.log('  stuck', kind, 'at', m.pos.x.toFixed(2), m.pos.y.toFixed(2), '->', x, z, 'gear', m.gear, 'load', (m as any).load?.toFixed?.(2)); return; }
+  }
+}
+let stalls = 0;
+
+function run(ops: any[]) {
+  for (const op of ops) {
+    if (done()) return;
+    const [k] = op;
+    if (k === 'go' || k === 'back') drive(op[1], op[2], op[3], op[4] ?? 0, op[5] ?? 0, k === 'back');
+    else if (k === 'dig') {
+      const e = all.excavator as Excavator; aim.set(op[1], 0, op[2]);
+      for (let f = 0; f < 120; f++) tick(e, IDLE);                       // swing over first
+      for (let f = 0; f < 600 && e.fill < 0.0299 && !done(); f++) tick(e, { ...IDLE, cut: true, gearDown: e.gear > 0 });
+    } else if (k === 'dump') {
+      const e = all.excavator as Excavator; aim.set(op[1], 0, op[2]);
+      for (let f = 0; f < 120; f++) tick(e, IDLE);
+      for (let f = 0; f < 600 && e.fill > 0 && !done(); f++) tick(e, { ...IDLE, raise: true });
+    } else if (k === 'push') {
+      // ["push", kind, rockIndex, dirX, dirZ, gear]: line up behind a rock and shove it until it's off the zone
+      const m = all[op[1]], r = rocks.list[op[2]], gear = op[5] ?? 0;
+      const g = L.goals.find(g => g.type === 'rocks')!;
+      let dx = op[3], dz = op[4];
+      if (!dx && !dz) { // auto: shortest way off the zone
+        const opts = [[r.x - g.x0, -1, 0], [g.x1 - r.x, 1, 0], [r.z - g.z0, 0, -1], [g.z1 - r.z, 0, 1]].sort((a, b) => a[0] - b[0]);
+        dx = opts[0][1]; dz = opts[0][2];
+      }
+      const out = () => r.held || r.x < g.x0 - 0.35 || r.x > g.x1 + 0.35 || r.z < g.z0 - 0.35 || r.z > g.z1 + 0.35;
+      if (out()) continue;
+      drive(op[1], r.x - dx * 1.5, r.z - dz * 1.5, 2, -1, false);
+      drive(op[1], r.x - dx * 1.1, r.z - dz * 1.1, 0, -1, false);
+      let stuck = 0;
+      for (let f = 0; f < 60 * 20 && !out() && !done(); f++) {
+        const tx = r.x + dx * 0.4, tz = r.z + dz * 0.4;
+        tick(m, { ...IDLE, ...stickToward(m, tx, tz, false), cut: m.kind === 'skid', gearUp: m.gear < gear, gearDown: m.gear > gear });
+        if (Math.abs(m.v) < 0.04) stuck++; else stuck = 0;
+        if (stuck > 90) { stalls++; break; }
+      }
+      drive(op[1], m.pos.x - dx * 0.7, m.pos.y - dz * 0.7, 1, -1, true);
+      if (m.kind === 'skid') run([['skiddump']]);
+    } else if (k === 'dumpbed') {
+      const e = all.excavator as Excavator, h = all[op[1]] as Truck;
+      const fm = (h.bf0 + h.bf1) / 2, sn = Math.sin(h.heading), cs = Math.cos(h.heading);
+      aim.set(h.pos.x + sn * fm, 0, h.pos.y + cs * fm);
+      for (let f = 0; f < 120; f++) tick(e, IDLE);
+      for (let f = 0; f < 600 && e.fill > 0 && !done(); f++) tick(e, { ...IDLE, raise: true });
+    } else if (k === 'tip') {
+      const h = all[op[1]] as Truck;
+      for (let f = 0; f < 600 && (h.fill > 0 || h.bedRocks.length) && !done(); f++) tick(h, { ...IDLE, raise: true });
+      for (let f = 0; f < 50; f++) tick(h, IDLE);
+    } else if (k === 'skiddump') {
+      const s = all.skid as SkidSteer;
+      const before = s.fill;
+      for (let f = 0; f < 300 && (s.fill > 0 || s.held) && !done(); f++) tick(s, { ...IDLE, raise: true });
+      for (let f = 0; f < 40; f++) tick(s, IDLE);
+      if (process.env.TRACE) console.log('   dumped', (before / 0.045).toFixed(2), '-> fill', (s.fill / 0.045).toFixed(2), 'goal', pct(), 'skid', s.pos.x.toFixed(2), s.pos.y.toFixed(2), 'hd', s.heading.toFixed(2));
+    } else if (k === 'stick') {
+      sticks.building = true; sticks.ang = op[3]; const m = crew[0]; sticks.aimAt(op[1], op[2], 0, m.pos.x, m.pos.y);
+      const r = sticks.act(); if (!r && V) console.log('stick failed at', op[1], op[2], sticks.mode);
+      sticks.building = false;
+    } else if (k === 'rep') for (let n = 0; n < op[1] && !done(); n++) { run(op[2]); if (V) console.log(`  rep ${n + 1} t=${time.toFixed(0)} ${pct()}`); }
+  }
+}
+run(plan);
+// idle out a little so slumps settle, then judge
+for (let f = 0; f < 120 && won < 0; f++) tick(null, IDLE);
+console.log(`${id}: won=${won >= 0 ? won.toFixed(0) + 's' : 'NO'} t=${time.toFixed(0)} goals=${pct()} stuck=${stalls} maxBuried=${buried.toFixed(2)} par=${L.par}`);
+if (V) { console.log('rocks', rocks.list.map(r => `(${r.x.toFixed(1)},${r.z.toFixed(1)} r${r.r}${r.held ? ' held' : ''})`).join(' ')); for (const c of crew) console.log(c.kind, c.pos.x.toFixed(2), c.pos.y.toFixed(2), 'hd', c.heading.toFixed(2)); }
+if (process.env.PROFILE) { const z = +process.env.PROFILE; const j = Math.round(t.gi(z)); let row = ''; for (let x = -0.5; x <= 4.6; x += 0.3) row += t.h[t.idx(Math.round(t.gi(x)), j)].toFixed(2) + ' '; console.log('profile z=' + z, row); }

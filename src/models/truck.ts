@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bx, rbx, cyl, rod, prism, track, wheel, marker, part, mat, pm } from './kit';
+import { bx, rbx, cyl, rod, prism, track, wheel, marker, cabEye, part, mat, pm } from './kit';
 import type { Parts, Dims, Tier } from './index';
 
 /** open-backed tipper body. Bed-local: hinge at origin, floor runs forward to L, walls wallH tall. */
@@ -36,6 +36,7 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
     rbx(body, 0.78, 0.08, 0.08, 0.03, pm.black, 0, 0.25, 0.77);                   // bumper
     cyl(body, 0.035, 0.24, pm.chrome, 0.3, 0.58, 0.18, 'y', 8);
     marker(body, 'stack', 0.3, 0.71, 0.18);
+    cabEye(body, 0, 0.58, 0.36, 0, 0.3, 1.8);
     tipper(bed, L, HW, H, pm.red, { round: true });
     rbx(bed, HW * 2 + 0.1, 0.05, 0.36, 0.02, pm.red, 0, H + 0.06, L + 0.16);      // big cab guard over the cab
     for (const s of [1, -1]) { bx(bed, 0.005, 0.05, L * 0.6, pm.white, s * (HW + 0.042), H * 0.55, L / 2); }
@@ -62,6 +63,7 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
     rod(body, 0.02, mat.steel, [0, 0.27, 0.0], [0, 0.4, -0.25]);                  // tip ram
     cyl(body, 0.018, 0.12, mat.dark, 0.18, 0.52, 0.3, 'y', 6);
     marker(body, 'stack', 0.18, 0.58, 0.3);
+    cabEye(body, 0, 0.92, 0.5, 0, 0.3, 1.8);
     // skip: flared steel hopper, tall front, low tipping lip at the back
     tipper(bed, L, HW, H, mat.yellow, { flare: 0.18, head: H + 0.08 });
     prism(bed, [[0, 0], [-0.1, 0.12], [-0.1, 0.14], [0.02, 0.04]], HW * 2 + 0.06, mat.yellow);
@@ -92,11 +94,12 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
   bx(body, 0.28, 0.2, 0.24, mat.glass, 0.25, 0.68, 0.52);                        // cab (left)
   for (const x of [0.38, 0.12]) for (const z of [0.63, 0.41]) bx(body, 0.02, 0.2, 0.02, mat.yellow, x, 0.68, z);
   bx(body, 0.3, 0.03, 0.26, mat.yellow, 0.25, 0.795, 0.52);
-  cyl(body, 0.03, 0.04, pm.beacon, 0.3, 0.83, 0.46, 'y', 8);
+  cyl(body, 0.03, 0.04, pm.beacon, -0.42, 0.69, 0.69, 'y', 8);                 // beacon on the deck rail post
   bx(body, 0.03, 0.1, 0.05, mat.dark, 0.45, 0.68, 0.66);                         // mirror
   bx(body, 0.2, 0.14, 0.2, mat.yellow, -0.22, 0.64, 0.5);                        // air cleaner / hood
   cyl(body, 0.026, 0.16, mat.dark, -0.3, 0.75, 0.44, 'y', 6);
   marker(body, 'stack', -0.3, 0.84, 0.44);
+  cabEye(body, 0.25, 0.71, 0.58, 0.2, 0.35, 1.8);
   for (const s of [1, -1]) rod(body, 0.03, mat.steel, [s * 0.16, 0.24, 0.12], [s * 0.18, 0.4, -0.2]);   // hoist rams
   // dump body: heavy plates, ribbed sides, rock-box floor and a canopy over the cab
   tipper(bed, L, HW, H, mat.yellow, { head: H + 0.12 });
@@ -105,8 +108,8 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
     bx(bed, 0.05, 0.04, L + 0.02, mat.yellow, s * (HW + 0.05), H + 0.03, L / 2);     // top rail
   }
   bx(bed, HW * 2 + 0.16, 0.05, 0.08, mat.dark, 0, -0.01, 0.08);                    // hinge beam
-  bx(bed, HW * 2 + 0.12, 0.03, 0.46, mat.yellow, 0, H + 0.18, L + 0.22);           // canopy
-  for (const s of [1, -1]) prism(bed, [[L, H + 0.04], [L, H + 0.18], [L + 0.45, H + 0.18], [L + 0.45, H + 0.15]], 0.03, mat.yellow, s * (HW + 0.03));
+  bx(bed, HW * 2 + 0.12, 0.03, 0.46, mat.yellow, 0, H + 0.29, L + 0.22);           // canopy, clear of the cab roof
+  for (const s of [1, -1]) prism(bed, [[L, H + 0.04], [L, H + 0.29], [L + 0.45, H + 0.29], [L + 0.45, H + 0.26]], 0.03, mat.yellow, s * (HW + 0.03));
   return { body, bed };
 }
 

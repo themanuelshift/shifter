@@ -36,6 +36,8 @@ export class Dozer extends Tracked {
     super(t);
     this.footprint = [[0.5, 0.4], [0.5, -0.4], [-0.5, 0.35], [-0.5, -0.35], [0.7, 0.42], [0.7, -0.42], [0, 0.36], [0, -0.36]];
     // visuals come from src/models; the blade pivot sits at the back of the blade, gameplay lifts it
+    this.eye.position.set(0, 0.6, 0.07); this.body.add(this.eye);          // defaults; models move these to their cab
+    this.eyeLook.position.set(0, 0.25, 1.3); this.body.add(this.eyeLook);
     this.bladeMesh.position.set(0, 0, BLADE_F0 + 0.03);
     this.body.add(this.bladeMesh);
   }

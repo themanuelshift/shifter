@@ -54,7 +54,7 @@ export const LEVELS: Level[] = [
     blurb: "Little brother dug a ditch right across the toy car road. Push the big pile in and bridge it.",
     tier: 'Sandbox',
     needXp: 0,
-    par: 95,
+    par: 85,
     spawn: { x: -4.6, z: 1.4, heading: Math.PI / 2 },
     walls: frame(),
     goals: [{ type: 'fill', x0: -0.5, z0: -1.1, x1: 0.5, z1: 1.1, target: 0.42, label: 'Fill the ditch' }],
@@ -72,11 +72,11 @@ export const LEVELS: Level[] = [
     blurb: "The action figures want a swimming pool. Dig it out — but that sand mountain will cave in where the popsicle-stick wall ends. You've got 2 spare sticks — plant them first (F).",
     tier: 'Sandbox',
     needXp: 40,
-    par: 200,
+    par: 170,
     sticks: 2,
     spawn: { x: -4, z: 3.5, heading: Math.PI / 2 },
     walls: [...frame(), { x0: -1.2, z0: -1.75, x1: 1.6, z1: -1.6, h: 1.1, kind: 'stick' }],
-    goals: [{ type: 'clear', x0: 0.0, z0: -1.05, x1: 2.0, z1: -0.1, target: 0.3, label: 'Dig the pool' }],
+    goals: [{ type: 'clear', x0: 0.5, z0: -0.55, x1: 2.0, z1: 0.15, target: 0.35, label: 'Dig the pool' }],
     build: t =>
       t.shape((x, z) => {
         let h = 0.45 + noise(x, z);
@@ -103,7 +103,7 @@ export const LEVELS: Level[] = [
     blurb: "Somebody buried the T-rex. Dig straight down and find it — a dozer can't dig this deep. Watch the hole walls slide in — sticks can shore them up.",
     tier: 'Sandbox',
     needXp: 80,
-    par: 120,
+    par: 175,
     sticks: 3,
     machine: 'excavator',
     spawn: { x: -1.2, z: 1.6, heading: Math.PI * 0.75 },
@@ -119,13 +119,13 @@ export const LEVELS: Level[] = [
     blurb: 'Build a berm in front of the sandcastle before the bucket brigade arrives. Keep the moat dug out too.',
     tier: 'Sandbox',
     needXp: 100,
-    par: 180,
+    par: 270,
     sticks: 2,
     spawn: { x: -4.5, z: -4, heading: Math.PI / 4 },
     walls: [...frame(), { x0: 1.6, z0: 1.6, x1: 2.6, z1: 2.6, h: 1.0, kind: 'castle' },
       { x0: -4.4, z0: 3.6, x1: -3.6, z1: 4.4, h: 0.7, kind: 'bucket' }],
     goals: [
-      { type: 'fill', x0: 0.2, z0: -0.4, x1: 3.6, z1: 0.2, target: 0.7, label: 'Build the berm' },
+      { type: 'fill', x0: 0.2, z0: -0.4, x1: 3.6, z1: 0.2, target: 0.64, label: 'Build the berm' },
       { type: 'clear', x0: 1.0, z0: 1.0, x1: 3.2, z1: 1.4, target: 0.28, label: 'Dig the moat' },
     ],
     build: t =>
@@ -142,7 +142,7 @@ export const LEVELS: Level[] = [
     blurb: "The fort's courtyard is a sunken mess. Lift sand over the popsicle-stick walls and fill it up level.",
     tier: 'Sandbox',
     needXp: 140,
-    par: 100,
+    par: 145,
     machine: 'excavator',
     spawn: { x: -2.0, z: -1.6, heading: Math.PI * 0.5 },
     walls: [...frame(),
@@ -163,7 +163,7 @@ export const LEVELS: Level[] = [
     blurb: "Mom wants the sand pile moved to the planter across the yard. Too far to carry in a bucket — load the truck, drive it over and tip it in. Tab swaps machines.",
     tier: 'Sandbox',
     needXp: 180,
-    par: 170,
+    par: 290,
     spawn: { x: -2.6, z: -1.2, heading: Math.PI * 1.2 },
     crew: [
       { kind: 'excavator', x: -2.6, z: -1.2, heading: Math.PI * 1.2 },
@@ -175,7 +175,7 @@ export const LEVELS: Level[] = [
       { x0: 4.2, z0: 2.5, x1: 4.3, z1: 4.3, h: 0.5, kind: 'stick' },
       { x0: 2.5, z0: 2.5, x1: 2.6, z1: 2.85, h: 0.5, kind: 'stick' },
       { x0: 2.5, z0: 3.95, x1: 2.6, z1: 4.3, h: 0.5, kind: 'stick' }],
-    goals: [{ type: 'fill', x0: 2.7, z0: 2.7, x1: 4.1, z1: 4.1, target: 0.44, label: 'Fill the planter' }],
+    goals: [{ type: 'fill', x0: 2.8, z0: 2.8, x1: 4.0, z1: 4.0, target: 0.42, label: 'Fill the planter' }],
     build: t =>
       t.shape((x, z) => {
         if (x > 2.55 && x < 4.25 && z > 2.55 && z < 4.25) return 0.22 + noise(x, z) * 0.4;
@@ -189,16 +189,16 @@ export const LEVELS: Level[] = [
     blurb: 'Dad rented a skid steer! Clear the rocks out of the new vegetable bed (scoop the small ones, shove the big ones) and knock the hump flat.',
     tier: 'Backyard',
     needXp: 150,
-    par: 120,
+    par: 310,
     spawn: { x: -4.4, z: 3.6, heading: Math.PI * 0.75 },
     crew: [{ kind: 'skid', x: -4.4, z: 3.6, heading: Math.PI * 0.75 }],
     walls: frame(),
     rocks: [[-1.2, -0.6, 0.42], [0.9, 0.8, 0.4], [1.5, -0.9, 0.3], [-0.4, 1.0, 0.28], [0.2, -0.2, 0.33], [-1.7, 0.9, 0.24]],
     goals: [
       { type: 'rocks', x0: -2.2, z0: -1.6, x1: 2.2, z1: 1.6, target: 0.45, label: 'Clear the rocks' },
-      { type: 'clear', x0: -2.0, z0: -1.4, x1: 2.0, z1: 1.4, target: 0.47, label: 'Knock the hump flat' },
+      { type: 'clear', x0: -2.0, z0: -1.4, x1: 2.0, z1: 1.4, target: 0.49, label: 'Knock the hump flat' },
     ],
-    build: t => t.shape((x, z) => 0.42 + noise(x, z) + mound(x, z, 0.4, 0.2, 1.6, 0.35)),
+    build: t => t.shape((x, z) => 0.42 + noise(x, z) + mound(x, z, 0.4, 0.2, 1.6, 0.24)),
   },
   {
     id: 'pond',
@@ -206,7 +206,7 @@ export const LEVELS: Level[] = [
     blurb: 'Dig a pond for the fish and wagon the dirt over to the raised bed by the fence. Sleepers keep the pond walls from caving in.',
     tier: 'Backyard',
     needXp: 190,
-    par: 240,
+    par: 215,
     sticks: 2,
     spawn: { x: 0.2, z: 1.6, heading: Math.PI },
     crew: [
@@ -229,12 +229,12 @@ export const LEVELS: Level[] = [
     blurb: 'Cut a flat terrace into the slope for the patio. Fill the low edge — and hold it up with sleepers or it all slides downhill.',
     tier: 'Backyard',
     needXp: 230,
-    par: 170,
+    par: 250,
     sticks: 4,
     spawn: { x: -4.2, z: 3.4, heading: Math.PI * 0.6 },
     crew: [{ kind: 'skid', x: -4.2, z: 3.4, heading: Math.PI * 0.6 }, { kind: 'dozer', x: -4.4, z: 1.0, heading: Math.PI / 2 }],
     walls: frame(),
-    goals: [{ type: 'fill', x0: -1.8, z0: -1.0, x1: 1.8, z1: 0.2, target: 0.6, label: 'Build the terrace' }],
+    goals: [{ type: 'fill', x0: -1.2, z0: -0.9, x1: 1.2, z1: 0.2, target: 0.56, label: 'Build the terrace' }],
     build: t => t.shape((x, z) => 0.3 + Math.max(0, -z) * 0.27 + noise(x, z) + mound(x, z, -3.4, 1.8, 1.7, 0.9) + mound(x, z, 3.4, 2.2, 1.5, 0.7)),
   },
   // ───────────── JOB SITE ─────────────
@@ -244,15 +244,15 @@ export const LEVELS: Level[] = [
     blurb: 'Real iron now. Push the boulders off the building pad and level it. The big ones will stall anything but 1st gear.',
     tier: 'Job Site',
     needXp: 300,
-    par: 150,
+    par: 210,
     spawn: { x: -4.4, z: -3.8, heading: Math.PI * 0.25 },
     walls: frame(),
     rocks: [[-1.0, 0.2, 0.5], [1.1, -0.7, 0.46], [0.3, 1.2, 0.38], [1.6, 0.9, 0.3], [-0.6, -1.3, 0.34]],
     goals: [
       { type: 'rocks', x0: -2.0, z0: -2.0, x1: 2.4, z1: 2.0, target: 0.45, label: 'Clear the boulders' },
-      { type: 'fill', x0: -1.6, z0: -0.4, x1: 0.2, z1: 1.6, target: 0.42, label: 'Fill the hollow' },
+      { type: 'fill', x0: -1.4, z0: -0.2, x1: 0.0, z1: 1.4, target: 0.4, label: 'Fill the hollow' },
     ],
-    build: t => t.shape((x, z) => 0.46 + noise(x, z) - mound(x, z, -0.7, 0.6, 1.2, 0.22) + mound(x, z, 2.6, -2.4, 1.6, 0.6)),
+    build: t => t.shape((x, z) => 0.46 + noise(x, z) - mound(x, z, -0.7, 0.6, 1.1, 0.12) + mound(x, z, 2.6, -2.4, 1.6, 0.6)),
   },
   {
     id: 'footing',
@@ -260,7 +260,7 @@ export const LEVELS: Level[] = [
     blurb: 'Dig the footing pit to depth and truck the spoil to the spoil area. Barriers stop the pit walls collapsing back in.',
     tier: 'Job Site',
     needXp: 340,
-    par: 260,
+    par: 215,
     sticks: 3,
     spawn: { x: -0.2, z: 1.9, heading: Math.PI },
     crew: [
@@ -269,18 +269,18 @@ export const LEVELS: Level[] = [
     ],
     walls: frame(),
     goals: [
-      { type: 'clear', x0: -0.8, z0: -0.7, x1: 0.6, z1: 0.5, target: 0.12, label: 'Dig the footing' },
-      { type: 'fill', x0: 3.4, z0: -4.9, x1: 4.9, z1: -3.4, target: 0.66, label: 'Build the spoil heap' },
+      { type: 'clear', x0: -0.7, z0: -0.6, x1: 0.5, z1: 0.4, target: 0.18, label: 'Dig the footing' },
+      { type: 'fill', x0: 3.5, z0: -4.8, x1: 4.8, z1: -3.5, target: 0.6, label: 'Build the spoil heap' },
     ],
     build: t => t.shape((x, z) => 0.46 + noise(x, z)),
   },
   {
     id: 'haulroad',
     title: 'Haul Road',
-    blurb: 'The finale: a gully cuts the site in half. Cut the hill down and use it to fill a road across the gully. Whole crew, your call.',
+    blurb: 'The finale: a gully cuts the site in half. Cut the hill down and use it to build the road across the gully right next to it. Whole crew, your call.',
     tier: 'Job Site',
     needXp: 380,
-    par: 300,
+    par: 290,
     sticks: 2,
     spawn: { x: -3.6, z: -1.0, heading: Math.PI / 2 },
     crew: [
@@ -291,8 +291,8 @@ export const LEVELS: Level[] = [
     walls: frame(),
     rocks: [[-1.9, -2.6, 0.36], [-2.6, -3.4, 0.3]],
     goals: [
-      { type: 'fill', x0: 0.4, z0: -1.2, x1: 1.6, z1: 1.2, target: 0.44, label: 'Fill the road across' },
-      { type: 'clear', x0: -2.8, z0: -4.0, x1: -0.8, z1: -2.0, target: 0.5, label: 'Cut the hill down' },
+      { type: 'fill', x0: 0.4, z0: -3.5, x1: 1.6, z1: -2.0, target: 0.44, label: 'Fill the road across' },
+      { type: 'clear', x0: -2.8, z0: -4.0, x1: -0.8, z1: -2.0, target: 0.62, label: 'Cut the hill down' },
     ],
     build: t => t.shape((x, z) => {
       let h = 0.46 + noise(x, z) + mound(x, z, -1.8, -3.0, 1.9, 0.75);

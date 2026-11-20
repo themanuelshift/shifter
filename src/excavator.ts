@@ -55,6 +55,8 @@ export class Excavator extends Tracked {
     // visuals come from src/models; these are the gameplay pivots the IK drives
     this.house.position.y = 0.2;
     this.body.add(this.house);
+    this.eye.position.set(0.17, 0.46, 0.24); this.house.add(this.eye);     // defaults; models move these to their cab
+    this.eyeLook.position.set(0.1, 0.18, 1.2); this.house.add(this.eyeLook);
     this.boomPivot.position.copy(PIVOT).setY(PIVOT.y - 0.2);
     this.house.add(this.boomPivot);
     this.stickPivot.position.z = L1;
@@ -68,6 +70,7 @@ export class Excavator extends Tracked {
 
   protected pivots() { return { body: this.body, house: this.house, boom: this.boomPivot, stick: this.stickPivot, bucket: this.bucketPivot }; }
   protected modelDims() { return { L1, L2 }; }
+  protected cabFacesBack() { return Math.abs(wrap(this.houseYaw - this.heading)) > Math.PI / 2; }
 
   protected onPlace() {
     this.held = null;

@@ -52,6 +52,8 @@ export class Truck extends Tracked {
     this.bf0 = -0.72; this.bf1 = 0.22; this.bhw = 0.33; this.by = 0.36; this.cap = 0.15;
     this.hull = 0.3;
     this.footprint = [[0.76, 0.37], [0.76, -0.37], [-0.76, 0.37], [-0.76, -0.37], [0, 0.37], [0, -0.37], [0.4, 0], [-0.4, 0]];
+    this.eye.position.set(0, 0.62, 0.58); this.body.add(this.eye);         // defaults; models move these to their cab
+    this.eyeLook.position.set(0, 0.3, 1.8); this.body.add(this.eyeLook);
     this.buildBed(0.24);
   }
 

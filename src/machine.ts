@@ -67,6 +67,7 @@ export abstract class Tracked {
     this.body.add(this.realBits);
     this.realBits.visible = false;
     this.body.add(this.stack);
+    this.stack.position.set(0, 0.5, 0);
   }
 
   // ---- per-tier visual model (see src/models) ----
@@ -94,8 +95,16 @@ export abstract class Tracked {
     });
   }
 
+  /** where the subclass put an anchor before any model claimed it */
+  private homes = new Map<THREE.Object3D, { parent: THREE.Object3D; pos: THREE.Vector3 }>();
   private mount(parts: Parts) {
-    this.body.add(this.stack);
+    // anchors the model can claim with an empty of the same name; otherwise they stay where gameplay put them
+    const anchors: [string, THREE.Object3D][] = [['stack', this.stack], ['eye', this.eye], ['eyeLook', this.eyeLook]];
+    for (const [, a] of anchors) {
+      if (!this.homes.has(a)) this.homes.set(a, { parent: a.parent ?? this.body, pos: a.position.clone() });
+      const h = this.homes.get(a)!;
+      h.parent.add(a); a.position.copy(h.pos);
+    }
     for (const o of this.mounted) o.removeFromParent();
     this.mounted = [];
     const piv = this.pivots();
@@ -106,13 +115,15 @@ export abstract class Tracked {
       this.mounted.push(o);
     }
     this.wheels = [];
-    let stack: THREE.Object3D | null = null;
+    const found = new Map<string, THREE.Object3D>();
     for (const o of this.mounted) o.traverse(c => {
       if (/^wheel/i.test(c.name)) this.wheels.push(c);
-      else if (c.name === 'stack' && !stack) stack = c;
+      else if (!found.has(c.name)) found.set(c.name, c);
     });
-    if (stack) { (stack as THREE.Object3D).add(this.stack); this.stack.position.set(0, 0, 0); }
-    else this.stack.position.set(0, 0.5, 0);
+    for (const [name, a] of anchors) {
+      const m = found.get(name);
+      if (m) { m.add(a); a.position.set(0, 0, 0); }
+    }
   }
 
   place(x: number, z: number, heading: number) {
@@ -179,6 +190,12 @@ export abstract class Tracked {
     return before !== this.gear;
   }
 
+  /** true when the operator's seat faces the tracks' rear (an excavator swung round) — W should still mean "where I'm looking" */
+  protected cabFacesBack() { return false; }
+  /** operator's eye, parented to the cab; FPV camera rides here */
+  readonly eye = new THREE.Object3D();
+  readonly eyeLook = new THREE.Object3D();
+
   /** steering input → throttle in [-1,1] (also turns the machine) */
   protected steer(dt: number, inp: Frame, cam: Cam, swamped: boolean) {
     const g = this.gears[this.gear];
@@ -188,7 +205,7 @@ export abstract class Tracked {
     if (inp.tank) {
       // keyboard tank controls: A/D slew the tracks, W/S throttle
       this.heading = wrap(this.heading + inp.turn * g.turn * dt);
-      return inp.throttle;
+      return inp.throttle * (this.cabFacesBack() ? -1 : 1);
     }
     const mag = Math.hypot(inp.moveX, inp.moveY);
     if (mag <= 0.1) return 0;
@@ -215,10 +232,12 @@ export abstract class Tracked {
       const f = this.fwd();
       const nx = this.pos.x + f.x * step, nz = this.pos.y + f.y * step;
       preMove?.(nx, nz, step);
+      this.nudgeRocks(nx, nz);
       const front = this.local(Math.sign(step) * 0.5, 0, nx, nz);
       const back = this.local(-Math.sign(step) * 0.5, 0, nx, nz);
       const rise = this.t.heightAt(front.x, front.z) - this.t.heightAt(back.x, back.z);
-      if (!this.footprintClear(nx, nz, this.heading) || rise > g.climb * this.climbMul) {
+      const fpOk = this.footprintClear(nx, nz, this.heading);
+      if (!fpOk || rise > g.climb * this.climbMul) {
         this.blocked = true;
         this.v *= -0.15;
         this.squash = Math.max(this.squash, 0.6);
@@ -229,6 +248,25 @@ export abstract class Tracked {
     }
     const want = this.stall > 0 ? 0 : Math.abs(throttle) > 0 ? 0.35 + 0.65 * Math.abs(this.v) / g.speed : 0.12;
     this.rpm += (want - this.rpm) * Math.min(1, dt * 5);
+  }
+
+  /** rocks grazing our sides get shouldered out of the way (huge ones don't budge) */
+  protected nudgeRocks(nx: number, nz: number) {
+    if (!this.rocks) return;
+    const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    let halfL = 0, halfW = 0;
+    for (const [f, l] of this.footprint) { halfL = Math.max(halfL, Math.abs(f)); halfW = Math.max(halfW, Math.abs(l)); }
+    for (const r of this.rocks.list) {
+      if (r.held || r.r > 0.42) continue;
+      const dx = r.x - nx, dz = r.z - nz;
+      const f = dx * s + dz * c, l = dx * c - dz * s, rr = r.r * 0.85 + 0.03;
+      if (Math.abs(f) > halfL + rr || Math.abs(l) > halfW + rr) continue;
+      // push out sideways (the cheapest way out of the body box)
+      const side = l >= 0 ? 1 : -1;
+      const nl = side * (halfW + rr + 0.02);
+      const tx = nx + s * f + c * nl, tz = nz + c * f - s * nl;
+      this.rocks.move(r, tx, tz);
+    }
   }
 
   /** ground following. Sand landing on a parked machine buries it. */
