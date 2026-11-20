@@ -2,24 +2,21 @@
 
 One generation per file. Durations in seconds; `loop` = seamless loop. Regenerate any clip with the same prompt (or tweak it) and save it over the file.
 
-## kid — Sandbox (two voices doing the noises; the game picks a take at random)
-Text-to-speech, model `eleven_v3`, stability 0.3 (engine 0.5). `<event>.mp3` = **Teddy Twinkle – Cute Cartoon Boy** (`XjGYkUkzth8BPs29fmcV`); `<event>_2.mp3` = **Jessica – Playful, Bright, Warm** (`cgSgspJ2msm6clMCkdW9`). Silence is trimmed at load. Engine loops are played as overlapping crossfaded grains from the clip's steady section (found automatically) and pitched with the revs.
+## kid — Sandbox
+Mostly **the developer's own mouth noises** (`*.m4a`), pitch-shifted +30% at load (WSOLA stretch + resample, timing unchanged) so they read younger:
+engine ("moving forward"), struggle (pushing hard), reverse ("backup"), clunk ("running into something"), place ("planting stick"), stall ("stallout"), win ("crowd goes wild").
+The engine plays as one voice: the whole take straight through, crossfading only at the loop seam and when switching to/from "struggle".
 
-| event | Teddy line | Jessica line |
+Sand is real sand (ElevenLabs sound effects):
+| file | dur | prompt |
 |---|---|---|
-| engine | [excited] Brrrr…rrrm (≈190 r's) — model `eleven_multilingual_v2`, stability 0.75, speed 0.7 → a ~16 s steady take | — |
-| shift | [excited] Nyeeeeeeow! | [playful] Nyeeeeeeow! |
-| clunk | Bonk! | [playful] Bonk! |
-| stall | Pfffffbbbbbbbt... [sighs] uh oh. | Pfffffbbbbbbbt... [laughs] uh oh! |
-| plop | [whispers] Pssshhh. | [whispers] Pssshhh. |
-| horn | [excited] Beep beep! | [playful] Beep beep! |
-| slide | [whispers] Shhhhhhhhhhhh. | [whispers] Shhhhhhhhhhhh. |
-| win | [excited] Yaaaaaay! We did it! | [excited] Yaaaaaay! You did it! |
-| tip | [excited] Wheeeeeeee! | [playful] Wheeeeeeee! |
-| place | Dunk! | [playful] Dunk! |
-| reverse | Beep. | Beep. |
+| slide | 1.4 | Dry play sand sliding and trickling down a small sandpile in a backyard sandbox, close up, soft hiss |
+| slide_2 | 1.2 | Handful of fine dry sand poured and sliding off a toy shovel in a sandbox, close up |
+| plop | 0.9 | A toy bucket of dry play sand dumped onto a sandpile, soft whump and pour |
 
-(The first kid pack, made with the sound-effects model, was scrapped: it couldn't do a kid making truck noises.)
+Still TTS (eleven_v3; `x.mp3` = Teddy Twinkle – Cute Cartoon Boy, `x_2.mp3` = Jessica – Playful, Bright, Warm): shift "Nyeeeeeeow!", horn "Beep beep!", tip "Wheeeeeee!".
+
+(Scrapped along the way: a sound-effects-model kid pack, and TTS engine takes — neither could make a convincing engine noise.)
 
 ## small — Backyard (compact rental gear)
 | file | dur | prompt |

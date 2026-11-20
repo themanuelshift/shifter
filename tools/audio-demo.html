@@ -5,7 +5,7 @@ window.AUDIO_BASE = '/audio/';
 window.renderPack = async (pack) => {
   const SR = 44100, LEN = 9;
   const oc = new OfflineAudioContext(1, SR * LEN, SR);
-  A.attachContext(oc); A.setPack(pack);
+  A.attachContext(oc); A.setPack(pack); A.setVoicePitch(window.voicePitch ?? 1);
   if (window.recorded) await A.loadManifest();
   const fired = new Set();
   const once = (k, t, now, f) => { if (now >= t && !fired.has(k)) { fired.add(k); f(); } };

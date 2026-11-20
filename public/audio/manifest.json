@@ -1,5 +1,44 @@
 {
-  "kid": ["engine", "shift", "shift_2", "clunk", "clunk_2", "stall", "stall_2", "plop", "plop_2", "horn", "horn_2", "slide", "slide_2", "win", "win_2", "tip", "tip_2", "place", "place_2", "reverse", "reverse_2"],
-  "small": ["engine", "shift", "clunk", "stall", "plop", "horn", "slide", "tip", "place", "reverse"],
-  "big": ["engine", "shift", "clunk", "stall", "plop", "horn", "slide", "tip", "place", "reverse"]
+ "kid": [
+  "engine.m4a",
+  "struggle.m4a",
+  "reverse.m4a",
+  "clunk.m4a",
+  "place.m4a",
+  "stall.m4a",
+  "win.m4a",
+  "shift",
+  "shift_2",
+  "plop",
+  "horn",
+  "horn_2",
+  "slide",
+  "slide_2",
+  "tip",
+  "tip_2"
+ ],
+ "small": [
+  "engine",
+  "shift",
+  "clunk",
+  "stall",
+  "plop",
+  "horn",
+  "slide",
+  "tip",
+  "place",
+  "reverse"
+ ],
+ "big": [
+  "engine",
+  "shift",
+  "clunk",
+  "stall",
+  "plop",
+  "horn",
+  "slide",
+  "tip",
+  "place",
+  "reverse"
+ ]
 }

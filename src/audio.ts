@@ -6,11 +6,15 @@
 // { "kid": ["horn", "win"], ... } and drop public/audio/kid/horn.mp3 next to it.
 
 export type Pack = 'kid' | 'small' | 'big';
-type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place' | 'reverse' | 'engine';
+type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place' | 'reverse' | 'engine' | 'struggle';
 
 let ctx: BaseAudioContext | null = null;
 let master: GainNode;
 let pack: Pack = 'kid';
+/** pitch shift for the kid pack's recordings (>1 = younger). Applied once at load, timing unchanged. */
+let voicePitch = 1.3;
+export function setVoicePitch(x: number) { voicePitch = x; }
+const vp = () => 1;
 
 // big diesel
 let dOsc1: OscillatorNode, dOsc2: OscillatorNode, dFilt: BiquadFilterNode, dGain: GainNode, dLfo: OscillatorNode, dLfoGain: GainNode;
@@ -89,8 +93,8 @@ export function setPack(p: Pack) {
 // started at random spots in the sustain and faded into each other give one long unbroken noise.
 const GRAIN = 2.6, XF = 0.4;
 const sustain = new WeakMap<AudioBuffer, [number, number]>();
-let grains: { src: AudioBufferSourceNode; end: number }[] = [];
-let nextGrain = 0, loopRate = 1;
+let grains: { src: AudioBufferSourceNode; g: GainNode; end: number; buf: AudioBuffer }[] = [];
+let nextGrain = 0, loopRate = 1, lastLoad = 0;
 
 function sustainOf(b: AudioBuffer): [number, number] {
   const hit = sustain.get(b); if (hit) return hit;
@@ -111,7 +115,8 @@ function sustainOf(b: AudioBuffer): [number, number] {
 
 function engineLoop(): GainNode | null {
   if (!ctx) return null;
-  const buf = overrides[pack]?.engine?.[0] ?? null;
+  const strain = lastLoad > 0.9 && overrides[pack]?.struggle?.length;
+  const buf = (strain ? overrides[pack]!.struggle![0] : overrides[pack]?.engine?.[0]) ?? null;
   if (loopPack !== pack) {
     for (const g of grains) { try { g.src.stop(); } catch { /* done */ } }
     grains = []; nextGrain = 0; loopPack = pack;
@@ -122,18 +127,27 @@ function engineLoop(): GainNode | null {
   if (!loopGain) { loopGain = ctx.createGain(); loopGain.gain.value = 0; loopGain.connect(master); }
   const t = ctx.currentTime;
   grains = grains.filter(g => g.end > t);
+  // a recorded voice should be one voice: the kid pack plays the whole take straight through and only
+  // overlaps briefly at the seam; switching between "engine" and "struggle" crossfades right away
+  const solo = pack === 'kid';
+  const live = grains[grains.length - 1];
+  if (solo && live && live.buf !== buf && t < live.end - 0.3) {
+    live.g.gain.cancelScheduledValues(t); live.g.gain.setValueAtTime(live.g.gain.value, t); live.g.gain.linearRampToValueAtTime(0, t + 0.25);
+    try { live.src.stop(t + 0.3); } catch { /* */ }
+    live.end = t + 0.3; nextGrain = t;
+  }
   if (t >= nextGrain - 0.05) {
-    const [a, b] = sustainOf(buf);
-    const len = Math.min(GRAIN, b - a);
+    const [a, b] = solo ? [0.02, buf.duration - 0.02] : sustainOf(buf);
+    const len = solo ? b - a : Math.min(GRAIN, b - a);
     const start = Math.max(t, nextGrain);
-    const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = loopRate;
+    const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = loopRate * vp();
     const g = ctx.createGain();
-    const real = len / loopRate, xf = Math.min(XF, real / 3);
+    const real = len / loopRate, xf = Math.min(solo ? 0.2 : XF, real / 3);
     g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(1, start + xf);
     g.gain.setValueAtTime(1, start + real - xf); g.gain.linearRampToValueAtTime(0, start + real);
     src.connect(g); g.connect(loopGain);
-    src.start(start, a + Math.random() * Math.max(0, b - a - len), len);
-    grains.push({ src, end: start + real + 0.05 });
+    src.start(start, solo ? a : a + Math.random() * Math.max(0, b - a - len), len);
+    grains.push({ src, g, end: start + real + 0.05, buf });
     nextGrain = start + real - xf;
   }
   return loopGain;
@@ -143,13 +157,14 @@ function engineLoop(): GainNode | null {
 export function engine(rpm: number, load: number, on: boolean, reversing = false) {
   if (!ctx) return;
   const t = ctx.currentTime, L = Math.min(load, 1.5);
+  lastLoad = L;
   const set = (p: AudioParam, v: number, tc = 0.06) => p.setTargetAtTime(v, t, tc);
   // a recorded loop, when there is one, replaces the synth engine for this pack
   const lg = engineLoop();
   const recorded = !!lg;
   if (lg) {
-    loopRate = pack === 'kid' ? 0.85 + rpm * 0.45 + L * 0.08 : pack === 'small' ? 0.8 + rpm * 0.6 - L * 0.08 : 0.75 + rpm * 0.5 - L * 0.1;
-    for (const g of grains) set(g.src.playbackRate, loopRate, 0.08);
+    loopRate = pack === 'kid' ? 0.94 + rpm * 0.16 + L * 0.04 : pack === 'small' ? 0.8 + rpm * 0.6 - L * 0.08 : 0.75 + rpm * 0.5 - L * 0.1;
+    for (const g of grains) set(g.src.playbackRate, loopRate * vp(), 0.08);
     const kidQuiet = pack === 'kid' && rpm < 0.2;   // kids only make the noise while it's moving
     set(lg.gain, on && !kidQuiet ? (pack === 'kid' ? 0.45 + rpm * 0.4 : 0.35 + rpm * 0.45 + L * 0.1) : 0, 0.08);
   }
@@ -195,13 +210,25 @@ export function engine(rpm: number, load: number, on: boolean, reversing = false
   // ── reverse alarm
   if ((on || recorded) && reversing && t > nextBeep) {
     nextBeep = t + (pack === 'kid' ? 1.1 : 0.9);
-    if (overrides[pack]?.reverse) play('reverse');
+    if (overrides[pack]?.reverse) {
+      if (!revSrc) {
+        const b = overrides[pack]!.reverse![0];
+        revSrc = ctx.createBufferSource(); revSrc.buffer = b; revSrc.loop = true; revSrc.playbackRate.value = vp();
+        revGain = ctx.createGain(); revGain.gain.value = 0.7;
+        revSrc.connect(revGain); revGain.connect(master); revSrc.start();
+      }
+      nextBeep = t + 0.2;
+    }
     else if (pack === 'big') beep(1000, 0.45, 0.07, 'square');
     else if (pack === 'small') beep(2600, 0.25, 0.035, 'sine');
     else voice(330, 360, 0.16, 'i', 0.12);          // kid going "beep… beep…"
   }
-  if (!reversing) nextBeep = 0;
+  if (!reversing) {
+    nextBeep = 0;
+    if (revSrc && revGain) { const s0 = revSrc; revGain.gain.setTargetAtTime(0, t, 0.08); setTimeout(() => { try { s0.stop(); } catch { /* */ } }, 400); revSrc = null; revGain = null; }
+  }
 }
+let revSrc: AudioBufferSourceNode | null = null, revGain: GainNode | null = null;
 
 // ───────── one-shots ─────────
 
@@ -267,6 +294,7 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     win: () => { voice(300, 520, 0.5, 'ae', 0.25); jingle(0.35); },         // "yaaay!"
     reverse: () => voice(330, 360, 0.16, 'i', 0.12),
     engine: () => {},
+    struggle: () => {},
     tip: () => voice(320, 560, 0.45, 'i', 0.18),                            // "wheee"
     place: () => voice(150, 100, 0.12, 'u', 0.25),                          // "dunk"
   },
@@ -282,6 +310,7 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     place: () => noise(0.12, 260, 0.7),
     reverse: () => beep(2600, 0.25, 0.035, 'sine'),
     engine: () => {},
+    struggle: () => {},
   },
   big: {
     shift: () => { noise(0.12, 160, 0.9, 'lowpass'); noise(0.25, 5200, 0.12, 'highpass', 0.7, 0.05); }, // clunk + air "psst"
@@ -295,6 +324,7 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     place: () => { noise(0.25, 120, 1.0, 'lowpass'); noise(0.12, 600, 0.3, 'bandpass', 1, 0.03); },
     reverse: () => beep(1000, 0.45, 0.07, 'square'),
     engine: () => {},
+    struggle: () => {},
   },
 };
 
@@ -312,13 +342,53 @@ function play(ev: Ev, a?: number) {
   const takes = overrides[pack]?.[ev];
   const buf = takes?.length ? takes[Math.floor(Math.random() * takes.length)] : null;
   if (buf) {
-    const s = ctx.createBufferSource(); s.buffer = buf;
+    // long recorded clips shouldn't stack up on top of themselves
+    if (ev === 'clunk' || ev === 'place' || ev === 'stall' || ev === 'win') lastPlayed[ev] = now + buf.duration * 0.8 / vp() - (MIN_GAP[ev] ?? 0);
+    const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = vp();
     const g = ctx.createGain();
     g.gain.value = (ev === 'slide' || ev === 'plop' ? Math.min(1, (a ?? 0.5) * 2) : 1) * (ev === 'reverse' ? 0.5 : ev === 'slide' ? 0.6 : 0.9);
     s.connect(g); g.connect(master); s.start();
     return;
   }
   SYNTH[pack][ev](a);
+}
+
+/**
+ * Pitch-shift without changing duration: WSOLA time-stretch by k (keeps pitch), then resample by 1/k
+ * (raises pitch by k, restores length). Good enough for mouth noises; runs once per clip at load.
+ */
+function pitchShift(b: AudioBuffer, k: number): AudioBuffer {
+  if (!ctx) return b;
+  const x = b.getChannelData(0), sr = b.sampleRate;
+  const N = 1024 * Math.max(1, Math.round(sr / 44100)), Hs = N / 2, Ha = Hs / k, tol = Math.floor(N / 3);
+  const frames = Math.max(1, Math.floor((x.length - N - tol) / Ha));
+  const outLen = frames * Hs + N;
+  const y = new Float32Array(outLen), wsum = new Float32Array(outLen);
+  const w = new Float32Array(N); for (let i = 0; i < N; i++) w[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
+  let prev = 0;
+  for (let m = 0; m < frames; m++) {
+    const nominal = Math.round(m * Ha);
+    let best = nominal;
+    if (m > 0) {
+      // pick the offset whose start best continues the previous grain's natural successor
+      const want = prev + Hs; let bestC = -Infinity;
+      for (let d = -tol; d <= tol; d += 4) {
+        const c0 = nominal + d; if (c0 < 0 || c0 + N > x.length || want + Hs > x.length) continue;
+        let c = 0; for (let i = 0; i < Hs; i += 4) c += x[c0 + i] * x[want + i];
+        if (c > bestC) { bestC = c; best = c0; }
+      }
+    }
+    best = Math.max(0, Math.min(x.length - N, best));
+    const o = m * Hs;
+    for (let i = 0; i < N; i++) { y[o + i] += x[best + i] * w[i]; wsum[o + i] += w[i]; }
+    prev = best;
+  }
+  for (let i = 0; i < outLen; i++) if (wsum[i] > 1e-3) y[i] /= wsum[i];
+  // resample: read the stretched signal k× faster
+  const n = Math.max(1, Math.floor(outLen / k));
+  const out = ctx.createBuffer(1, n, sr), z = out.getChannelData(0);
+  for (let i = 0; i < n; i++) { const t = i * k, i0 = Math.floor(t), f = t - i0; z[i] = (y[i0] ?? 0) * (1 - f) + (y[i0 + 1] ?? 0) * f; }
+  return out;
 }
 
 /** cut leading/trailing silence so voice clips land on the beat */
@@ -332,9 +402,13 @@ function trim(b: AudioBuffer): AudioBuffer {
   while (e > a && Math.abs(d[e]) < th) e--;
   const pad = Math.floor(b.sampleRate * 0.015);
   a = Math.max(0, a - pad); e = Math.min(d.length - 1, e + pad * 3);
-  if (a === 0 && e === d.length - 1) return b;
   const out = ctx.createBuffer(b.numberOfChannels, e - a + 1, b.sampleRate);
-  for (let c = 0; c < b.numberOfChannels; c++) out.copyToChannel(b.getChannelData(c).subarray(a, e + 1), c);
+  const norm = peak > 0 ? Math.min(8, 0.8 / peak) : 1;   // phone recordings come in quiet
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const seg = b.getChannelData(c).slice(a, e + 1);
+    for (let i = 0; i < seg.length; i++) seg[i] *= norm;
+    out.copyToChannel(seg, c);
+  }
   return out;
 }
 
@@ -346,10 +420,11 @@ export async function loadManifest() {
     manifest = await r.json();
     for (const [p, evs] of Object.entries(manifest ?? {})) {
       for (const ev of evs) {
-        const res = await fetch(`${base}${p}/${ev}.mp3`);
+        const res = await fetch(`${base}${p}/${ev.includes('.') ? ev : ev + '.mp3'}`);
         if (!res.ok || !ctx) continue;
-        const buf = trim(await ctx.decodeAudioData(await res.arrayBuffer()));
-        const key = ev.replace(/_\d+$/, '') as Ev;
+        let buf = trim(await ctx.decodeAudioData(await res.arrayBuffer()));
+        if (p === 'kid' && ev.endsWith('.m4a') && voicePitch !== 1) buf = pitchShift(buf, voicePitch);
+        const key = ev.replace(/\.[a-z0-9]+$/, '').replace(/_\d+$/, '') as Ev;
         ((overrides[p as Pack] ??= {})[key] ??= []).push(buf);
       }
     }
