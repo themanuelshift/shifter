@@ -40,6 +40,7 @@ export class Cockpit {
   private rightStick: THREE.Group;
   private wheel: THREE.Group;
   private warn: THREE.Mesh;
+  private rests: THREE.Mesh[] = [];
   private sway = new THREE.Vector2();
 
   constructor() {
@@ -69,7 +70,7 @@ export class Cockpit {
     // joysticks on the armrests (diggers, loaders)
     const armMat = M(0x1f1f22, 0.9), stickMat = M(0x3c3c40, 0.5, 0.5), knobL = M(0xd8a01c, 0.5), knobR = M(0xd8a01c, 0.5);
     for (const sx of [-1, 1]) {
-      const rest = box(0.05, 0.02, 0.13, armMat); rest.position.set(sx * 0.15, -0.128, -0.09); g.add(rest);
+      const rest = box(0.05, 0.02, 0.13, armMat); rest.position.set(sx * 0.15, -0.128, -0.09); g.add(rest); this.rests.push(rest);
     }
     this.leftStick = stick(stickMat, knobL); this.leftStick.position.set(-0.15, -0.118, -0.13); g.add(this.leftStick);
     this.rightStick = stick(stickMat, knobR); this.rightStick.position.set(0.15, -0.118, -0.13); g.add(this.rightStick);
@@ -95,8 +96,10 @@ export class Cockpit {
     const kind = m.kind;
     // which controls this machine has
     const sticks = kind === 'excavator' || kind === 'skid';
-    this.leftStick.visible = this.rightStick.visible = sticks || kind === 'dozer';
-    this.wheel.visible = kind === 'truck' || kind === 'wagon';
+    // the machine models carry their own animated joysticks, levers and wheels in the cab (src/models),
+    // so the overlay keeps only the gauges and lamps
+    this.leftStick.visible = this.rightStick.visible = this.wheel.visible = false;
+    for (const r of this.rests) r.visible = false;
     // dozers use two tall levers: reuse the sticks, stretched
     const lever = kind === 'dozer' ? 1.5 : 1;
     this.leftStick.scale.set(0.7, 0.7 * lever, 0.7); this.rightStick.scale.set(0.7, 0.7 * lever, 0.7);
@@ -129,8 +132,8 @@ export class Cockpit {
     // a full cab has a dash; compact rental gear is just a seat, two sticks and a canopy
     this.dash.visible = tier === 'Job Site';
     // keep the middle of the floor clear so the machine's own levers show: the dash sits low, and on an
-    // excavator it moves to the right-hand pillar like a real digger's monitor
-    const ex = kind === 'excavator';
+    // excavator or truck it moves to the right, clear of the travel levers / steering wheel
+    const ex = kind === 'excavator' || kind === 'truck';   // these have something central (levers, wheel)
     this.dash.position.set(ex ? 0.12 : 0, ex ? -0.075 : -0.098, -0.16);
     this.dash.rotation.set(-0.35, ex ? -0.55 : 0, 0);
     this.dash.scale.setScalar(ex ? 0.42 : 0.6);
