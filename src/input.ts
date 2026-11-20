@@ -35,7 +35,11 @@ export function initInput(canvas: HTMLElement) {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   });
   addEventListener('keyup', e => keys.delete(e.code));
-  addEventListener('blur', () => { keys.clear(); mouseL = mouseR = false; });
+  // focus can leave without a keyup ever arriving (alt-tab, clicking another panel) — drop everything held
+  const release = () => { keys.clear(); pressed.clear(); mouseL = mouseR = false; };
+  addEventListener('blur', release);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+  addEventListener('pagehide', release);
   canvas.addEventListener('mousedown', e => {
     if (e.button === 0) mouseL = true;
     if (e.button === 2) mouseR = true;
@@ -54,7 +58,12 @@ export function initInput(canvas: HTMLElement) {
 
 const dz = (v: number) => (Math.abs(v) < 0.18 ? 0 : v);
 
+export let focused = true;
 export function poll(): Frame {
+  // belt and braces: some hosts move focus without firing blur on us
+  const f0 = document.hasFocus();
+  if (!f0 && focused) { keys.clear(); pressed.clear(); mouseL = mouseR = false; }
+  focused = f0;
   let thr = 0, turn = 0;
   if (keys.has('KeyW') || keys.has('ArrowUp')) thr += 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) thr -= 1;
