@@ -96,6 +96,7 @@ export abstract class Tracked {
   }
 
   /** where the subclass put an anchor before any model claimed it */
+  private pivotHomes = new Map<THREE.Object3D, THREE.Vector3>();
   private homes = new Map<THREE.Object3D, { parent: THREE.Object3D; pos: THREE.Vector3 }>();
   private mount(parts: Parts) {
     // anchors the model can claim with an empty of the same name; otherwise they stay where gameplay put them
@@ -108,9 +109,19 @@ export abstract class Tracked {
     for (const o of this.mounted) o.removeFromParent();
     this.mounted = [];
     const piv = this.pivots();
+    // a model may draw the machine smaller than its gameplay footprint (body.userData.visualScale, scaled
+    // about the ground point at z = visualOriginZ); moving parts and their pivots shrink with it
+    const vs: number = parts.body?.userData.visualScale ?? 1, vz: number = parts.body?.userData.visualOriginZ ?? 0;
     for (const [name, pivot] of Object.entries(piv) as [PartName, THREE.Object3D][]) {
+      if (name !== 'body' && pivot.parent === this.body) {
+        if (!this.pivotHomes.has(pivot)) this.pivotHomes.set(pivot, pivot.position.clone());
+        const h = this.pivotHomes.get(pivot)!;
+        pivot.position.set(h.x * vs, h.y * vs, vz + (h.z - vz) * vs);
+        pivot.scale.setScalar(vs);
+      }
       const o = parts[name];
       if (!o) continue;
+      if (name === 'body') { o.scale.setScalar(vs); o.position.set(0, 0, vz * (1 - vs)); }
       pivot.add(o);
       this.mounted.push(o);
     }

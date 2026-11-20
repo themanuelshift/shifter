@@ -8,6 +8,7 @@ import { Truck } from '../src/truck';
 import { SkidSteer } from '../src/skid';
 import { mat } from '../src/machine';
 import { THEMES, TierId } from '../src/themes';
+import { SCALE } from '../src/scale';
 
 const q = new URLSearchParams(location.search);
 const tier = (q.get('tier') ?? 'Sandbox') as TierId;
@@ -38,6 +39,16 @@ show.forEach(([, m], i) => {
   m.mesh.position.set((i - (show.length - 1) / 2) * 1.7, 0, 0);
   m.mesh.rotation.y = 0.6;
   scene.add(m.mesh);
+  if (q.get('person') === '1') {
+    // a 1.75 m person at this tier's scale, standing beside the machine
+    const h = 1.75 / SCALE[tier].metersPerUnit, pm = new THREE.MeshStandardMaterial({ color: 0x4a7fc1, flatShading: true });
+    const p = new THREE.Group();
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(h * 0.22, h * 0.47, h * 0.12), new THREE.MeshStandardMaterial({ color: 0x3b3b45, flatShading: true })); legs.position.y = h * 0.235;
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(h * 0.28, h * 0.36, h * 0.14), pm); torso.position.y = h * 0.65;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(h * 0.14, h * 0.15, h * 0.14), new THREE.MeshStandardMaterial({ color: 0xe0b48f, flatShading: true })); head.position.y = h * 0.92;
+    p.add(legs, torso, head); p.traverse(o => { o.castShadow = true; });
+    p.position.set(m.mesh.position.x - 0.7, 0, 0.35); scene.add(p);
+  }
   const a = m as any;
   if (m instanceof Excavator) {
     a.house.rotation.y = tip ? 0.5 : 0;

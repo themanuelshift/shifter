@@ -45,6 +45,8 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
 
   if (tier === 'compact') {
     // mini tracked dumper (power barrow): rubber tracks, stand-on operator platform up front, tipping skip behind
+    // drawn at 65% inside the gameplay footprint so it reads as ~2.8 m long next to Backyard people (3 m/unit)
+    Object.assign(body.userData, { visualScale: 0.65, visualOriginZ: -0.25 });
     for (const s of [1, -1]) {
       track(body, 1.3, 0.2, 0.18, pm.rubber, s * 0.25, -0.1, 3);
       for (const z of [-0.65, 0.45]) cyl(body, 0.075, 0.19, mat.steel, s * 0.25, 0.1, z, 'x', 8);
@@ -133,6 +135,8 @@ export function wagonModel(tier: Tier, d: Dims['wagon']): Parts {
 
   if (tier === 'compact') {
     // garden cart: green poly tub with a rolled rim, pneumatic tyres, steel frame and T-handle
+    // drawn at 55% inside the gameplay footprint: a ~1.3 m tub with knee-high wheels next to Backyard people
+    Object.assign(body.userData, { visualScale: 0.55, visualOriginZ: -0.1 });
     for (const z of [0.28, -0.3]) for (const x of [0.34, -0.34]) wheel(body, `wheel_${n++}`, 0.13, 0.1, pm.rubber, pm.hubYellow, x, 0.13, z, { tread: true });
     for (const x of [0.17, -0.17]) bx(body, 0.03, 0.03, 0.86, pm.galv, x, 0.18, 0);
     for (const z of [0.28, -0.3]) cyl(body, 0.015, 0.7, pm.galv, 0, 0.13, z, 'x', 6);
