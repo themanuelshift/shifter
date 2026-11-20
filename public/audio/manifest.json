@@ -7,15 +7,15 @@
   "place.m4a",
   "stall.m4a",
   "win.m4a",
-  "shift",
-  "shift_2",
+  "shift.m4a",
+  "horn.m4a",
+  "tip.m4a",
   "plop",
-  "horn",
-  "horn_2",
   "slide",
   "slide_2",
-  "tip",
-  "tip_2"
+  "rock",
+  "rock_2",
+  "grind"
  ],
  "small": [
   "engine",
@@ -27,7 +27,10 @@
   "slide",
   "tip",
   "place",
-  "reverse"
+  "reverse",
+  "rock",
+  "rock_2",
+  "grind"
  ],
  "big": [
   "engine",
@@ -39,6 +42,9 @@
   "slide",
   "tip",
   "place",
-  "reverse"
+  "reverse",
+  "rock",
+  "rock_2",
+  "grind"
  ]
 }
