@@ -15,6 +15,9 @@ export interface Level {
   walls: Wall[];
   goals: Goal[];
   build: (t: Terrain) => void;
+  machine?: 'dozer' | 'excavator';
+  /** buried toys revealed by digging */
+  props?: { kind: 'dino'; x: number; z: number; heading: number }[];
 }
 
 export const GRID = 128, CELL = 0.1;
@@ -74,6 +77,21 @@ export const LEVELS: Level[] = [
       }),
   },
   {
+    id: 'dino',
+    title: 'Dino Dig',
+    blurb: "Somebody buried the T-rex. Dig straight down and find it — a dozer can't dig this deep. Watch the hole walls slide in.",
+    tier: 'Sandbox',
+    needXp: 80,
+    par: 120,
+    machine: 'excavator',
+    spawn: { x: -1.2, z: 1.6, heading: Math.PI * 0.75 },
+    walls: frame(),
+    goals: [{ type: 'clear', x0: 0.55, z0: -0.45, x1: 1.45, z1: 0.45, target: 0.12, label: 'Dig down to the dino' }],
+    props: [{ kind: 'dino', x: 1.0, z: 0.0, heading: 0.6 }],
+    build: t =>
+      t.shape((x, z) => 0.48 + noise(x, z) + mound(x, z, 1.0, 0.0, 1.2, 0.12)),
+  },
+  {
     id: 'castle',
     title: 'Moat Patrol',
     blurb: 'Build a berm in front of the sandcastle before the bucket brigade arrives. Keep the moat dug out too.',
@@ -93,6 +111,27 @@ export const LEVELS: Level[] = [
         h += mound(x, z, -2.2, 1.4, 1.8, 0.8);
         h += mound(x, z, 3.2, -2.4, 1.6, 0.7);
         return h;
+      }),
+  },
+  {
+    id: 'court',
+    title: 'Castle Courtyard',
+    blurb: "The fort's courtyard is a sunken mess. Lift sand over the popsicle-stick walls and fill it up level.",
+    tier: 'Sandbox',
+    needXp: 140,
+    par: 100,
+    machine: 'excavator',
+    spawn: { x: -2.0, z: -1.6, heading: Math.PI * 0.5 },
+    walls: [...frame(),
+      { x0: -0.75, z0: -0.75, x1: 0.75, z1: -0.65, h: 0.75, kind: 'stick' },
+      { x0: -0.75, z0: 0.65, x1: 0.75, z1: 0.75, h: 0.75, kind: 'stick' },
+      { x0: -0.75, z0: -0.75, x1: -0.65, z1: 0.75, h: 0.75, kind: 'stick' },
+      { x0: 0.65, z0: -0.75, x1: 0.75, z1: 0.75, h: 0.75, kind: 'stick' }],
+    goals: [{ type: 'fill', x0: -0.6, z0: -0.6, x1: 0.6, z1: 0.6, target: 0.6, label: 'Fill the courtyard' }],
+    build: t =>
+      t.shape((x, z) => {
+        if (Math.abs(x) < 0.7 && Math.abs(z) < 0.7) return 0.3 + noise(x, z) * 0.5;
+        return 0.45 + noise(x, z) + mound(x, z, -2.6, 1.4, 1.8, 0.9) + mound(x, z, 2.4, 2.4, 1.4, 0.6);
       }),
   },
 ];

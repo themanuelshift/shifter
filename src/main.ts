@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Terrain } from './terrain';
-import { Dozer, GEARS } from './dozer';
+import { Dozer } from './dozer';
+import { Excavator } from './excavator';
+import { Tracked } from './machine';
 import { initInput, poll, usingPad } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
@@ -11,7 +13,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.prepend(renderer.domElement);
 initInput(renderer.domElement);
 
@@ -45,8 +47,62 @@ scene.add(sandMesh);
 
 const levelGroup = new THREE.Group();
 scene.add(levelGroup);
+// wall tops per cell, so the excavator bucket can ride over walls
+const wallTop = new Float32Array(GRID * GRID);
+function solidTop(x: number, z: number): number | null {
+  const i = Math.round(terrain.gi(x)), j = Math.round(terrain.gi(z));
+  if (!terrain.inBounds(i, j)) return 2;
+  const k = terrain.idx(i, j);
+  return terrain.solid[k] ? wallTop[k] : null;
+}
 const dozer = new Dozer(terrain);
-scene.add(dozer.mesh);
+const excavator = new Excavator(terrain, solidTop);
+scene.add(dozer.mesh, excavator.mesh);
+let m: Tracked = dozer;
+
+// excavator aim reticle
+const reticle = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.22, 24), new THREE.MeshBasicMaterial({ color: 0x47c4ff, transparent: true, opacity: 0.85, depthTest: false }));
+reticle.rotation.x = -Math.PI / 2; reticle.renderOrder = 5;
+scene.add(reticle);
+const aim = new THREE.Vector3();
+const aimOffset = new THREE.Vector2(0, 1.2);
+const ray = new THREE.Raycaster();
+function surfaceAt(x: number, z: number) { return solidTop(x, z) ?? terrain.heightAt(x, z); }
+function mouseGround(nx: number, ny: number, out: THREE.Vector3) {
+  ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
+  const o = ray.ray.origin, d = ray.ray.direction;
+  if (d.y >= -1e-3) return false;
+  const t0 = (2.2 - o.y) / d.y, t1 = (-0.05 - o.y) / d.y;
+  const p = new THREE.Vector3();
+  const above = (t: number) => { p.copy(o).addScaledVector(d, t); return p.y > surfaceAt(p.x, p.z); };
+  let prev = t0;
+  for (let i = 1; i <= 120; i++) {
+    const t = t0 + (t1 - t0) * (i / 120);
+    if (!above(t)) {
+      let a = prev, b = t;
+      for (let k = 0; k < 12; k++) { const mid = (a + b) / 2; if (above(mid)) a = mid; else b = mid; }
+      out.copy(o).addScaledVector(d, b);
+      return true;
+    }
+    prev = t;
+  }
+  return false;
+}
+
+// buried toys
+function makeDino() {
+  const g = new THREE.Group();
+  const green = new THREE.MeshStandardMaterial({ color: 0x4fb35a, flatShading: true, roughness: 0.6 });
+  const add = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), green); b.position.set(x, y, z); b.rotation.x = rx; b.castShadow = true; g.add(b);
+  };
+  add(0.16, 0.14, 0.3, 0, 0.16, 0);            // body
+  add(0.12, 0.11, 0.17, 0, 0.27, 0.17, -0.3);  // head
+  add(0.06, 0.06, 0.26, 0, 0.13, -0.24, 0.35); // tail
+  add(0.05, 0.12, 0.06, 0.05, 0.05, 0.02); add(0.05, 0.12, 0.06, -0.05, 0.05, 0.02); // legs
+  add(0.03, 0.04, 0.05, 0.07, 0.17, 0.12); add(0.03, 0.04, 0.05, -0.07, 0.17, 0.12); // arms
+  return g;
+}
 
 // zone membership per vertex: 0 none, else goal index+1
 const zoneOf = new Int8Array(GRID * GRID);
@@ -82,6 +138,9 @@ const wallMats: Record<Wall['kind'], THREE.Material> = {
 
 function buildLevelVisuals(level: Level) {
   levelGroup.clear();
+  for (const p of level.props ?? []) {
+    const d = makeDino(); d.scale.setScalar(1.5); d.position.set(p.x, 0.0, p.z); d.rotation.y = p.heading; levelGroup.add(d);
+  }
   for (const w of level.walls) {
     const wx = w.x1 - w.x0, wz = w.z1 - w.z0;
     let m: THREE.Mesh;
@@ -144,7 +203,14 @@ function startLevel(l: Level) {
   level = l;
   terrain.h.fill(0); terrain.solid.fill(0); terrain.block.fill(0);
   l.build(terrain);
-  for (const w of l.walls) terrain.markSolidRect(w.x0, w.z0, w.x1, w.z1);
+  wallTop.fill(0);
+  for (const w of l.walls) {
+    terrain.markSolidRect(w.x0, w.z0, w.x1, w.z1);
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+      const x = terrain.wx(i), z = terrain.wz(j);
+      if (x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1) wallTop[terrain.idx(i, j)] = w.h;
+    }
+  }
   for (let i = 0; i < 400; i++) if (terrain.relax() < 1e-3) break; // settle the initial shapes
   zoneOf.fill(0);
   l.goals.forEach((g, gi) => {
@@ -154,7 +220,12 @@ function startLevel(l: Level) {
     }
   });
   buildLevelVisuals(l);
-  dozer.place(l.spawn.x, l.spawn.z, l.spawn.heading);
+  m = l.machine === 'excavator' ? excavator : dozer;
+  dozer.mesh.visible = m === dozer; excavator.mesh.visible = m === excavator;
+  m.place(l.spawn.x, l.spawn.z, l.spawn.heading);
+  aimOffset.set(Math.sin(l.spawn.heading) * 1.2, Math.cos(l.spawn.heading) * 1.2);
+  aim.set(l.spawn.x + aimOffset.x, 0, l.spawn.z + aimOffset.y);
+  $('meterLabel').textContent = m.meterLabel;
   camTarget.set(l.spawn.x, 0, l.spawn.z);
   time = 0; swamped = false; halfBuried = false;
   goalProgress = l.goals.map(() => 0);
@@ -216,8 +287,10 @@ function win() {
   const got: string[] = [];
   const tryAward = (id: string) => { if (award(save, id)) got.push(id); };
   tryAward('first_push');
-  if (dozer.gearsUsed.size === 1 && dozer.gearsUsed.has(0)) tryAward('low_slow');
-  if (dozer.gearsUsed.size === 3) tryAward('gear_jammer');
+  if (m.gearsUsed.size === 1 && m.gearsUsed.has(0)) tryAward('low_slow');
+  if (m.gearsUsed.size === 3) tryAward('gear_jammer');
+  if (level.id === 'dino') tryAward('paleontologist');
+  if (level.id === 'court') tryAward('over_wall');
   if (st === 3) tryAward('three_star');
   store(save);
   const idx = LEVELS.indexOf(level);
@@ -247,7 +320,7 @@ function lose() {
   if (award(save, 'swamped')) { store(save); toast(`${PATCHES.swamped.icon} Patch: ${PATCHES.swamped.name}`); }
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">SWAMPED!</div>
-    <p>The sand came down on top of you. Don't park under a steep pile — shift down and back out when the BURIED meter climbs.</p>
+    <p>The sand came down on top of you. Don't park under a steep pile${m.kind === 'excavator' ? ' or dump on your own tracks' : ''} — back out when the BURIED meter climbs.</p>
     <p><button class="btn" id="bRetry">Retry</button><button class="btn" id="bMenu">Menu</button></p>`;
   $('result').classList.add('show');
   $('bRetry').onclick = () => startLevel(level!);
@@ -258,8 +331,8 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 
 const MACHINES = [
   { name: 'Toy Dozer', icon: '🚜', need: 0, note: 'Pushes. Blade cuts & grades.' },
-  { name: 'Toy Dump Truck', icon: '🚚', need: 150, note: 'Hauls a load across the box. Coming soon.' },
-  { name: 'Toy Excavator', icon: '🦾', need: 300, note: 'Digs deep, dumps high. Coming soon.' },
+  { name: 'Toy Excavator', icon: '🦾', need: 80, note: 'Digs deep, lifts over walls. Aim with the mouse / right stick.' },
+  { name: 'Toy Dump Truck', icon: '🚚', need: 250, note: 'Hauls a load across the box. Coming soon.' },
 ];
 
 function openMenu() {
@@ -274,8 +347,8 @@ function openMenu() {
       <div class="d">${locked ? `Needs ${l.needXp} veterancy` : l.blurb}</div>
       <div class="s">${'⭐'.repeat(s)}${'☆'.repeat(3 - s)}</div></button>`;
   }).join('');
-  const machines = MACHINES.map(m => `<div class="card ${save.xp < m.need || m.need > 0 ? 'locked' : ''}" style="cursor:default">
-      <div class="t">${m.icon} ${m.name}</div><div class="d">${save.xp < m.need ? `🔒 ${m.need} veterancy · ` : ''}${m.note}</div></div>`).join('');
+  const machines = MACHINES.map(mc => `<div class="card ${save.xp < mc.need || mc.note.includes('soon') ? 'locked' : ''}" style="cursor:default">
+      <div class="t">${mc.icon} ${mc.name}</div><div class="d">${save.xp < mc.need ? `🔒 ${mc.need} veterancy · ` : ''}${mc.note}</div></div>`).join('');
   const patches = Object.entries(PATCHES).map(([id, p]) =>
     `<span class="patch ${save.patches.includes(id) ? '' : 'off'}" title="${p.desc}">${p.icon} ${p.name}</span>`).join('');
   $('menuPanel').innerHTML = `
@@ -289,10 +362,9 @@ function openMenu() {
     <h3>Controls</h3>
     <div class="controls">
       <div><kbd>W</kbd><kbd>S</kbd> forward/back · <kbd>A</kbd><kbd>D</kbd> turn — or left stick (screen relative)</div>
-      <div><kbd>Space</kbd> / <kbd>LMB</kbd> / RT — blade down: cut</div>
-      <div><kbd>Shift</kbd> / <kbd>RMB</kbd> / LT — blade up: carry over</div>
-      <div>(no button) — blade floats: grades flat</div>
-      <div><kbd>Q</kbd> <kbd>E</kbd> / LB RB — shift: push in 1st, run back in 3rd. 3rd stalls under load!</div>
+      <div><b>Dozer:</b> <kbd>Space</kbd>/<kbd>LMB</kbd>/RT cut · <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT lift · nothing = grade flat</div>
+      <div><b>Excavator:</b> aim with mouse / right stick · <kbd>LMB</kbd>/RT scoop · <kbd>RMB</kbd>/LT dump</div>
+      <div><kbd>Q</kbd> <kbd>E</kbd> / LB RB — shift: work in 1st, travel in 3rd. 3rd stalls &amp; digs weak!</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
     </div>`;
   $('menu').classList.add('show');
@@ -304,9 +376,10 @@ function openMenu() {
 // ---------- main loop ----------
 const camFwd = new THREE.Vector2(-1, -1).normalize();
 const camRight = new THREE.Vector2(-camFwd.y, camFwd.x);
+const cam = { fwd: camFwd, right: camRight };
 const gearEls = Array.from($('gearbox').children) as HTMLElement[];
 let last = performance.now();
-let lastGear = 0, slideAcc = 0, wasBlocked = false;
+let lastGear = 0, slideAcc = 0, wasBlocked = false, resultSpin = 0;
 
 // idle menu backdrop
 startLevel(LEVELS[0]); state = 'menu'; openMenu();
@@ -323,18 +396,33 @@ function frame(now: number) {
     else if (inp.reset) { resets++; startLevel(level); }
     else {
       time += dt;
-      dozer.update(dt, inp, camFwd, camRight, swamped);
-      if (dozer.gear !== lastGear) { sfx.shift(); lastGear = dozer.gear; }
-      if (dozer.blocked && !wasBlocked) sfx.clunk();
-      wasBlocked = dozer.blocked;
+      // aim: mouse ray onto the sand, or right stick around the machine
+      if (m === excavator) {
+        if (usingPad) {
+          const mag = Math.hypot(inp.aimX, inp.aimY);
+          if (mag > 0.2) {
+            const wx = camRight.x * inp.aimX + camFwd.x * inp.aimY, wz = camRight.y * inp.aimX + camFwd.y * inp.aimY;
+            const r = 0.6 + Math.min(1, mag) * 1.3;
+            aimOffset.set(wx / mag * r, wz / mag * r);
+          }
+          aim.set(m.pos.x + aimOffset.x, 0, m.pos.y + aimOffset.y);
+        } else if (mouseGround(inp.mouse.x, inp.mouse.y, aim)) {
+          aimOffset.set(aim.x - m.pos.x, aim.z - m.pos.y);
+        }
+        aim.y = surfaceAt(aim.x, aim.z);
+      }
+      m.update(dt, inp, cam, swamped, aim);
+      if (m.gear !== lastGear) { sfx.shift(); lastGear = m.gear; }
+      if (m.blocked && !wasBlocked) sfx.clunk();
+      wasBlocked = m.blocked;
       let moved = 0;
-      dozer.markBlade(terrain.block);
+      m.markBlade(terrain.block);
       for (let i = 0; i < 3; i++) moved += terrain.relax();
       slideAcc += moved;
       if (slideAcc > 0.6) { sfx.slide(slideAcc); slideAcc = 0; }
       measureGoals();
 
-      const br = dozer.buriedRatio;
+      const br = m.buriedRatio;
       if (br > 0.5) halfBuried = true;
       if (halfBuried && br < 0.05 && award(save, 'dug_out')) { store(save); toast(`${PATCHES.dug_out.icon} Patch: ${PATCHES.dug_out.name}`); }
       if (br >= 1) { swamped = true; lose(); }
@@ -348,36 +436,49 @@ function frame(now: number) {
   }
 
   // HUD
-  const g = GEARS[dozer.gear];
-  gearEls.forEach((el, i) => el.classList.toggle('on', i === dozer.gear));
-  ($('loadBar').firstElementChild as HTMLElement).style.width = Math.min(100, dozer.load / 1.7 * 100) + '%';
-  ($('buryBar').firstElementChild as HTMLElement).style.width = Math.min(100, dozer.buriedRatio * 100) + '%';
+  const g = m.gears[m.gear];
+  gearEls.forEach((el, i) => el.classList.toggle('on', i === m.gear));
+  ($('loadBar').firstElementChild as HTMLElement).style.width = Math.min(100, m.meter * 100) + '%';
+  ($('buryBar').firstElementChild as HTMLElement).style.width = Math.min(100, m.buriedRatio * 100) + '%';
+  reticle.visible = state === 'play' && m === excavator;
+  if (reticle.visible) {
+    reticle.position.set(aim.x, aim.y + 0.03, aim.z);
+    (reticle.material as THREE.MeshBasicMaterial).color.set(!excavator.inReach ? 0xff6a3d : excavator.meter >= 0.999 ? 0xf2b417 : 0x47c4ff);
+  }
   if (level) {
     const s3 = level.par * 0.6, s2 = level.par;
     const [st, next] = time <= s3 ? ['⭐⭐⭐', s3] : time <= s2 ? ['⭐⭐☆', s2] : ['⭐☆☆', 0];
     $('hudTimer').innerHTML = `${fmt(time)}<small>${st}${next ? ` until ${fmt(next)}` : ''}</small>`;
   }
+  const ex = m === excavator;
   $('hudHint').innerHTML = (usingPad
-    ? 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart'
-    : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart')
-    + `<br>gear ${g.name}: ${['big torque, slow', 'balanced', 'fast, weak, spills'][dozer.gear]}`;
+    ? (ex ? 'L-stick drive · R-stick aim · RT scoop · LT dump · LB/RB shift · Y restart' : 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart')
+    : (ex ? 'W/S drive · A/D turn · mouse aim · LMB scoop · RMB dump · Q/E shift · R restart' : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart'))
+    + `<br>gear ${g.name}: ${g.desc}`;
   if (state === 'play') {
-    if (dozer.stall > 0) showMsg('STALLED!<small>Too much load for that gear — shift down (Q / LB)</small>', 0.2);
-    else if (dozer.load > 1.1 && dozer.gear > 0) showMsg('<small>Engine is lugging — shift down! (Q / LB)</small>', 0.2);
-    else if (dozer.emptyRun > 2.5) showMsg('<small>Running empty? Shift up for speed (E / RB)</small>', 0.2);
-    else if (dozer.buriedRatio > 0.45) showMsg('<small>Sand is coming down on you — move!</small>', 0.2);
+    if (m.hint.startsWith('STALLED')) showMsg('STALLED!<small>' + m.hint.slice(9) + '</small>', 0.2);
+    else if (m.buriedRatio > 0.45) showMsg('<small>Sand is coming down on you — move!</small>', 0.2);
+    else if (m.hint) showMsg(`<small>${m.hint}</small>`, 0.2);
   }
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) showMsg(''); }
   if (toastQ.length && toastT <= 0) { const t = $('toast'); t.textContent = toastQ.shift()!; t.style.opacity = '1'; toastT = 2.5; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = '0'; }
-  engine(dozer.rpm, dozer.load, state === 'play');
+  engine(m.rpm, m === dozer ? dozer.load : 0, state === 'play');
 
   // camera
   zoom = Math.min(1.8, Math.max(0.55, zoom + inp.zoom * 0.08));
-  const focus = state === 'play' ? new THREE.Vector3(dozer.pos.x, dozer.groundY, dozer.pos.y) : new THREE.Vector3(0, 0, 0);
-  camTarget.lerp(focus, Math.min(1, dt * 4));
-  const off = state === 'play' ? new THREE.Vector3(4.8, 7.0, 4.8).multiplyScalar(zoom) : new THREE.Vector3(9, 10, 9);
-  if (state !== 'play') off.applyAxisAngle(new THREE.Vector3(0, 1, 0), now * 0.00005);
+  // play: follow the machine. result: slow victory orbit around the job site. menu: wide orbit.
+  const atWork = state !== 'menu' && level;
+  const focus = atWork ? new THREE.Vector3(m.pos.x, m.groundY, m.pos.y) : new THREE.Vector3(0, 0, 0);
+  if (state === 'result' && level) {
+    const g0 = level.goals[0];
+    focus.set((g0.x0 + g0.x1) / 2, g0.target, (g0.z0 + g0.z1) / 2).lerp(new THREE.Vector3(m.pos.x, m.groundY, m.pos.y), 0.4);
+  }
+  camTarget.lerp(focus, Math.min(1, dt * (state === 'result' ? 1.5 : 4)));
+  const off = atWork ? new THREE.Vector3(4.8, 7.0, 4.8).multiplyScalar(state === 'result' ? 0.75 : zoom) : new THREE.Vector3(9, 10, 9);
+  if (state === 'result') { resultSpin += dt * 0.25; off.applyAxisAngle(new THREE.Vector3(0, 1, 0), resultSpin); }
+  else resultSpin = 0;
+  if (state === 'menu') off.applyAxisAngle(new THREE.Vector3(0, 1, 0), now * 0.00005);
   camera.position.copy(camTarget).add(off);
   camera.lookAt(camTarget);
   sun.target.position.copy(camTarget); sun.position.copy(camTarget).add(new THREE.Vector3(-8, 9, 3));
@@ -395,4 +496,4 @@ addEventListener('resize', () => {
 });
 
 // debug hook for automated play-testing
-(window as any).__shifter = { terrain, dozer, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };
+(window as any).__shifter = { terrain, dozer, excavator, aim, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };

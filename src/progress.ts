@@ -13,6 +13,8 @@ export const PATCHES: Record<string, { name: string; desc: string; icon: string 
   dug_out: { name: 'Dug Out', desc: 'Get half-buried and drive out anyway.', icon: '😅' },
   three_star: { name: 'Gold Star Kid', desc: 'Earn 3 stars on any job.', icon: '⭐' },
   swamped: { name: 'Swamped', desc: 'Get completely buried. It happens.', icon: '🏖️' },
+  paleontologist: { name: 'Paleontologist', desc: 'Dig up the T-rex.', icon: '🦖' },
+  over_wall: { name: 'Over the Wall', desc: 'Fill the castle courtyard.', icon: '🏰' },
 };
 
 const KEY = 'shifter-save-v1';

@@ -32,7 +32,7 @@ for (const [x, z, mode, gear, blade] of pts) {
 
     const s = { moveX: wx * camRight.x + wz * camRight.y, moveY: wx * camFwd.x + wz * camFwd.y };
     const inp: any = { ...s, tank: false, throttle: 0, turn: 0, cut: blade === 1, raise: blade === -1, gearUp: d.gear < gear, gearDown: d.gear > gear };
-    d.update(1 / 60, inp, camFwd, camRight, false);
+    d.update(1 / 60, inp, { fwd: camFwd, right: camRight }, false, null);
     d.markBlade(t.block); for (let i = 0; i < 3; i++) t.relax();
     time += 1 / 60; maxBur = Math.max(maxBur, d.buriedRatio);
     if (Math.abs(d.v) < 0.05) stuck++; else stuck = 0;

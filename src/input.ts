@@ -1,5 +1,5 @@
 // Twin-stick style input that works equally on keyboard+mouse and gamepad.
-// Keyboard: W/S throttle, A/D turn (tank). Gamepad left stick: screen-relative. Right stick / mouse = aim (future machines).
+// Keyboard: W/S throttle, A/D turn (tank). Gamepad left stick: screen-relative. Right stick / mouse = aim (excavator arm).
 // Triggers / mouse buttons / Space+Shift = blade cut / raise. Bumpers / Q,E = gear shift.
 
 export interface Frame {
@@ -10,11 +10,16 @@ export interface Frame {
   reset: boolean; pause: boolean; confirm: boolean;
   zoom: number;
   usingPad: boolean;
+  /** mouse position in NDC (-1..1), and whether it moved this frame */
+  mouse: { x: number; y: number; moved: boolean };
+  /** gamepad right stick, screen space y up */
+  aimX: number; aimY: number;
 }
 
 const keys = new Set<string>();
 const pressed = new Set<string>();
 let mouseL = false, mouseR = false, wheel = 0;
+let mx = 0, my = 0, mMoved = false;
 let lastPadButtons: boolean[] = [];
 export let usingPad = false;
 
@@ -35,6 +40,9 @@ export function initInput(canvas: HTMLElement) {
   addEventListener('mouseup', e => {
     if (e.button === 0) mouseL = false;
     if (e.button === 2) mouseR = false;
+  });
+  addEventListener('mousemove', e => {
+    mx = (e.clientX / innerWidth) * 2 - 1; my = -(e.clientY / innerHeight) * 2 + 1; mMoved = true; usingPad = false;
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => { wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
@@ -59,7 +67,10 @@ export function poll(): Frame {
     confirm: pressed.has('Enter'),
     zoom: wheel,
     usingPad,
+    mouse: { x: mx, y: my, moved: mMoved },
+    aimX: 0, aimY: 0,
   };
+  mMoved = false;
   pressed.clear();
   wheel = 0;
 
@@ -78,8 +89,9 @@ export function poll(): Frame {
     if (edge(3)) f.reset = true;     // Y
     if (edge(9)) f.pause = true;     // Start
     if (edge(0)) f.confirm = true;
-    const ry = dz(p.axes[3] ?? 0);
-    if (ry) f.zoom += ry * 0.15;
+    f.aimX = dz(p.axes[2] ?? 0); f.aimY = -dz(p.axes[3] ?? 0);
+    if (b[12]) f.zoom -= 0.15;   // d-pad up/down zoom
+    if (b[13]) f.zoom += 0.15;
     lastPadButtons = b;
     f.usingPad = usingPad;
     break;

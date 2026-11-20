@@ -1,0 +1,199 @@
+import * as THREE from 'three';
+import { Terrain } from './terrain';
+import { Frame } from './input';
+
+export interface Gear { name: string; speed: number; climb: number; turn: number; desc: string }
+
+export interface Cam { fwd: THREE.Vector2; right: THREE.Vector2 }
+
+/** Shared tracked-vehicle behaviour: gears, tank/screen steering, terrain following, burial. */
+export abstract class Tracked {
+  abstract readonly kind: 'dozer' | 'excavator';
+  abstract readonly gears: Gear[];
+  abstract readonly meterLabel: string;
+  pos = new THREE.Vector2();
+  heading = 0;
+  v = 0;
+  gear = 0;
+  groundY = 0;
+  slope = 0;
+  burial = 0;
+  blocked = false;
+  rpm = 0;
+  stall = 0;            // seconds left of a stalled engine
+  stalls = 0;
+  emptyRun = 0;         // seconds crawling around in 1st with nothing to do (for the shift-up hint)
+  meter = 0;            // 0..1+ for the HUD (dozer: load, excavator: bucket fill)
+  hint = '';            // contextual coaching line
+  gearsUsed = new Set<number>();
+  readonly mesh = new THREE.Group();
+  protected body = new THREE.Group();
+  protected hull = 0.32;
+  protected footprint: number[][] = [[0.5, 0.4], [0.5, -0.4], [-0.5, 0.35], [-0.5, -0.35], [0, 0.36], [0, -0.36]];
+
+  constructor(protected t: Terrain) {
+    this.mesh.add(this.body);
+  }
+
+  place(x: number, z: number, heading: number) {
+    this.pos.set(x, z);
+    this.heading = heading;
+    this.v = 0;
+    this.gear = 0;
+    this.gearsUsed = new Set([0]);
+    this.stall = 0; this.stalls = 0; this.emptyRun = 0; this.burial = 0; this.meter = 0;
+    this.groundY = this.support(x, z, heading).mid;
+    this.onPlace();
+  }
+  protected onPlace() {}
+
+  abstract update(dt: number, inp: Frame, cam: Cam, swamped: boolean, aim: THREE.Vector3 | null): void;
+  /** cells this machine physically blocks from slumping */
+  markBlade(mask: Uint8Array) { mask.fill(0); }
+  get buriedRatio() { return this.burial / this.hull; }
+
+  protected fwd(h = this.heading) { return new THREE.Vector2(Math.sin(h), Math.cos(h)); }
+  protected local(f: number, l: number, x = this.pos.x, z = this.pos.y, h = this.heading) {
+    // l = local +x (left when facing +z)
+    return { x: x + Math.sin(h) * f + Math.cos(h) * l, z: z + Math.cos(h) * f - Math.sin(h) * l };
+  }
+
+  /** Rigid chassis resting on the front and rear halves of the tracks. */
+  protected support(x: number, z: number, h: number) {
+    // max keeps us perched on a ditch edge; mean keeps slumped crumbs from lifting us
+    let F = 0, R = 0, Fm = 0, Rm = 0;
+    for (const f of [0.08, 0.24, 0.4]) for (const l of [0.25, -0.25]) {
+      const p = this.local(f, l, x, z, h); const a = this.t.heightAt(p.x, p.z); F = Math.max(F, a); Fm += a / 6;
+      const q = this.local(-f, l, x, z, h); const b = this.t.heightAt(q.x, q.z); R = Math.max(R, b); Rm += b / 6;
+    }
+    F = F * 0.4 + Fm * 0.6; R = R * 0.4 + Rm * 0.6;
+    return { mid: (F + R) / 2, slope: clamp((F - R) / 0.5, -1.2, 1.2) };
+  }
+
+  protected footprintClear(x: number, z: number, h: number) {
+    for (const [f, l] of this.footprint) {
+      const p = this.local(f, l, x, z, h);
+      if (this.t.isSolidAt(p.x, p.z)) return false;
+    }
+    return true;
+  }
+
+  protected handleGears(inp: Frame, swamped: boolean) {
+    if (swamped) return false;
+    const before = this.gear;
+    if (inp.gearUp && this.gear < this.gears.length - 1) this.gear++;
+    if (inp.gearDown && this.gear > 0) this.gear--;
+    this.gearsUsed.add(this.gear);
+    return before !== this.gear;
+  }
+
+  /** steering input → throttle in [-1,1] (also turns the machine) */
+  protected steer(dt: number, inp: Frame, cam: Cam, swamped: boolean) {
+    const g = this.gears[this.gear];
+    const stalled = this.stall > 0;
+    this.stall = Math.max(0, this.stall - dt);
+    if (stalled || swamped) return 0;
+    if (inp.tank) {
+      // keyboard tank controls: A/D slew the tracks, W/S throttle
+      this.heading = wrap(this.heading + inp.turn * g.turn * dt);
+      return inp.throttle;
+    }
+    const mag = Math.hypot(inp.moveX, inp.moveY);
+    if (mag <= 0.1) return 0;
+    // gamepad: screen-relative steering — turn toward stick, reverse if it points behind us
+    const wx = cam.right.x * inp.moveX + cam.fwd.x * inp.moveY;
+    const wz = cam.right.y * inp.moveX + cam.fwd.y * inp.moveY;
+    const target = Math.atan2(wx, wz);
+    let diff = wrap(target - this.heading);
+    let dir = 1;
+    if (Math.abs(diff) > 2.0) { diff = wrap(target + Math.PI - this.heading); dir = -1; }
+    this.heading = wrap(this.heading + clamp(diff, -g.turn * dt, g.turn * dt));
+    return mag * dir * Math.max(0, Math.cos(diff) * 1.3 - 0.3);
+  }
+
+  /** accelerate toward throttle*speed*factor and move, respecting walls and climb limits */
+  protected drive(dt: number, throttle: number, factor: number, onMoved?: () => void) {
+    const g = this.gears[this.gear];
+    const target = throttle * g.speed * factor;
+    const accel = throttle === 0 ? 6 : 3.5 - this.gear * 0.6;
+    this.v += clamp(target - this.v, -accel * dt * 1.6, accel * dt);
+    this.blocked = false;
+    if (Math.abs(this.v) > 1e-4) {
+      const step = this.v * dt;
+      const f = this.fwd();
+      const nx = this.pos.x + f.x * step, nz = this.pos.y + f.y * step;
+      const front = this.local(Math.sign(step) * 0.5, 0, nx, nz);
+      const back = this.local(-Math.sign(step) * 0.5, 0, nx, nz);
+      const rise = this.t.heightAt(front.x, front.z) - this.t.heightAt(back.x, back.z);
+      if (!this.footprintClear(nx, nz, this.heading) || rise > g.climb) {
+        this.blocked = true;
+        this.v *= -0.15;
+      } else {
+        this.pos.set(nx, nz);
+        onMoved?.();
+      }
+    }
+    const want = this.stall > 0 ? 0 : Math.abs(throttle) > 0 ? 0.35 + 0.65 * Math.abs(this.v) / g.speed : 0.12;
+    this.rpm += (want - this.rpm) * Math.min(1, dt * 5);
+  }
+
+  /** ground following. Sand landing on a parked machine buries it. */
+  protected follow(dt: number) {
+    const sup = this.support(this.pos.x, this.pos.y, this.heading);
+    this.slope += (sup.slope - this.slope) * Math.min(1, dt * 10);
+    const climbRate = 0.04 + Math.abs(this.v) * 1.2;
+    if (sup.mid < this.groundY) this.groundY += (sup.mid - this.groundY) * Math.min(1, dt * 12);
+    else this.groundY += Math.min(sup.mid - this.groundY, climbRate * dt);
+    this.burial = Math.max(0, sup.mid - this.groundY);
+  }
+
+  protected poseMesh(dt: number, shakeMul = 1) {
+    const lf = this.local(0, 0.3), rt = this.local(0, -0.3);
+    const pitch = Math.atan(this.slope);
+    const roll = Math.atan2(this.t.heightAt(lf.x, lf.z) - this.t.heightAt(rt.x, rt.z), 0.6);
+    this.mesh.position.set(this.pos.x, this.groundY, this.pos.y);
+    this.mesh.rotation.order = 'YXZ';
+    this.mesh.rotation.y = this.heading;
+    const k = Math.min(1, dt * 8);
+    this.body.rotation.x += (-pitch - this.body.rotation.x) * k;
+    this.body.rotation.z += (roll - this.body.rotation.z) * k;
+    this.body.position.y = (Math.random() - 0.5) * this.rpm * 0.006 * shakeMul;
+  }
+
+  /** iterate non-solid cells inside a rectangle in machine-local (forward, left) coords */
+  protected forCells(f0: number, f1: number, l0: number, l1: number, cb: (k: number) => void) {
+    const t = this.t;
+    const r = Math.max(Math.abs(f0), Math.abs(f1)) + Math.max(Math.abs(l0), Math.abs(l1));
+    const i0 = Math.max(0, Math.floor(t.gi(this.pos.x - r))), i1 = Math.min(t.n - 1, Math.ceil(t.gi(this.pos.x + r)));
+    const j0 = Math.max(0, Math.floor(t.gi(this.pos.y - r))), j1 = Math.min(t.n - 1, Math.ceil(t.gi(this.pos.y + r)));
+    const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const dx = t.wx(i) - this.pos.x, dz = t.wz(j) - this.pos.y;
+        const f = dx * s + dz * c, l = dx * c - dz * s;
+        if (f >= f0 && f < f1 && l >= l0 && l < l1) {
+          const k = t.idx(i, j);
+          if (!t.solid[k]) cb(k);
+        }
+      }
+  }
+}
+
+export const mat = {
+  yellow: new THREE.MeshStandardMaterial({ color: 0xf2b417, flatShading: true, roughness: 0.6 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x2b2b2e, flatShading: true, roughness: 0.9 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x9fd3e6, flatShading: true, roughness: 0.2 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0x8a8f96, flatShading: true, roughness: 0.4, metalness: 0.4 }),
+};
+export function box(w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true;
+  return b;
+}
+
+export function wrap(a: number) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

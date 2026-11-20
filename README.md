@@ -21,6 +21,8 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 | Blade up — carry over / climb | Shift / RMB | LT / B |
 | Blade float (no button) — grade flat | — | — |
 | Shift gear (push in 1st, run back in 3rd — 3rd stalls under load and can't climb much) | Q / E | LB / RB |
+| Excavator: aim arm | Mouse | Right stick |
+| Excavator: scoop / dump | LMB / RMB | RT / LT |
 | Restart / menu | R / Esc | Y / Start |
 
 ## How the sand works
@@ -31,5 +33,7 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 - Sand landing on a parked machine raises the BURIED meter. Full = swamped.
 
 ## Dev tools
+- `npx tsx tools/exauto.ts <level> '<plan json>'` — headless excavator dig/dump autopilot.
+- `node tools/play.mjs <level> '<steps>'` — scripted keyboard/mouse play in headless Edge with screenshots.
 - `npx tsx tools/auto.ts <level> '<waypoints json>' v` — headless autopilot used for balancing.
 - `node tools/view.mjs <level> <name>` — renders the autopilot's final state to `tools/shots/` (needs the dev server running and Edge installed).

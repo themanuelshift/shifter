@@ -1,0 +1,202 @@
+import * as THREE from 'three';
+import { Terrain } from './terrain';
+import { Frame } from './input';
+import { Tracked, Gear, Cam, box, mat, wrap, clamp } from './machine';
+
+// Excavator: the tracks drive like the dozer; the house swings to the aim point and the arm reaches for it.
+// Gears trade hydraulic power (dig rate) for travel speed: dig in 1st, travel in 3rd.
+interface ExGear extends Gear { dig: number }
+export const EX_GEARS: ExGear[] = [
+  { name: '1', speed: 0.5, climb: 0.8, turn: 1.6, dig: 0.4, desc: 'full hydraulics, crawl' },
+  { name: '2', speed: 1.2, climb: 0.6, turn: 1.9, dig: 0.2, desc: 'balanced' },
+  { name: '3', speed: 2.4, climb: 0.45, turn: 2.2, dig: 0.07, desc: 'travel fast, weak dig' },
+];
+
+const CAP = 0.03;               // bucket volume
+const R_MIN = 0.6, R_MAX = 1.9; // reach from machine centre
+const SLEW = 2.2;               // rad/s
+const DIG_R = 0.2;              // bucket footprint radius
+const PIVOT = new THREE.Vector3(0, 0.42, 0.2);
+const L1 = 1.0, L2 = 0.85;
+
+export class Excavator extends Tracked {
+  readonly kind = 'excavator';
+  readonly gears = EX_GEARS;
+  readonly meterLabel = 'BUCKET';
+  houseYaw = 0;     // world yaw of the upper house
+  reach = 1.0;
+  bucket = new THREE.Vector3();  // world position of the bucket
+  fill = 0;
+  digging = false;
+  dumping = false;
+  inReach = true;
+  private curl = 0;
+  private house = new THREE.Group();
+  private boomPivot = new THREE.Group();
+  private stickPivot = new THREE.Group();
+  private bucketPivot = new THREE.Group();
+  private load3d: THREE.Mesh;
+
+  constructor(t: Terrain, private solidTop: (x: number, z: number) => number | null) {
+    super(t);
+    this.hull = 0.34;
+    this.footprint = [[0.45, 0.4], [0.45, -0.4], [-0.45, 0.4], [-0.45, -0.4], [0, 0.4], [0, -0.4]];
+    const b = this.body;
+    // undercarriage
+    b.add(box(0.2, 0.16, 0.95, mat.dark, 0.27, 0.08, 0));
+    b.add(box(0.2, 0.16, 0.95, mat.dark, -0.27, 0.08, 0));
+    b.add(box(0.4, 0.1, 0.5, mat.dark, 0, 0.18, 0));
+    // house
+    const h = this.house;
+    h.position.y = 0.2;
+    h.add(box(0.62, 0.2, 0.7, mat.yellow, 0, 0.12, -0.05));
+    h.add(box(0.6, 0.2, 0.22, mat.dark, 0, 0.18, -0.38)); // counterweight
+    h.add(box(0.26, 0.3, 0.3, mat.glass, 0.17, 0.36, 0.08));
+    h.add(box(0.3, 0.04, 0.34, mat.yellow, 0.17, 0.52, 0.08));
+    h.add(box(0.05, 0.2, 0.05, mat.dark, -0.2, 0.32, -0.2));
+    b.add(h);
+    // arm
+    this.boomPivot.position.copy(PIVOT).setY(PIVOT.y - 0.2);
+    h.add(this.boomPivot);
+    this.boomPivot.add(box(0.11, 0.12, L1, mat.yellow, -0.05, 0, L1 / 2));
+    this.stickPivot.position.z = L1;
+    this.boomPivot.add(this.stickPivot);
+    this.stickPivot.add(box(0.08, 0.09, L2, mat.yellow, -0.05, 0, L2 / 2));
+    this.bucketPivot.position.z = L2;
+    this.stickPivot.add(this.bucketPivot);
+    const bk = new THREE.Group();
+    bk.add(box(0.28, 0.03, 0.2, mat.steel, 0, -0.12, 0.02));
+    bk.add(box(0.28, 0.15, 0.03, mat.steel, 0, -0.05, -0.08));
+    bk.add(box(0.03, 0.15, 0.2, mat.steel, 0.14, -0.05, 0.02));
+    bk.add(box(0.03, 0.15, 0.2, mat.steel, -0.14, -0.05, 0.02));
+    bk.position.x = -0.05;
+    this.load3d = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 0.17), new THREE.MeshStandardMaterial({ color: 0xd8b67e, flatShading: true }));
+    this.load3d.position.set(0, -0.06, 0.02);
+    bk.add(this.load3d);
+    this.bucketPivot.add(bk);
+  }
+
+  protected onPlace() {
+    this.houseYaw = this.heading;
+    this.reach = 1.0;
+    this.fill = 0;
+    this.bucket.set(this.pos.x + Math.sin(this.heading) * this.reach, this.groundY + 0.5, this.pos.y + Math.cos(this.heading) * this.reach);
+  }
+
+  private surfaceAt(x: number, z: number) {
+    const top = this.solidTop(x, z);
+    return top ?? this.t.heightAt(x, z);
+  }
+
+  update(dt: number, inp: Frame, cam: Cam, swamped: boolean, aim: THREE.Vector3 | null) {
+    this.handleGears(inp, swamped);
+    const g = this.gears[this.gear];
+    const throttle = this.steer(dt, inp, cam, swamped);
+    this.drive(dt, throttle, 1);
+    this.follow(dt);
+
+    // swing + reach toward the aim point
+    if (aim && !swamped) {
+      const dx = aim.x - this.pos.x, dz = aim.z - this.pos.y;
+      const want = Math.atan2(dx, dz);
+      const diff = wrap(want - this.houseYaw);
+      this.houseYaw = wrap(this.houseYaw + clamp(diff, -SLEW * dt, SLEW * dt));
+      const dist = Math.hypot(dx, dz);
+      this.inReach = dist >= R_MIN - 0.05 && dist <= R_MAX + 0.05;
+      const r = clamp(dist, R_MIN, R_MAX);
+      this.reach += clamp(r - this.reach, -2.5 * dt, 2.5 * dt);
+    }
+    const bx = this.pos.x + Math.sin(this.houseYaw) * this.reach;
+    const bz = this.pos.y + Math.cos(this.houseYaw) * this.reach;
+    const surf = this.surfaceAt(bx, bz);
+    const overWall = this.solidTop(bx, bz) !== null;
+
+    this.digging = inp.cut && !swamped && this.fill < CAP && !overWall;
+    this.dumping = inp.raise && !swamped && this.fill > 0;
+    const carryY = Math.max(surf + 0.35, this.groundY + 0.55);
+    const wantY = this.digging ? surf - 0.03 : carryY;
+    const by = this.bucket.y + clamp(wantY - this.bucket.y, -1.6 * dt, 1.6 * dt);
+    this.bucket.set(bx, by, bz);
+
+    // dig: scoop sand from under the bucket while it's down in the dirt
+    this.hint = '';
+    if (this.digging && by <= surf + 0.05) {
+      const take = this.scoop(bx, bz, g.dig * dt, CAP - this.fill);
+      this.fill += take;
+      this.rpm = Math.min(1, this.rpm + dt * 2);
+      if (this.gear > 0) this.hint = 'Weak hydraulics in this gear — shift down to dig (Q / LB)';
+    }
+    if (this.dumping) {
+      const amt = Math.min(this.fill, 0.09 * dt);
+      if (this.drop(bx, bz, amt)) this.fill -= amt;
+      if (this.fill < 1e-5) this.fill = 0;
+    }
+    if (inp.cut && this.fill >= CAP) this.hint = 'Bucket full — swing and dump (Shift / RMB / LT)';
+    if (inp.cut && overWall) this.hint = "Can't dig through a wall";
+    if (this.gear === 0 && Math.abs(throttle) > 0.5) this.emptyRun += dt; else this.emptyRun = 0;
+    if (this.emptyRun > 2.5) this.hint = 'Long drive? Shift up to travel (E / RB)';
+
+    this.meter = this.fill / CAP;
+    this.curl += ((this.dumping ? -1.1 : this.digging ? 0.2 : 0.75) - this.curl) * Math.min(1, dt * 6);
+    this.pose(dt);
+  }
+
+  /** remove up to `rate` depth (at the centre) from cells under the bucket; returns volume taken */
+  private scoop(x: number, z: number, rate: number, room: number) {
+    const t = this.t, h = t.h, A = t.cell * t.cell;
+    const floor = Math.max(0, this.groundY - 1.0);
+    const cells: [number, number][] = [];
+    this.around(x, z, DIG_R, (k, w) => cells.push([k, w]));
+    let want = 0;
+    for (const [k, w] of cells) want += Math.max(0, Math.min(h[k] - floor, rate * w)) * A;
+    if (want <= 0) return 0;
+    const s = Math.min(1, room / want);
+    let got = 0;
+    for (const [k, w] of cells) {
+      const d = Math.max(0, Math.min(h[k] - floor, rate * w)) * s;
+      h[k] -= d; got += d * A;
+    }
+    return got;
+  }
+
+  private drop(x: number, z: number, vol: number) {
+    const t = this.t, A = t.cell * t.cell;
+    const cells: [number, number][] = [];
+    let wsum = 0;
+    this.around(x, z, 0.16, (k, w) => { cells.push([k, w]); wsum += w; });
+    if (!cells.length) this.around(x, z, 0.3, (k, w) => { cells.push([k, w]); wsum += w; });
+    if (!cells.length) return false;
+    for (const [k, w] of cells) t.h[k] += (vol * w) / wsum / A;
+    return true;
+  }
+
+  private around(x: number, z: number, r: number, cb: (k: number, w: number) => void) {
+    const t = this.t;
+    const i0 = Math.max(0, Math.floor(t.gi(x - r))), i1 = Math.min(t.n - 1, Math.ceil(t.gi(x + r)));
+    const j0 = Math.max(0, Math.floor(t.gi(z - r))), j1 = Math.min(t.n - 1, Math.ceil(t.gi(z + r)));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const d = Math.hypot(t.wx(i) - x, t.wz(j) - z);
+      const k = t.idx(i, j);
+      if (d < r && !t.solid[k]) cb(k, 1 - d / r * 0.6);
+    }
+  }
+
+  private pose(dt: number) {
+    this.poseMesh(dt, 0.6);
+    this.house.rotation.y = this.houseYaw - this.heading;
+    // two-link IK in the house's vertical plane
+    const dx = this.reach - PIVOT.z;
+    const dy = this.bucket.y + 0.12 - (this.groundY + PIVOT.y);
+    const d = clamp(Math.hypot(dx, dy), 0.3, L1 + L2 - 0.001);
+    const a = Math.atan2(dy, dx);
+    const s = a + Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
+    const ex = L1 * Math.cos(s), ey = L1 * Math.sin(s);
+    const s2 = Math.atan2(d * Math.sin(a) - ey, d * Math.cos(a) - ex);
+    this.boomPivot.rotation.x = -s;
+    this.stickPivot.rotation.x = -(s2 - s);
+    this.bucketPivot.rotation.x = s2 - this.curl;
+    const f = this.fill / CAP;
+    this.load3d.visible = f > 0.02;
+    this.load3d.scale.set(1, Math.max(0.05, f), 1);
+  }
+}
