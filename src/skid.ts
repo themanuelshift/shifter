@@ -41,6 +41,7 @@ export class SkidSteer extends Tracked {
   private bucketG = new THREE.Group();
   private load3d: THREE.Mesh;
   private nose = 0;
+  private ctlPrev = { lift: 0, curl: 0 };
 
   constructor(t: Terrain) {
     super(t);
@@ -261,6 +262,11 @@ export class SkidSteer extends Tracked {
     this.body.rotation.x += this.nose;
     // arms swing from ~-0.25 (bucket on the ground) up to ~-1.15 rad
     this.arms.rotation.x = 0.25 - this.lift * 1.3;
+    // right joystick: pull back to lift, sideways to curl
+    const inv = dt > 0 ? 1 / dt : 0;
+    this.setCtl('lift', -(this.lift - this.ctlPrev.lift) * inv / 0.75);
+    this.setCtl('tilt', (this.curl - this.ctlPrev.curl) * inv / 3);
+    this.ctlPrev = { lift: this.lift, curl: this.curl };
     this.bucketG.rotation.x = -this.arms.rotation.x - this.curl * 0.9 + 0.1;
     this.load3d.visible = this.fill > 1e-4;
     this.load3d.scale.y = Math.max(0.1, this.fill / CAP);

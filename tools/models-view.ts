@@ -52,7 +52,7 @@ show.forEach(([, m], i) => {
   const a = m as any;
   if (m instanceof Excavator) {
     a.house.rotation.y = tip ? 0.5 : 0;
-    a.boomPivot.rotation.x = tip ? -0.75 : -0.45; a.stickPivot.rotation.x = tip ? 0.9 : 1.55; a.bucketPivot.rotation.x = tip ? 0.3 : 0.4;
+    a.boomPivot.rotation.x = tip ? -0.75 : -0.45; a.stickPivot.rotation.x = tip ? 0.9 : 1.55; a.bucketPivot.rotation.x = -(a.boomPivot.rotation.x + a.stickPivot.rotation.x) + (tip ? 0.75 : 0.2);   // gameplay: carry curl 0.75, dig 0.2
   }
   if (m instanceof SkidSteer) { a.arms.rotation.x = tip ? -1.05 : 0.094; a.bucketG.rotation.x = -a.arms.rotation.x - (tip ? -0.9 : 0.36) + 0.1; }
   if (m instanceof Truck && tip) a.bed.rotation.x = -0.8;
@@ -66,11 +66,26 @@ const cam = new THREE.PerspectiveCamera(only ? 30 : 32, innerWidth / innerHeight
 const dist = +(q.get('dist') ?? (only ? 3.0 : 6.4));
 const spin = q.get('spin') === '1';
 let t = 0;
+const m0 = show[0][1];
+const fpv = q.get('fpv') === '1' && show.length === 1 ? show[0][1] as any : null;
 renderer.setAnimationLoop(() => {
   t += 0.01;
+  if (fpv) {
+    // cab view with the controls waving through their range
+    const ph = +(q.get('ph') ?? 1.2);
+    for (const [i, ch] of ['drive', 'turn', 'left', 'right', 'swing', 'stick', 'boom', 'bucket', 'blade', 'lift', 'tilt', 'tip'].entries()) fpv.setCtl(ch, Math.sin(ph + i * 1.7));
+    fpv.applyControls(1);
+    m0.mesh.updateMatrixWorld(true);
+    const e = fpv.eye.getWorldPosition(new THREE.Vector3()), l = fpv.eyeLook.getWorldPosition(new THREE.Vector3());
+    cam.fov = 72; cam.near = 0.02; cam.updateProjectionMatrix();
+    cam.position.copy(e); cam.lookAt(l);
+    renderer.render(scene, cam);
+    return;
+  }
   const a = spin ? t : 0.0;
   cam.position.set(Math.sin(a) * dist * 0.8, dist * 0.62, Math.cos(a) * dist);
-  cam.lookAt(0, only ? 0.3 : 0.35, 0);
+  const lk = (q.get('look') ?? '').split(',').map(Number);
+  if (lk.length === 3) { cam.position.add(new THREE.Vector3(...lk)); cam.lookAt(lk[0], lk[1], lk[2]); } else cam.lookAt(0, only ? 0.3 : 0.35, 0);
   renderer.render(scene, cam);
 });
 (window as any).__ready = true;

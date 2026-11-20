@@ -98,6 +98,7 @@ export class Dozer extends Tracked {
     this.follow(dt);
     this.poseMesh(dt, 1 + this.load);
     this.bladeMesh.position.y = this.bladeY;
+    this.setCtl('blade', this.blade === 'cut' ? 1 : this.blade === 'raise' ? -1 : 0);   // right joystick: forward lowers
   }
 
   /** rocks touching the front of the blade */

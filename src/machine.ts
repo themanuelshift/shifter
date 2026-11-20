@@ -131,6 +131,12 @@ export abstract class Tracked {
       if (/^wheel/i.test(c.name)) this.wheels.push(c);
       else if (!found.has(c.name)) found.set(c.name, c);
     });
+    // operator controls: ctl_<channel> tilts about local X, ctl_<channel>_z sideways, ctl_<channel>_y spins (wheels)
+    this.ctlNodes = [];
+    for (const o of this.mounted) o.traverse(c => {
+      const m = /^ctl_([a-z]+)(?:_([xyz]))?$/.exec(c.name);
+      if (m) { const axis = (m[2] ?? 'x') as 'x' | 'y' | 'z'; this.ctlNodes.push({ o: c, ch: m[1], axis, rest: c.rotation[axis] }); }
+    });
     for (const [name, a] of anchors) {
       const m = found.get(name);
       if (m) { m.add(a); a.position.set(0, 0, 0); }
@@ -352,6 +358,30 @@ export abstract class Tracked {
     const sq = Math.sin(this.squash * Math.PI) * 0.07;
     this.body.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
     this.odo += Math.abs(this.v) * dt;
+    // what the operator's hands are doing, for the cab controls
+    const g = this.gears[this.gear];
+    const turn = dt > 0 ? wrap(this.heading - this.prevHeading) / dt / g.turn : 0;
+    this.prevHeading = this.heading;
+    const drive = this.v / g.speed;
+    this.setCtl('drive', drive); this.setCtl('turn', turn);
+    this.setCtl('left', drive - turn); this.setCtl('right', drive + turn);
+    this.applyControls(dt);
+  }
+
+  // ---- animated cab controls ----
+  private ctlNodes: { o: THREE.Object3D; ch: string; axis: 'x' | 'y' | 'z'; rest: number }[] = [];
+  private ctlTarget: Record<string, number> = {};
+  private ctlVal: Record<string, number> = {};
+  private prevHeading = 0;
+  /** set a control channel, -1..1 (forward / left positive) */
+  protected setCtl(ch: string, v: number) { this.ctlTarget[ch] = clamp(v, -1, 1); }
+  private applyControls(dt: number) {
+    const k = Math.min(1, dt * 12);
+    for (const ch in this.ctlTarget) this.ctlVal[ch] = (this.ctlVal[ch] ?? 0) + (this.ctlTarget[ch] - (this.ctlVal[ch] ?? 0)) * k;
+    for (const n of this.ctlNodes) {
+      const v = this.ctlVal[n.ch] ?? 0;
+      n.o.rotation[n.axis] = n.rest + v * (n.axis === 'y' ? 1.8 : n.axis === 'z' ? -0.35 : 0.35);
+    }
   }
 
   /** iterate non-solid cells inside a rectangle in machine-local (forward, left) coords */

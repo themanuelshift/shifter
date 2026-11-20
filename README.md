@@ -79,6 +79,7 @@ convenience. Everything else in the file is treated as the static `body`.
 | `wheel_*` (any number, e.g. `wheel_FL`) | any | axle centre, unrotated | spins about its X axis |
 | `stack` (an Empty) | any | exhaust tip | smoke / shift puffs come from here |
 | `eye`, `eyeLook` (Empties) | all but the wagon | operator's eye, just inside the front cab glass at eye height; and a point ahead and below it to look at | cab view (C / R3) camera |
+| `ctl_<channel>`, `ctl_<channel>_z`, `ctl_<channel>_y` | any cab | joystick / lever / wheel pivot | tilts about its X (forward/back), Z (sideways) or spins about Y (steering wheels) with the operator's input. Channels: `drive` `turn` `left` `right` (travel), `swing` `stick` `boom` `bucket` (excavator ISO joysticks), `blade` (dozer), `lift` `tilt` (skid steer), `tip` (dumper) |
 
 Parent `wheel_*`, `stack`, `eye` and `eyeLook` anywhere (usually inside the body; on the excavator, `stack`,
 `eye` and `eyeLook` go on the `house` so they swing with the cab). Anchors a file leaves out stay at the

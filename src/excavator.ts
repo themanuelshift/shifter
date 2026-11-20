@@ -64,7 +64,7 @@ export class Excavator extends Tracked {
     this.bucketPivot.position.z = L2;
     this.stickPivot.add(this.bucketPivot);
     this.load3d = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 0.17), new THREE.MeshStandardMaterial({ color: 0xd8b67e, flatShading: true }));
-    this.load3d.position.set(-0.05, -0.06, 0.02);
+    this.load3d.position.set(-0.05, -0.06, -0.02);
     this.bucketPivot.add(this.load3d);
   }
 
@@ -219,6 +219,7 @@ export class Excavator extends Tracked {
     }
   }
 
+  private ctlPrev = { reach: 1, y: 0, curl: 0 };
   private pose(dt: number) {
     this.poseMesh(dt, 0.6);
     this.house.rotation.y = this.houseYaw - this.heading;
@@ -232,7 +233,15 @@ export class Excavator extends Tracked {
     const s2 = Math.atan2(d * Math.sin(a) - ey, d * Math.cos(a) - ex);
     this.boomPivot.rotation.x = -s;
     this.stickPivot.rotation.x = -(s2 - s);
-    this.bucketPivot.rotation.x = s2 - this.curl;
+    // backhoe bucket: teeth face the cab, it digs by curling in and dumps by swinging out
+    this.bucketPivot.rotation.x = s2 + this.curl;
+    // ISO joysticks: left = stick (fwd/back) + swing, right = boom (forward lowers) + bucket
+    const inv = dt > 0 ? 1 / dt : 0;
+    this.setCtl('swing', this.slewV / SLEW);
+    this.setCtl('stick', (this.reach - this.ctlPrev.reach) * inv / 1.2);
+    this.setCtl('boom', -(this.bucket.y - this.ctlPrev.y) * inv / 1.2);
+    this.setCtl('bucket', (this.curl - this.ctlPrev.curl) * inv / 2);
+    this.ctlPrev = { reach: this.reach, y: this.bucket.y, curl: this.curl };
     const f = this.fill / CAP;
     this.load3d.visible = f > 0.02 && !this.held;
     this.load3d.scale.set(1, Math.max(0.05, f), 1);
