@@ -301,3 +301,11 @@ export const LEVELS: Level[] = [
     }),
   },
 ];
+
+/** Out of the sandbox the work area is a dig in the ground, not a box on the lawn: the surround sits at
+ *  soil level (see GRADE in main.ts) and the perimeter is just a low edging / kerb, flush with it. */
+export const GRADE_LIFT: Record<TierId, number> = { Sandbox: 0, Backyard: 0.47, 'Job Site': 0.47 };
+for (const l of LEVELS) {
+  if (l.tier === 'Sandbox') continue;
+  for (const w of l.walls) if (w.kind === 'frame') w.h = l.tier === 'Backyard' ? 0.53 : 0.5;
+}

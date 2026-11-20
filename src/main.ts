@@ -13,7 +13,7 @@ import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
 import { mat } from './machine';
 import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
-import { LEVELS, Level, GRID, CELL, Wall } from './levels';
+import { LEVELS, Level, GRID, CELL, Wall, GRADE_LIFT } from './levels';
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setPack, sand, rockHit, grind } from './audio';
 import { musicTier, musicUpdate } from './music';
@@ -58,7 +58,17 @@ geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 const sandMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
 sandMesh.receiveShadow = true; sandMesh.castShadow = true; sandMesh.frustumCulled = false;
 scene.add(sandMesh);
+/** width of the garden edging / site kerb outside the sandbox (the frame's inner band) */
+const EDGE = 0.12;
 const look = initLook(renderer, scene, camera, sun, lawn, sandMesh); // post-processing, sky, ground detail, scenery
+{
+  // the surround has a hole where the work area is, so a raised lawn / site grade never pokes up through the dig
+  const H = terrain.size / 2 - 0.25 + EDGE, R = 350;
+  const sh = new THREE.Shape([new THREE.Vector2(-R, -R), new THREE.Vector2(R, -R), new THREE.Vector2(R, R), new THREE.Vector2(-R, R)]);
+  sh.holes.push(new THREE.Path([new THREE.Vector2(-H, -H), new THREE.Vector2(-H, H), new THREE.Vector2(H, H), new THREE.Vector2(H, -H)]));
+  lawn.geometry.dispose();
+  (lawn as THREE.Mesh).geometry = new THREE.ShapeGeometry(sh);
+}
 
 const levelGroup = new THREE.Group();
 scene.add(levelGroup);
@@ -185,7 +195,12 @@ function applyTheme(t: Theme) {
   scene.remove(decor); decor = buildDecor(t.id); decor.add(buildScaleProps(t.id)); scene.add(decor);
   $('scaleLabel').textContent = SCALE[t.id].label;
   $('scaleBar').title = SCALE[t.id].who;
+  // ground level outside the work area: a sandbox sits on the lawn; a garden bed or a site dig is in the ground
+  const lift = GRADE_LIFT[t.id];
+  lawn.position.y = lift - 0.02;
+  decor.position.y = lift;
   look.setTier(t, decor);
+  for (const c of scene.children) if ((c as THREE.Object3D).userData.scenery) (c as THREE.Object3D).position.y = lift;
 }
 const C_DRY = new THREE.Color(0xeccf95), C_WET = new THREE.Color(0xa77c4c), C_OK = new THREE.Color(0x7fcf6a), C_TODO = new THREE.Color(0xf0904a);
 const tmp = new THREE.Color();
@@ -257,6 +272,14 @@ function buildLevelVisuals(level: Level) {
       g.traverse(o => { o.castShadow = o.receiveShadow = true; });
       levelGroup.add(g);
       continue;
+    } else if (w.kind === 'frame' && level.tier !== 'Sandbox') {
+      // out of the sandbox the perimeter is just a narrow edging strip / kerb flush with the surround
+      const E = EDGE, H = terrain.size / 2;
+      let { x0, x1, z0, z1 } = w;
+      if (x1 - x0 > z1 - z0) { const inner = Math.abs(z0) < Math.abs(z1) ? z0 : z1; z0 = Math.min(inner, inner + Math.sign(inner) * E); z1 = Math.max(inner, inner + Math.sign(inner) * E); x0 = Math.max(x0, -H); x1 = Math.min(x1, H); }
+      else { const inner = Math.abs(x0) < Math.abs(x1) ? x0 : x1; x0 = Math.min(inner, inner + Math.sign(inner) * E); x1 = Math.max(inner, inner + Math.sign(inner) * E); z0 = Math.max(z0, -H); z1 = Math.min(z1, H); }
+      m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, w.h, z1 - z0), wallMats[w.kind]);
+      m.position.set((x0 + x1) / 2, w.h / 2, (z0 + z1) / 2);
     } else {
       m = new THREE.Mesh(new THREE.BoxGeometry(wx, w.h, wz), wallMats[w.kind]);
       m.position.set((w.x0 + w.x1) / 2, w.h / 2, (w.z0 + w.z1) / 2);

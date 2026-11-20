@@ -376,6 +376,7 @@ export class Scenery {
   private decorFades: Fade[] = [];
 
   constructor(readonly id: TierId, ground: number) {
+    this.group.userData.scenery = true;
     const u = 1 / SCALE[id].metersPerUnit;
     const rnd = rng(id === 'Sandbox' ? 11 : id === 'Backyard' ? 22 : 33);
     const ctx: Ctx = {
