@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { TierId } from './themes';
 
 // How big is a game unit in each tier, and props that make that readable at a glance.
@@ -25,6 +26,47 @@ function person(h: number, shirt: number, pants: number, skin = 0xe0b48f, hat?: 
   add(new THREE.BoxGeometry(0.12 * u, 0.6 * u, 0.13 * u), sm, 0.3, 1.15, 0);
   add(new THREE.IcosahedronGeometry(0.15 * u, 0), km, 0, 1.63, 0);
   if (hat !== undefined) add(new THREE.CylinderGeometry(0.17 * u, 0.19 * u, 0.1 * u, 8), M(hat, 0.4), 0, 1.76, 0);
+  return g;
+}
+
+// Synty Sidekick civilians (public/models/people/civilian_NN.glb, built from the developer's own licence and kept out
+// of the public repo). If a file is there it replaces the blocky stand-in; if not, the stand-in stays.
+const loader = new GLTFLoader();
+const cache = new Map<number, Promise<THREE.Object3D | null>>();
+function civilian(n: number) {
+  if (!cache.has(n)) cache.set(n, new Promise(res => loader.load(`models/people/civilian_${String(n).padStart(2, '0')}.glb`,
+    g => { g.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); res(g.scene); },
+    undefined, () => res(null))));
+  return cache.get(n)!;
+}
+
+/** hi-vis vest and hard hat over a civilian, sized to a height of h units */
+function siteGear(h: number) {
+  const g = new THREE.Group(), u = h / 1.8;
+  const vest = new THREE.MeshStandardMaterial({ color: 0xe2f53a, roughness: 0.6, emissive: 0x222a00 });
+  const strip = new THREE.MeshStandardMaterial({ color: 0xd9dde0, roughness: 0.25, metalness: 0.6 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * u, 0.19 * u, 0.42 * u, 10, 1, true), vest);
+  body.position.y = 1.22 * u; body.scale.z = 0.72; g.add(body);
+  for (const y of [1.08, 1.2]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.205 * u, 0.205 * u, 0.035 * u, 10, 1, true), strip); b.position.y = y * u; b.scale.z = 0.73; g.add(b); }
+  const hat = new THREE.Mesh(new THREE.SphereGeometry(0.135 * u, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.35 }));
+  hat.position.y = 1.72 * u; hat.scale.set(1, 0.8, 1.12); g.add(hat);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * u, 0.16 * u, 0.012 * u, 12), hat.material); brim.position.set(0, 1.72 * u, 0.025 * u); brim.scale.z = 1.2; g.add(brim);
+  g.traverse(o => { o.castShadow = true; });
+  return g;
+}
+
+/** a person h units tall: the stand-in now, a Sidekick civilian as soon as it has loaded */
+function realPerson(h: number, n: number, standIn: THREE.Group, site = false) {
+  const g = new THREE.Group();
+  g.add(standIn);
+  civilian(n).then(src => {
+    if (!src) return;
+    const c = src.clone(true);
+    const box = new THREE.Box3().setFromObject(c);
+    c.scale.setScalar(h / Math.max(0.1, box.max.y - box.min.y));
+    g.remove(standIn); g.add(c);
+    if (site) g.add(siteGear(h));
+  });
   return g;
 }
 
@@ -61,13 +103,15 @@ export function buildScaleProps(id: TierId): THREE.Group {
     g.add(tape);
   } else if (id === 'Backyard') {
     // the homeowner, mug in hand, supervising from the lawn
-    const p = person(1.75 * U, 0x4a7fc1, 0x3b3b45); // 1.75 m
+    const p = realPerson(1.75 * U, 2, person(1.75 * U, 0x4a7fc1, 0x3b3b45)); // 1.75 m, hands on hips
     p.position.set(7.4, 0, 1.4); p.rotation.y = -1.9; g.add(p);
-    const kid = person(1.1 * U, 0xe0413a, 0x2a4fa8); kid.position.set(7.6, 0, 2.4); kid.rotation.y = -2.1; g.add(kid);
+    const kid = realPerson(1.15 * U, 3, person(1.1 * U, 0xe0413a, 0x2a4fa8)); kid.position.set(7.6, 0, 2.4); kid.rotation.y = -2.1; g.add(kid);
+    // the neighbour, waving from by the fence
+    const nb = realPerson(1.8 * U, 4, person(1.8 * U, 0x3fa0a0, 0x5b4a3a)); nb.position.set(-8.4, 0, -6.6); nb.rotation.y = 0.8; g.add(nb);
   } else {
     // hi-vis crew by the site office, one holding a survey staff
-    for (const [x, z, r] of [[8.9, -2.8, -1.4], [9.6, -2.2, -2.0]] as const) {
-      const w = person(1.8 * U, 0xd8f02a, 0x2f3540, 0xd9a882, 0xf4f4f4); w.position.set(x, 0, z); w.rotation.y = r; g.add(w);
+    for (const [x, z, r, n] of [[8.9, -2.8, -1.4, 1], [9.6, -2.2, -2.0, 5], [9.9, -3.4, -1.7, 6]] as const) {
+      const w = realPerson(1.8 * U, n, person(1.8 * U, 0xd8f02a, 0x2f3540, 0xd9a882, 0xf4f4f4), true); w.position.set(x, 0, z); w.rotation.y = r; g.add(w);
     }
     const staff = new THREE.Group();
     const sh = 2.0 * U / 8; // a 2 m staff in 25 cm bands

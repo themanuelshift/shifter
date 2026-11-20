@@ -40,6 +40,9 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 ## Sound
 Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mouth noises), **small** (Backyard — little single-cylinder engines) and **big** (Job Site — diesel, turbo, air horn, reverse alarm). The shipped packs use ElevenLabs-generated recordings in `public/audio/<pack>/` (engine loops are pitch-shifted with the revs); the synth remains as a fallback for anything missing. To swap any sound for your own recording, list it in `public/audio/manifest.json` (e.g. `{"kid": ["horn", "win"]}`) and add `public/audio/kid/horn.mp3`. Events: `engine shift clunk stall plop horn slide win tip place reverse`. `node tools/audio-demo.mjs` renders a 9-second demo of each pack to `media/`.
 
+## People (Synty Sidekick)
+The Backyard and Job Site people are Synty **Sidekick Modern Civilians**, assembled from their parts, posed and baked to static GLBs by `tools/sidekick/build_people.py` (Blender, background mode). The GLBs live in `public/models/people/` and are **gitignored**: Synty's licence doesn't allow redistributing the raw models, so the public repo falls back to simple blocky stand-ins and the itch.io build (made from a local checkout that has the files) ships the real ones.
+
 ## Dev tools
 - `node tools/plans.mjs && npx tsx tools/bal.ts <jobId> [plan.json] [v]` — balance harness: runs a scripted strategy for any job and crew (`tools/plans/`). Pars are set to about 1.2× the bot's time.
 - `npx tsx tools/exauto.ts <level> '<plan json>'` — headless excavator dig/dump autopilot.

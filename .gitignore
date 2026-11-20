@@ -3,3 +3,6 @@ dist
 .enjoy-logs
 tools/shots
 media
+
+# Synty Sidekick assets: licensed, not redistributable in raw form — kept out of the public repo
+public/models/people/
