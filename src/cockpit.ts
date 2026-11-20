@@ -52,7 +52,7 @@ export class Cockpit {
     g.add(this.dash);
     const dashMat = M(0x2b2b2f, 0.85);
     const top = box(0.3, 0.012, 0.07, dashMat); this.dash.add(top);
-    const face = box(0.3, 0.05, 0.01, dashMat); face.position.set(0, -0.025, 0.035); this.dash.add(face);
+    const face = box(0.3, 0.03, 0.01, dashMat); face.position.set(0, -0.015, 0.035); this.dash.add(face);
     const hood = box(0.13, 0.03, 0.05, dashMat); hood.position.set(0, 0.02, -0.005); this.dash.add(hood);
 
     const rpm = gauge(0); rpm.g.position.set(-0.03, 0.02, 0.021); rpm.g.rotation.x = -0.2; this.dash.add(rpm.g); this.rpmNeedle = rpm.needle;
@@ -128,5 +128,11 @@ export class Cockpit {
     // real iron has a heavier, darker interior; compact gear is open and lighter
     // a full cab has a dash; compact rental gear is just a seat, two sticks and a canopy
     this.dash.visible = tier === 'Job Site';
+    // keep the middle of the floor clear so the machine's own levers show: the dash sits low, and on an
+    // excavator it moves to the right-hand pillar like a real digger's monitor
+    const ex = kind === 'excavator';
+    this.dash.position.set(ex ? 0.12 : 0, ex ? -0.075 : -0.098, -0.16);
+    this.dash.rotation.set(-0.35, ex ? -0.55 : 0, 0);
+    this.dash.scale.setScalar(ex ? 0.42 : 0.6);
   }
 }
