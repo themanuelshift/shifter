@@ -1,6 +1,6 @@
 // Tiny procedural engine + clunks. No assets needed.
 let ctx: AudioContext | null = null;
-let osc1: OscillatorNode, osc2: OscillatorNode, filt: BiquadFilterNode, gain: GainNode;
+let osc1: OscillatorNode, osc2: OscillatorNode, filt: BiquadFilterNode, gain: GainNode, lfo: OscillatorNode, lfoGain: GainNode;
 let master: GainNode;
 
 export function ensureAudio() {
@@ -12,7 +12,11 @@ export function ensureAudio() {
   filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 400; filt.Q.value = 4;
   gain = ctx.createGain(); gain.gain.value = 0;
   osc1.connect(filt); osc2.connect(filt); filt.connect(gain); gain.connect(master);
-  osc1.start(); osc2.start();
+  // diesel chug: amplitude-modulate the engine at a firing rate that follows rpm
+  lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 8;
+  lfoGain = ctx.createGain(); lfoGain.gain.value = 0;
+  lfo.connect(lfoGain); lfoGain.connect(gain.gain);
+  osc1.start(); osc2.start(); lfo.start();
 }
 
 export function engine(rpm: number, load: number, on: boolean) {
@@ -22,7 +26,10 @@ export function engine(rpm: number, load: number, on: boolean) {
   osc1.frequency.setTargetAtTime(f, t, 0.05);
   osc2.frequency.setTargetAtTime(f * 0.5 + 1.5, t, 0.05);
   filt.frequency.setTargetAtTime(250 + rpm * 700 + load * 200, t, 0.05);
-  gain.gain.setTargetAtTime(on ? 0.05 + rpm * 0.05 : 0, t, 0.1);
+  const base = on ? 0.05 + rpm * 0.05 : 0;
+  gain.gain.setTargetAtTime(base, t, 0.1);
+  lfoGain.gain.setTargetAtTime(base * (0.7 - rpm * 0.3), t, 0.1);
+  lfo.frequency.setTargetAtTime(6 + rpm * 22 - Math.min(load, 1.5) * 4, t, 0.05);
 }
 
 function noiseBurst(dur: number, freq: number, vol: number) {
@@ -40,6 +47,8 @@ function noiseBurst(dur: number, freq: number, vol: number) {
 export const sfx = {
   shift: () => noiseBurst(0.08, 1800, 0.6),
   clunk: () => noiseBurst(0.15, 300, 0.8),
+  stall: () => { noiseBurst(0.4, 120, 1.0); noiseBurst(0.2, 900, 0.3); },
+  plop: (v = 0.3) => noiseBurst(0.12, 700, v),
   slide: (amt: number) => noiseBurst(0.25, 500, Math.min(0.25, amt * 0.4)),
   win: () => {
     if (!ctx) return;

@@ -3,7 +3,8 @@ import { Terrain } from './terrain';
 import { Dozer } from './dozer';
 import { Excavator } from './excavator';
 import { Tracked } from './machine';
-import { initInput, poll, usingPad } from './input';
+import { Particles } from './fx';
+import { initInput, poll, usingPad, rumble } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx } from './audio';
@@ -104,6 +105,13 @@ function makeDino() {
   return g;
 }
 
+const fx = new Particles((x, z) => terrain.heightAt(x, z));
+scene.add(fx.mesh);
+// tread marks: per-vertex darkening, wiped wherever the sand moves
+const marks = new Float32Array(GRID * GRID);
+const prevH = new Float32Array(GRID * GRID);
+let shake = 0;
+
 // zone membership per vertex: 0 none, else goal index+1
 const zoneOf = new Int8Array(GRID * GRID);
 
@@ -115,8 +123,11 @@ function syncTerrain(level: Level | null) {
   const h = terrain.h;
   for (let k = 0; k < h.length; k++) {
     pos.setY(k, terrain.solid[k] ? 0.02 : h[k]);
+    if (marks[k] > 0 && Math.abs(h[k] - prevH[k]) > 0.012) marks[k] *= 0.3;
+    prevH[k] = h[k];
     const t = Math.min(1, Math.max(0, (h[k] - 0.05) / 0.55));
     tmp.copy(C_WET).lerp(C_DRY, t);
+    if (marks[k] > 0.01) tmp.multiplyScalar(1 - 0.3 * marks[k]);
     const z = zoneOf[k];
     if (z && level) {
       const g = level.goals[z - 1];
@@ -212,6 +223,7 @@ function startLevel(l: Level) {
     }
   }
   for (let i = 0; i < 400; i++) if (terrain.relax() < 1e-3) break; // settle the initial shapes
+  marks.fill(0); prevH.set(terrain.h); fx.clear(); shake = 0;
   zoneOf.fill(0);
   l.goals.forEach((g, gi) => {
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
@@ -278,6 +290,8 @@ function win() {
   if (!level) return;
   state = 'result';
   sfx.win();
+  fx.confetti(m.pos.x, m.groundY + 0.7, m.pos.y, 160);
+  rumble(0.3, 0.6, 300);
   const st = stars(level, time);
   const prev = save.levels[level.id];
   const firstClear = !prev;
@@ -373,6 +387,56 @@ function openMenu() {
   });
 }
 
+// ---------- juice ----------
+let exhaustT = 0;
+function juice(dt: number) {
+  for (const e of m.fx) {
+    if (e.type === 'cut') {
+      if (Math.random() < e.a * 25) fx.clods(e.x, e.y, e.z, 1, e.dx, e.dz, 0.9);
+      if (Math.random() < e.a * 12) fx.dust(e.x, e.y, e.z, 1, 0.5);
+    } else if (e.type === 'shift') {
+      if (e.a > 0) fx.smoke(e.x, e.y, e.z, 1, 3); else fx.smoke(e.x, e.y, e.z, 0, 1);
+      shake = Math.max(shake, 0.02); rumble(0.15, 0.3, 80);
+    } else if (e.type === 'stall') {
+      fx.smoke(e.x, e.y, e.z, 1, 9);
+      sfx.stall(); shake = Math.max(shake, 0.14); rumble(1, 0.6, 450);
+    } else if (e.type === 'dig') {
+      if (Math.random() < e.a * 2500) fx.clods(e.x, e.y + 0.05, e.z, 1, 0, 0, 0.3);
+      if (Math.random() < e.a * 1200) fx.dust(e.x, e.y, e.z, 1, 0.4);
+    } else if (e.type === 'dump') {
+      if (Math.random() < 0.7) fx.spawn({ x: e.x + (Math.random() - 0.5) * 0.15, y: e.y - 0.1, z: e.z + (Math.random() - 0.5) * 0.15,
+        vx: (Math.random() - 0.5) * 0.3, vy: -0.4, vz: (Math.random() - 0.5) * 0.3, size: 0.03 + Math.random() * 0.03,
+        life: 1.2, gravity: 5, drag: 0.2, grow: 0, ground: true, color: 0xd9b57a });
+      if (Math.random() < 0.15) { const gy = terrain.heightAt(e.x, e.z); fx.dust(e.x, gy, e.z, 2, 0.6); sfx.plop(0.15); }
+    }
+  }
+  m.fx.length = 0;
+
+  // exhaust: steady puffs that thicken with revs and load
+  const load = m === dozer ? dozer.load : 0;
+  exhaustT += dt * (1.5 + m.rpm * 9 + load * 5);
+  if (exhaustT > 1) { exhaustT = 0; const p = m.stackWorld(); fx.smoke(p.x, p.y, p.z, load > 1 ? 0.6 : 0); }
+
+  // tracks: kick up a little dust and stamp tread marks into the sand
+  const sp = Math.abs(m.v);
+  if (sp > 0.02) {
+    const s = Math.sin(m.heading), c = Math.cos(m.heading);
+    for (const l of [0.27, -0.27]) {
+      for (const f of [-0.42, -0.21, 0, 0.21, 0.42]) for (const dl of [-0.06, 0.06]) {
+        const x = m.pos.x + s * f + c * (l + dl), z = m.pos.y + c * f - s * (l + dl);
+        const i = Math.round(terrain.gi(x)), j = Math.round(terrain.gi(z));
+        if (terrain.inBounds(i, j)) { const k = terrain.idx(i, j); marks[k] = Math.min(1, marks[k] + dt * 6); }
+      }
+      if (Math.random() < sp * dt * 9) {
+        const f = m.v > 0 ? -0.5 : 0.5;
+        const x = m.pos.x + s * f + c * l, z = m.pos.y + c * f - s * l;
+        fx.dust(x, terrain.heightAt(x, z), z, 1, 0.25, 0xe8d4a6, 0.035);
+      }
+    }
+  }
+  if (load > 1 && Math.random() < dt * 4) rumble(0.25, 0.1, 100);
+}
+
 // ---------- main loop ----------
 const camFwd = new THREE.Vector2(-1, -1).normalize();
 const camRight = new THREE.Vector2(-camFwd.y, camFwd.x);
@@ -413,8 +477,9 @@ function frame(now: number) {
       }
       m.update(dt, inp, cam, swamped, aim);
       if (m.gear !== lastGear) { sfx.shift(); lastGear = m.gear; }
-      if (m.blocked && !wasBlocked) sfx.clunk();
+      if (m.blocked && !wasBlocked) { sfx.clunk(); shake = Math.max(shake, 0.05); rumble(0.5, 0.2, 120); }
       wasBlocked = m.blocked;
+      juice(dt);
       let moved = 0;
       m.markBlade(terrain.block);
       for (let i = 0; i < 3; i++) moved += terrain.relax();
@@ -481,6 +546,11 @@ function frame(now: number) {
   if (state === 'menu') off.applyAxisAngle(new THREE.Vector3(0, 1, 0), now * 0.00005);
   camera.position.copy(camTarget).add(off);
   camera.lookAt(camTarget);
+  if (shake > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
+    shake *= Math.exp(-dt * 9);
+  }
+  fx.update(dt);
   sun.target.position.copy(camTarget); sun.position.copy(camTarget).add(new THREE.Vector3(-8, 9, 3));
   sun.target.updateMatrixWorld();
 

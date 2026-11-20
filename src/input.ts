@@ -17,7 +17,8 @@ export interface Frame {
 }
 
 const keys = new Set<string>();
-const pressed = new Set<string>();
+const pressed = new Map<string, number>();
+const took = (c: string) => { const n = pressed.get(c) ?? 0; if (n > 1) pressed.set(c, n - 1); else pressed.delete(c); return n > 0; };
 let mouseL = false, mouseR = false, wheel = 0;
 let mx = 0, my = 0, mMoved = false;
 let lastPadButtons: boolean[] = [];
@@ -25,7 +26,7 @@ export let usingPad = false;
 
 export function initInput(canvas: HTMLElement) {
   addEventListener('keydown', e => {
-    if (!keys.has(e.code)) pressed.add(e.code);
+    if (!keys.has(e.code)) pressed.set(e.code, (pressed.get(e.code) ?? 0) + 1);
     keys.add(e.code);
     usingPad = false;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
@@ -60,18 +61,18 @@ export function poll(): Frame {
     moveX: 0, moveY: 0, tank: true, throttle: thr, turn,
     cut: keys.has('Space') || mouseL,
     raise: keys.has('ShiftLeft') || keys.has('ShiftRight') || mouseR,
-    gearUp: pressed.has('KeyE'),
-    gearDown: pressed.has('KeyQ'),
-    reset: pressed.has('KeyR'),
-    pause: pressed.has('Escape'),
-    confirm: pressed.has('Enter'),
+    gearUp: took('KeyE'),
+    gearDown: took('KeyQ'),
+    reset: took('KeyR'),
+    pause: took('Escape'),
+    confirm: took('Enter'),
     zoom: wheel,
     usingPad,
     mouse: { x: mx, y: my, moved: mMoved },
     aimX: 0, aimY: 0,
   };
   mMoved = false;
-  pressed.clear();
+  for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'Escape', 'Enter'].includes(c)) pressed.delete(c);
   wheel = 0;
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -99,4 +100,13 @@ export function poll(): Frame {
   const m = Math.hypot(f.moveX, f.moveY);
   if (m > 1) { f.moveX /= m; f.moveY /= m; }
   return f;
+}
+
+/** controller rumble (no-op on keyboard / unsupported browsers) */
+export function rumble(strong: number, weak: number, ms: number) {
+  if (!usingPad || !navigator.getGamepads) return;
+  for (const p of navigator.getGamepads()) {
+    const a = (p as any)?.vibrationActuator;
+    if (a?.playEffect) { a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {}); return; }
+  }
 }

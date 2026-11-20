@@ -6,6 +6,9 @@ export interface Gear { name: string; speed: number; climb: number; turn: number
 
 export interface Cam { fwd: THREE.Vector2; right: THREE.Vector2 }
 
+/** things that happened this frame, for particles / sound / shake (drained by main) */
+export interface FxEvent { type: 'cut' | 'shift' | 'stall' | 'dig' | 'dump'; x: number; y: number; z: number; a: number; dx: number; dz: number }
+
 /** Shared tracked-vehicle behaviour: gears, tank/screen steering, terrain following, burial. */
 export abstract class Tracked {
   abstract readonly kind: 'dozer' | 'excavator';
@@ -26,6 +29,14 @@ export abstract class Tracked {
   meter = 0;            // 0..1+ for the HUD (dozer: load, excavator: bucket fill)
   hint = '';            // contextual coaching line
   gearsUsed = new Set<number>();
+  fx: FxEvent[] = [];
+  /** exhaust stack tip */
+  readonly stack = new THREE.Object3D();
+  /** distance travelled (for track-mark stamping) */
+  odo = 0;
+  private prevV = 0;
+  private lurch = 0;
+  private squash = 0;
   readonly mesh = new THREE.Group();
   protected body = new THREE.Group();
   protected hull = 0.32;
@@ -84,6 +95,10 @@ export abstract class Tracked {
     if (inp.gearUp && this.gear < this.gears.length - 1) this.gear++;
     if (inp.gearDown && this.gear > 0) this.gear--;
     this.gearsUsed.add(this.gear);
+    if (before !== this.gear) {
+      this.squash = 1;
+      this.emitAt('shift', this.stackWorld(), this.gear > before ? 1 : 0);
+    }
     return before !== this.gear;
   }
 
@@ -128,6 +143,7 @@ export abstract class Tracked {
       if (!this.footprintClear(nx, nz, this.heading) || rise > g.climb) {
         this.blocked = true;
         this.v *= -0.15;
+        this.squash = Math.max(this.squash, 0.6);
       } else {
         this.pos.set(nx, nz);
         onMoved?.();
@@ -147,6 +163,12 @@ export abstract class Tracked {
     this.burial = Math.max(0, sup.mid - this.groundY);
   }
 
+  emitAt(type: FxEvent['type'], p: { x: number; y: number; z: number }, a: number) {
+    const f = this.fwd();
+    this.fx.push({ type, x: p.x, y: p.y, z: p.z, a, dx: f.x, dz: f.y });
+  }
+  stackWorld() { this.mesh.updateMatrixWorld(); return this.stack.getWorldPosition(new THREE.Vector3()); }
+
   protected poseMesh(dt: number, shakeMul = 1) {
     const lf = this.local(0, 0.3), rt = this.local(0, -0.3);
     const pitch = Math.atan(this.slope);
@@ -155,9 +177,18 @@ export abstract class Tracked {
     this.mesh.rotation.order = 'YXZ';
     this.mesh.rotation.y = this.heading;
     const k = Math.min(1, dt * 8);
-    this.body.rotation.x += (-pitch - this.body.rotation.x) * k;
+    // lurch: nose lifts when accelerating, dips when braking; springy
+    const acc = dt > 0 ? (this.v - this.prevV) / dt : 0;
+    this.prevV = this.v;
+    this.lurch += (clamp(acc * 0.035, -0.12, 0.12) - this.lurch) * Math.min(1, dt * 6);
+    this.body.rotation.x += (-pitch - this.lurch - this.body.rotation.x) * k;
     this.body.rotation.z += (roll - this.body.rotation.z) * k;
     this.body.position.y = (Math.random() - 0.5) * this.rpm * 0.006 * shakeMul;
+    // squash & stretch pop on gear change
+    this.squash = Math.max(0, this.squash - dt * 4);
+    const sq = Math.sin(this.squash * Math.PI) * 0.07;
+    this.body.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
+    this.odo += Math.abs(this.v) * dt;
   }
 
   /** iterate non-solid cells inside a rectangle in machine-local (forward, left) coords */

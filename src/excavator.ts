@@ -54,6 +54,7 @@ export class Excavator extends Tracked {
     h.add(box(0.26, 0.3, 0.3, mat.glass, 0.17, 0.36, 0.08));
     h.add(box(0.3, 0.04, 0.34, mat.yellow, 0.17, 0.52, 0.08));
     h.add(box(0.05, 0.2, 0.05, mat.dark, -0.2, 0.32, -0.2));
+    this.stack.position.set(-0.2, 0.44, -0.2); h.add(this.stack);
     b.add(h);
     // arm
     this.boomPivot.position.copy(PIVOT).setY(PIVOT.y - 0.2);
@@ -123,12 +124,13 @@ export class Excavator extends Tracked {
     if (this.digging && by <= surf + 0.05) {
       const take = this.scoop(bx, bz, g.dig * dt, CAP - this.fill);
       this.fill += take;
+      if (take > 0) this.emitAt('dig', { x: bx, y: surf, z: bz }, take);
       this.rpm = Math.min(1, this.rpm + dt * 2);
       if (this.gear > 0) this.hint = 'Weak hydraulics in this gear — shift down to dig (Q / LB)';
     }
     if (this.dumping) {
       const amt = Math.min(this.fill, 0.09 * dt);
-      if (this.drop(bx, bz, amt)) this.fill -= amt;
+      if (this.drop(bx, bz, amt)) { this.fill -= amt; this.emitAt('dump', { x: bx, y: by, z: bz }, amt); }
       if (this.fill < 1e-5) this.fill = 0;
     }
     if (inp.cut && this.fill >= CAP) this.hint = 'Bucket full — swing and dump (Shift / RMB / LT)';

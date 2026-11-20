@@ -37,6 +37,7 @@ export class Dozer extends Tracked {
     b.add(box(0.44, 0.26, 0.36, mat.glass, 0, 0.46, -0.2));
     b.add(box(0.5, 0.04, 0.42, mat.yellow, 0, 0.6, -0.2));
     b.add(box(0.05, 0.22, 0.05, mat.dark, 0.15, 0.52, 0.22));
+    this.stack.position.set(0.15, 0.65, 0.22); b.add(this.stack);
     this.bladeMesh.add(box(BLADE_W, 0.22, 0.06, mat.yellow, 0, 0.11, 0));
     this.bladeMesh.add(box(BLADE_W, 0.03, 0.08, mat.steel, 0, 0.0, 0.02));
     this.bladeMesh.position.set(0, 0, BLADE_F0 + 0.03);
@@ -66,7 +67,7 @@ export class Dozer extends Tracked {
     if (throttle > 0) factor = this.load < 1 ? 1 - 0.35 * this.load : Math.max(0, 0.65 * (1.7 - this.load) / 0.7);
     // shoving a big pile in a high gear lugs the engine until it dies
     if (this.gear > 0 && throttle > 0 && this.load > 1.35) this.lug += dt; else this.lug = Math.max(0, this.lug - dt * 2);
-    if (this.lug > 0.7) { this.stall = 1.6; this.lug = 0; this.stalls++; this.v = 0; }
+    if (this.lug > 0.7) { this.stall = 1.6; this.lug = 0; this.stalls++; this.v = 0; this.emitAt('stall', this.stackWorld(), 1); }
     if (this.gear === 0 && Math.abs(throttle) > 0.5 && this.load < 0.15) this.emptyRun += dt; else if (this.load > 0.3 || this.gear > 0) this.emptyRun = 0;
 
     this.hint = this.stall > 0 ? 'STALLED! Too much load for that gear — shift down (Q / LB)'
@@ -113,6 +114,8 @@ export class Dozer extends Tracked {
       });
     }
     if (carry <= 0) return;
+    const lip = this.local(0.72, (Math.random() - 0.5) * BLADE_W);
+    this.emitAt('cut', { x: lip.x, y: bottom + 0.12, z: lip.z }, carry);
     this.forCells(BLADE_F0 - 0.1, BLADE_F1 + 0.05, -BLADE_W / 2 - 0.2, -BLADE_W / 2, k => sides.push(k));
     this.forCells(BLADE_F0 - 0.1, BLADE_F1 + 0.05, BLADE_W / 2, BLADE_W / 2 + 0.2, k => sides.push(k));
     const sp = sides.length ? Math.min(0.6, spill) : 0;
