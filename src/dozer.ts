@@ -4,9 +4,10 @@ import { Frame } from './input';
 
 // "Easy realism": low gear = big torque, slow; high gear = fast, weak, spills.
 export const GEARS = [
-  { name: '1', speed: 1.1, torque: 0.20, climb: 0.85, spill: 0.0 },
-  { name: '2', speed: 2.0, torque: 0.11, climb: 0.62, spill: 0.12 },
-  { name: '3', speed: 3.2, torque: 0.05, climb: 0.42, spill: 0.3 },
+  // 1st crawls but never stalls; 3rd flies on empty runs but stalls if you shove a pile with it.
+  { name: '1', speed: 0.65, torque: 0.20, climb: 0.85, spill: 0.0, turn: 2.3 },
+  { name: '2', speed: 1.5, torque: 0.10, climb: 0.6, spill: 0.1, turn: 2.0 },
+  { name: '3', speed: 3.0, torque: 0.045, climb: 0.4, spill: 0.3, turn: 1.7 },
 ];
 
 const LEN = 1.0, WID = 0.7;
@@ -28,6 +29,10 @@ export class Dozer {
   blocked = false;
   rpm = 0;
   shiftFlash = 0;
+  stall = 0;            // seconds left of a stalled engine
+  private lug = 0;      // seconds spent overloaded in a high gear
+  stalls = 0;
+  emptyRun = 0;         // seconds crawling empty in 1st (for the shift-up hint)
   gearsUsed = new Set<number>();
   readonly mesh = new THREE.Group();
   private bladeMesh: THREE.Group;
@@ -71,6 +76,7 @@ export class Dozer {
     this.v = 0;
     this.gear = 0;
     this.gearsUsed = new Set([0]);
+    this.stall = 0; this.lug = 0; this.stalls = 0; this.emptyRun = 0;
     this.groundY = this.sampleGround(x, z, heading);
     this.burial = 0;
   }
@@ -112,17 +118,25 @@ export class Dozer {
     this.shiftFlash = Math.max(0, this.shiftFlash - dt * 3);
     this.blade = inp.cut ? 'cut' : inp.raise ? 'raise' : 'float';
 
-    // screen-relative steering: turn toward stick, reverse if it points behind us
     let throttle = 0;
     const mag = Math.hypot(inp.moveX, inp.moveY);
-    if (mag > 0.1 && !swamped) {
+    const stalled = this.stall > 0;
+    this.stall = Math.max(0, this.stall - dt);
+    if (stalled || swamped) {
+      // engine's dead: no drive
+    } else if (inp.tank) {
+      // keyboard tank controls: A/D slew the tracks, W/S throttle
+      this.heading = wrap(this.heading + inp.turn * g.turn * dt);
+      throttle = inp.throttle;
+    } else if (mag > 0.1) {
+      // gamepad: screen-relative steering — turn toward stick, reverse if it points behind us
       const wx = camRight.x * inp.moveX + camFwd.x * inp.moveY;
       const wz = camRight.y * inp.moveX + camFwd.y * inp.moveY;
       const target = Math.atan2(wx, wz);
       let diff = wrap(target - this.heading);
       let dir = 1;
       if (Math.abs(diff) > 2.0) { diff = wrap(target + Math.PI - this.heading); dir = -1; }
-      const turnRate = 2.4 - this.gear * 0.35;
+      const turnRate = g.turn;
       this.heading = wrap(this.heading + clamp(diff, -turnRate * dt, turnRate * dt));
       throttle = mag * dir * Math.max(0, Math.cos(diff) * 1.3 - 0.3);
     }
@@ -139,6 +153,10 @@ export class Dozer {
     if (throttle > 0) {
       factor = this.load < 1 ? 1 - 0.35 * this.load : Math.max(0, 0.65 * (1.7 - this.load) / 0.7);
     }
+    // shoving a big pile in a high gear lugs the engine until it dies
+    if (this.gear > 0 && throttle > 0 && this.load > 1.35) this.lug += dt; else this.lug = Math.max(0, this.lug - dt * 2);
+    if (this.lug > 0.7) { this.stall = 1.6; this.lug = 0; this.stalls++; this.v = 0; }
+    if (this.gear === 0 && Math.abs(throttle) > 0.5 && this.load < 0.15) this.emptyRun += dt; else if (this.load > 0.3 || this.gear > 0) this.emptyRun = 0;
     const target = throttle * g.speed * factor;
     const accel = throttle === 0 ? 6 : 3.5 - this.gear * 0.6;
     this.v += clamp(target - this.v, -accel * dt * 1.6, accel * dt);
@@ -171,7 +189,7 @@ export class Dozer {
     this.burial = Math.max(0, tgt - this.groundY);
 
     // engine rpm for audio/HUD
-    const want = Math.abs(throttle) > 0 ? 0.35 + 0.65 * Math.abs(this.v) / g.speed : 0.12;
+    const want = this.stall > 0 ? 0 : Math.abs(throttle) > 0 ? 0.35 + 0.65 * Math.abs(this.v) / g.speed : 0.12;
     this.rpm += (want - this.rpm) * Math.min(1, dt * 5);
 
     this.updateMesh(dt);

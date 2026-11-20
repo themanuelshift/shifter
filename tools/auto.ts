@@ -17,7 +17,9 @@ const goal = () => L.goals.map((g,i)=>Math.round((1-err(g)/base[i])/0.9*100));
 const goalOld = () => L.goals.map(g => { let ok=0,tot=0; for (let j=0;j<GRID;j++) for (let i=0;i<GRID;i++){const x=t.wx(i),z=t.wz(j),k=t.idx(i,j); if(t.solid[k]||x<g.x0||x>g.x1||z<g.z0||z>g.z1)continue; tot++; const h=t.h[k]; if(g.type==='fill'?h>=g.target-0.03:h<=g.target+0.03)ok++;} return Math.round(ok/tot/0.9*100);});
 let time = 0, maxBur = 0, stalls = 0;
 const verbose = process.argv[4] === 'v';
+let won = -1;
 for (const [x, z, mode, gear, blade] of pts) {
+  if (won < 0 && goal().every(v => v >= 100)) won = time;
   let stuck = 0;
   for (let f = 0; f < 60 * 30; f++) {
     const dx = x - d.pos.x, dz = z - d.pos.y, dist = Math.hypot(dx, dz);
@@ -29,7 +31,7 @@ for (const [x, z, mode, gear, blade] of pts) {
     }
 
     const s = { moveX: wx * camRight.x + wz * camRight.y, moveY: wx * camFwd.x + wz * camFwd.y };
-    const inp: any = { ...s, cut: blade === 1, raise: blade === -1, gearUp: d.gear < gear, gearDown: d.gear > gear };
+    const inp: any = { ...s, tank: false, throttle: 0, turn: 0, cut: blade === 1, raise: blade === -1, gearUp: d.gear < gear, gearDown: d.gear > gear };
     d.update(1 / 60, inp, camFwd, camRight, false);
     d.markBlade(t.block); for (let i = 0; i < 3; i++) t.relax();
     time += 1 / 60; maxBur = Math.max(maxBur, d.buriedRatio);
@@ -38,7 +40,7 @@ for (const [x, z, mode, gear, blade] of pts) {
   }
   if (verbose) console.log(`-> (${x},${z}) at (${d.pos.x.toFixed(2)},${d.pos.y.toFixed(2)}) t=${time.toFixed(1)} gY=${d.groundY.toFixed(2)} goal=${goal()} err=${L.goals.map(err).map(e=>e.toFixed(1))}`);
 }
-console.log(`time=${time.toFixed(1)} goal=${goal()}% maxBur=${maxBur.toFixed(2)} stalls=${stalls}`);
+console.log(`won=${won.toFixed(1)} time=${time.toFixed(1)} goal=${goal()}% maxBur=${maxBur.toFixed(2)} stalls=${stalls}`);
 import { writeFileSync } from 'fs';
 writeFileSync('tools/shots/state.json', JSON.stringify({ h: Array.from(t.h, v => +v.toFixed(3)), x: d.pos.x, z: d.pos.y, hd: d.heading }));
 for (const xx of [-0.3, 0.4, 1.1]) { let row=''; const i=Math.round(t.gi(xx)); for (let z=-1.5; z<=2.5; z+=0.2) row += t.h[t.idx(i, Math.round(t.gi(z)))].toFixed(2)+' '; console.log('x='+xx, row); }

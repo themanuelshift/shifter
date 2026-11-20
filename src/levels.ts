@@ -44,7 +44,7 @@ export const LEVELS: Level[] = [
     blurb: "Little brother dug a ditch right across the toy car road. Push the big pile in and bridge it.",
     tier: 'Sandbox',
     needXp: 0,
-    par: 75,
+    par: 85,
     spawn: { x: -4.6, z: 1.4, heading: Math.PI / 2 },
     walls: frame(),
     goals: [{ type: 'fill', x0: -0.5, z0: -1.1, x1: 0.5, z1: 1.1, target: 0.42, label: 'Fill the ditch' }],
@@ -62,10 +62,10 @@ export const LEVELS: Level[] = [
     blurb: "The action figures want a swimming pool. Dig it out — but that sand mountain will cave in where the popsicle-stick wall ends.",
     tier: 'Sandbox',
     needXp: 40,
-    par: 150,
+    par: 180,
     spawn: { x: -4, z: 3.5, heading: Math.PI / 2 },
     walls: [...frame(), { x0: -1.2, z0: -1.75, x1: 1.6, z1: -1.6, h: 1.1, kind: 'stick' }],
-    goals: [{ type: 'clear', x0: -0.6, z0: -1.35, x1: 1.8, z1: 0.3, target: 0.25, label: 'Dig the pool' }],
+    goals: [{ type: 'clear', x0: -0.3, z0: -1.3, x1: 1.4, z1: 0.0, target: 0.3, label: 'Dig the pool' }],
     build: t =>
       t.shape((x, z) => {
         let h = 0.45 + noise(x, z);

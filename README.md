@@ -15,11 +15,12 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 ## Controls (keyboard+mouse or gamepad, twin-stick style)
 | Action | Keyboard / mouse | Gamepad |
 |---|---|---|
-| Drive (screen relative, pull back to reverse) | WASD / arrows | Left stick |
+| Drive forward / back | W / S | Left stick (screen relative) |
+| Turn | A / D | (stick direction) |
 | Blade down — cut | Space / LMB | RT / A |
 | Blade up — carry over / climb | Shift / RMB | LT / B |
 | Blade float (no button) — grade flat | — | — |
-| Shift gear (1 = torque … 3 = speed) | Q / E | LB / RB |
+| Shift gear (push in 1st, run back in 3rd — 3rd stalls under load and can't climb much) | Q / E | LB / RB |
 | Restart / menu | R / Esc | Y / Start |
 
 ## How the sand works

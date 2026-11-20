@@ -288,11 +288,11 @@ function openMenu() {
     <h3>Hi-Vis Patches</h3><div class="patches">${patches}</div>
     <h3>Controls</h3>
     <div class="controls">
-      <div><kbd>WASD</kbd> / left stick — drive (screen relative; pull back to reverse)</div>
+      <div><kbd>W</kbd><kbd>S</kbd> forward/back · <kbd>A</kbd><kbd>D</kbd> turn — or left stick (screen relative)</div>
       <div><kbd>Space</kbd> / <kbd>LMB</kbd> / RT — blade down: cut</div>
       <div><kbd>Shift</kbd> / <kbd>RMB</kbd> / LT — blade up: carry over</div>
       <div>(no button) — blade floats: grades flat</div>
-      <div><kbd>Q</kbd> <kbd>E</kbd> / LB RB — shift gear: 1 torque … 3 speed</div>
+      <div><kbd>Q</kbd> <kbd>E</kbd> / LB RB — shift: push in 1st, run back in 3rd. 3rd stalls under load!</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
     </div>`;
   $('menu').classList.add('show');
@@ -352,13 +352,19 @@ function frame(now: number) {
   gearEls.forEach((el, i) => el.classList.toggle('on', i === dozer.gear));
   ($('loadBar').firstElementChild as HTMLElement).style.width = Math.min(100, dozer.load / 1.7 * 100) + '%';
   ($('buryBar').firstElementChild as HTMLElement).style.width = Math.min(100, dozer.buriedRatio * 100) + '%';
-  $('hudTimer').textContent = fmt(time);
+  if (level) {
+    const s3 = level.par * 0.6, s2 = level.par;
+    const [st, next] = time <= s3 ? ['⭐⭐⭐', s3] : time <= s2 ? ['⭐⭐☆', s2] : ['⭐☆☆', 0];
+    $('hudTimer').innerHTML = `${fmt(time)}<small>${st}${next ? ` until ${fmt(next)}` : ''}</small>`;
+  }
   $('hudHint').innerHTML = (usingPad
     ? 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart'
-    : 'WASD drive · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart')
+    : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart')
     + `<br>gear ${g.name}: ${['big torque, slow', 'balanced', 'fast, weak, spills'][dozer.gear]}`;
   if (state === 'play') {
-    if (dozer.load > 1.3 && dozer.gear > 0) showMsg('<small>Bogging down — shift down! (Q / LB)</small>', 0.2);
+    if (dozer.stall > 0) showMsg('STALLED!<small>Too much load for that gear — shift down (Q / LB)</small>', 0.2);
+    else if (dozer.load > 1.1 && dozer.gear > 0) showMsg('<small>Engine is lugging — shift down! (Q / LB)</small>', 0.2);
+    else if (dozer.emptyRun > 2.5) showMsg('<small>Running empty? Shift up for speed (E / RB)</small>', 0.2);
     else if (dozer.buriedRatio > 0.45) showMsg('<small>Sand is coming down on you — move!</small>', 0.2);
   }
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) showMsg(''); }

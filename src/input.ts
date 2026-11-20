@@ -1,9 +1,10 @@
 // Twin-stick style input that works equally on keyboard+mouse and gamepad.
-// Left stick / WASD = drive (screen relative). Right stick / mouse = aim (future machines).
+// Keyboard: W/S throttle, A/D turn (tank). Gamepad left stick: screen-relative. Right stick / mouse = aim (future machines).
 // Triggers / mouse buttons / Space+Shift = blade cut / raise. Bumpers / Q,E = gear shift.
 
 export interface Frame {
-  moveX: number; moveY: number;   // screen space, y up
+  moveX: number; moveY: number;   // screen space, y up (gamepad: screen-relative steering)
+  tank: boolean; throttle: number; turn: number; // keyboard: W/S throttle, A/D turn
   cut: boolean; raise: boolean;
   gearUp: boolean; gearDown: boolean; // edge-triggered
   reset: boolean; pause: boolean; confirm: boolean;
@@ -42,13 +43,13 @@ export function initInput(canvas: HTMLElement) {
 const dz = (v: number) => (Math.abs(v) < 0.18 ? 0 : v);
 
 export function poll(): Frame {
-  let mx = 0, my = 0;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) my += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) my -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+  let thr = 0, turn = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) thr += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) thr -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) turn -= 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) turn += 1;
   const f: Frame = {
-    moveX: mx, moveY: my,
+    moveX: 0, moveY: 0, tank: true, throttle: thr, turn,
     cut: keys.has('Space') || mouseL,
     raise: keys.has('ShiftLeft') || keys.has('ShiftRight') || mouseR,
     gearUp: pressed.has('KeyE'),
@@ -69,7 +70,7 @@ export function poll(): Frame {
     const edge = (i: number) => !!b[i] && !lastPadButtons[i];
     const lx = dz(p.axes[0] ?? 0), ly = dz(p.axes[1] ?? 0);
     if (lx || ly || b.some(Boolean)) usingPad = true;
-    if (lx || ly) { f.moveX = lx; f.moveY = -ly; }
+    if (lx || ly) { f.moveX = lx; f.moveY = -ly; f.tank = false; }
     if ((p.buttons[7]?.value ?? 0) > 0.3 || b[0]) f.cut = true;      // RT / A
     if ((p.buttons[6]?.value ?? 0) > 0.3 || b[1]) f.raise = true;    // LT / B
     if (edge(5)) f.gearUp = true;    // RB
