@@ -4,7 +4,7 @@ One generation per file. Durations in seconds; `loop` = seamless loop. Regenerat
 
 ## kid — Sandbox
 Mostly **the developer's own mouth noises** (`*.m4a`), pitch-shifted +30% at load (WSOLA stretch + resample, timing unchanged) so they read younger:
-engine ("moving forward"), struggle (pushing hard), reverse ("backup"), clunk ("running into something"), place ("planting stick"), stall ("stallout"), win ("crowd goes wild").
+engine ("moving forward"), struggle (pushing hard), reverse ("backup"), clunk ("running into something"), place ("planting stick"), stall ("stallout"), win ("crowd goes wild"), shift ("shift"), horn ("horn"), tip ("dumping noise").
 The engine plays as one voice: the whole take straight through, crossfading only at the loop seam and when switching to/from "struggle".
 
 Sand is real sand (ElevenLabs sound effects):
@@ -14,7 +14,7 @@ Sand is real sand (ElevenLabs sound effects):
 | slide_2 | 1.2 | Handful of fine dry sand poured and sliding off a toy shovel in a sandbox, close up |
 | plop | 0.9 | A toy bucket of dry play sand dumped onto a sandpile, soft whump and pour |
 
-Still TTS (eleven_v3; `x.mp3` = Teddy Twinkle – Cute Cartoon Boy, `x_2.mp3` = Jessica – Playful, Bright, Warm): shift "Nyeeeeeeow!", horn "Beep beep!", tip "Wheeeeeee!".
+No TTS remains in the kid pack.
 
 (Scrapped along the way: a sound-effects-model kid pack, and TTS engine takes — neither could make a convincing engine noise.)
 
