@@ -9,6 +9,7 @@ import { Particles } from './fx';
 import { Sticks } from './sticks';
 import { Rocks } from './rocks';
 import { Cockpit } from './cockpit';
+import { peopleUpdate, peopleEvent } from './people';
 import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
 import { mat } from './machine';
 import { SCALE, buildScaleProps } from './scale';
@@ -356,6 +357,7 @@ function startLevel(l: Level) {
   time = 0; swamped = false; halfBuried = false;
   goalProgress = l.goals.map(() => 0);
   goalBase = l.goals.map((_, gi) => goalError(gi));
+  halfCheered.clear();
   $('lvlName').textContent = l.title;
   $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('');
   showMsg('');
@@ -369,6 +371,7 @@ function startLevel(l: Level) {
 const TOL = 0.03; // matches the per-cell green/orange tint
 // progress = share of the initial deficit (fill) or excess (clear) that has been fixed
 let goalBase: number[] = [];
+const halfCheered = new Set<number>();
 function goalError(gi: number) {
   const g = level!.goals[gi];
   if (g.type === 'rocks') return rocks.list.filter(r => !r.held && r.x >= g.x0 && r.x <= g.x1 && r.z >= g.z0 && r.z <= g.z1).length;
@@ -387,6 +390,8 @@ function measureGoals() {
     const err = goalError(gi);
     // rocks: every last one has to go
     goalProgress[gi] = level!.goals[gi].type === 'rocks' ? (err === 0 ? 1 : 0.9 * (1 - err / base)) : Math.max(0, 1 - err / base);
+    // halfway through a goal: the bystanders notice
+    if (goalProgress[gi] >= 0.45 && !halfCheered.has(gi)) { halfCheered.add(gi); peopleEvent('progress'); }
     const pct = Math.min(100, Math.floor((goalProgress[gi] / 0.9) * 100));
     $('gb' + gi).style.width = pct + '%';
     $('gp' + gi).textContent = level!.goals[gi].type === 'rocks' ? (err ? `${err} left` : 'clear!') : pct + '%';
@@ -409,6 +414,7 @@ function win() {
   if (!level) return;
   state = 'result';
   sfx.win();
+  peopleEvent('win');
   fx.confetti(m.pos.x, m.groundY + 0.7, m.pos.y, 160);
   rumble(0.3, 0.6, 300);
   const st = stars(level, time);
@@ -469,6 +475,7 @@ function crash(reason: string) {
   if (!level || state !== 'play') return;
   state = 'result';
   sfx.stall();
+  peopleEvent('wreck');
   shake = Math.max(shake, 0.3); rumble(1, 1, 600);
   if (award(save, 'wrecked')) { store(save); toast(`${PATCHES.wrecked.icon} Patch: ${PATCHES.wrecked.name}`); }
   $('resultPanel').innerHTML = `
@@ -576,6 +583,7 @@ function juiceFor(m: Tracked, dt: number) {
     } else if (e.type === 'stall') {
       fx.smoke(e.x, e.y, e.z, 1, 9);
       sfx.stall(); shake = Math.max(shake, 0.14); rumble(1, 0.6, 450);
+      peopleEvent('stall');
     } else if (e.type === 'dig') {
       if (Math.random() < e.a * 2500) fx.clods(e.x, e.y + 0.05, e.z, 1, 0, 0, 0.3);
       if (Math.random() < e.a * 1200) fx.dust(e.x, e.y, e.z, 1, 0.4);
@@ -864,6 +872,7 @@ function frame(now: number) {
     shake *= Math.exp(-dt * 9);
   }
   fx.update(dt);
+  peopleUpdate(dt, new THREE.Vector3(m.pos.x, m.groundY, m.pos.y));
   sun.target.position.copy(camTarget); sun.position.copy(camTarget).add(new THREE.Vector3(-8, 9, 3));
   sun.target.updateMatrixWorld();
 

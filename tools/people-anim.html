@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0}</style>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(1280, 560); document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color(0x9cc7d6);
+s.add(new THREE.HemisphereLight(0xffffff, 0x886644, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2); d.position.set(3, 5, 4); s.add(d);
+const c = new THREE.PerspectiveCamera(30, 1280 / 560, 0.1, 100); c.position.set(0, 1.4, 9); c.lookAt(0, 0.95, 0);
+const L = new GLTFLoader();
+const lib = await L.loadAsync('/models/people/sidekick_anims.glb');
+window.clips = lib.animations.map(a => a.name + ':' + a.duration.toFixed(1) + ':' + a.tracks.length);
+const want = new URLSearchParams(location.search).get('clips')?.split(',') ?? ['idle', 'walk', 'wave', 'point', 'cheer', 'facepalm'];
+const mixers = [];
+for (let i = 1; i <= 6; i++) {
+  const g = await L.loadAsync(`/models/people/civilian_0${i}.glb`);
+  const m = clone(g.scene); m.position.x = (i - 3.5) * 1.15; s.add(m);
+  const mx = new THREE.AnimationMixer(m); const clip = lib.animations.find(a => a.name === want[i - 1]);
+  if (clip) mx.clipAction(clip).play(); mixers.push(mx);
+  window.bbox = window.bbox || []; window.bbox.push(new THREE.Box3().setFromObject(m).max.y.toFixed(2));
+}
+const t = +(new URLSearchParams(location.search).get('t') ?? 0.8);
+for (const mx of mixers) mx.update(t);
+r.render(s, c); window.done = true;
+</script>
