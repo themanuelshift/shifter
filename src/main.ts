@@ -11,7 +11,7 @@ import { Rocks } from './rocks';
 import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
 import { mat } from './machine';
 import { SCALE, buildScaleProps } from './scale';
-import { initInput, poll, usingPad, rumble } from './input';
+import { initInput, poll, usingPad, rumble, focused } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setEngineTone } from './audio';
@@ -576,6 +576,10 @@ function frame(now: number) {
   if (state === 'play' && level) {
     if (inp.pause) { openMenu(); }
     else if (inp.reset) { resets++; startLevel(level); }
+    else if (!focused && !usingPad) {
+      // lost focus: hold everything (timer included) until they click back in
+      showMsg('PAUSED<small>Click the game to keep digging</small>', 0.2);
+    }
     else {
       time += dt;
       if (inp.view) { camMode = camMode === 'iso' ? 'fpv' : 'iso'; sfx.shift(); }
