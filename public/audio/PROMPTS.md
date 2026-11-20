@@ -2,20 +2,24 @@
 
 One generation per file. Durations in seconds; `loop` = seamless loop. Regenerate any clip with the same prompt (or tweak it) and save it over the file.
 
-## kid — Sandbox (a kid doing the noises)
-| file | dur | prompt |
+## kid — Sandbox (two voices doing the noises; the game picks a take at random)
+Text-to-speech, model `eleven_v3`, stability 0.3 (engine 0.5). `<event>.mp3` = **Teddy Twinkle – Cute Cartoon Boy** (`XjGYkUkzth8BPs29fmcV`); `<event>_2.mp3` = **Jessica – Playful, Bright, Warm** (`cgSgspJ2msm6clMCkdW9`). Silence is trimmed at load; the engine loops its middle 60% and is pitched with the revs.
+
+| event | Teddy line | Jessica line |
 |---|---|---|
-| engine | 4, loop | A young child making a continuous toy truck engine noise with their mouth, "brrrrrrrm", lips vibrating, playful and steady, no words |
-| shift | 0.8 | A young child shouting "nyeeeow!" imitating a toy truck changing gear, playful mouth sound effect |
-| clunk | 0.6 | A young child saying "bonk!" as their toy bulldozer bumps into something, cute mouth sound |
-| stall | 1.4 | A young child making a sputtering raspberry "pfffbbbbt" mouth noise as their toy engine dies |
-| plop | 0.6 | A young child making a short soft "pshh" mouth sound like sand being poured out of a toy bucket |
-| horn | 0.9 | A young child saying "beep beep!" like a toy truck horn, playful |
-| slide | 1.2 | A young child whispering a long "shhhhhhh" imitating sand sliding down a pile |
-| win | 1.5 | A young child cheering "yaaaay!" happily after finishing building in the sandbox |
-| tip | 1.0 | A young child going "wheeeee!" as their toy dump truck tips its load |
-| place | 0.6 | A young child saying "dunk!" as they push a popsicle stick into sand, cute mouth sound |
-| reverse | 0.5 | A young child saying a single "beep" imitating a reversing truck alarm |
+| engine | [excited] Brrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrm | — |
+| shift | [excited] Nyeeeeeeow! | [playful] Nyeeeeeeow! |
+| clunk | Bonk! | [playful] Bonk! |
+| stall | Pfffffbbbbbbbt... [sighs] uh oh. | Pfffffbbbbbbbt... [laughs] uh oh! |
+| plop | [whispers] Pssshhh. | [whispers] Pssshhh. |
+| horn | [excited] Beep beep! | [playful] Beep beep! |
+| slide | [whispers] Shhhhhhhhhhhh. | [whispers] Shhhhhhhhhhhh. |
+| win | [excited] Yaaaaaay! We did it! | [excited] Yaaaaaay! You did it! |
+| tip | [excited] Wheeeeeeee! | [playful] Wheeeeeeee! |
+| place | Dunk! | [playful] Dunk! |
+| reverse | Beep. | Beep. |
+
+(The first kid pack, made with the sound-effects model, was scrapped: it couldn't do a kid making truck noises.)
 
 ## small — Backyard (compact rental gear)
 | file | dur | prompt |

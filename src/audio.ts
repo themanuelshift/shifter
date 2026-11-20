@@ -27,7 +27,8 @@ let nextBeep = 0;
 // recorded engine loop (per pack): pitch follows the revs
 let loopSrc: AudioBufferSourceNode | null = null, loopGain: GainNode | null = null, loopPack: Pack | null = null;
 
-const overrides: Partial<Record<Pack, Partial<Record<Ev, AudioBuffer>>>> = {};
+// recordings per pack and event; several takes of one event (horn, horn_2…) are picked at random
+const overrides: Partial<Record<Pack, Partial<Record<Ev, AudioBuffer[]>>>> = {};
 let manifest: Record<string, string[]> | null = null;
 
 const VOWEL: Record<string, [number, number, number]> = {
@@ -85,12 +86,14 @@ export function setPack(p: Pack) {
 
 function engineLoop(): GainNode | null {
   if (!ctx) return null;
-  const buf = overrides[pack]?.engine;
+  const buf = overrides[pack]?.engine?.[0];
   if (loopPack !== pack || (buf && !loopSrc)) {
     if (loopSrc) { try { loopSrc.stop(); } catch { /* already stopped */ } }
     loopSrc = null; loopGain = null; loopPack = pack;
     if (buf) {
       loopSrc = ctx.createBufferSource(); loopSrc.buffer = buf; loopSrc.loop = true;
+      // spoken loops have an attack and a tail: loop the steady middle
+      loopSrc.loopStart = buf.duration * 0.2; loopSrc.loopEnd = buf.duration * 0.8;
       loopGain = ctx.createGain(); loopGain.gain.value = 0;
       loopSrc.connect(loopGain); loopGain.connect(master); loopSrc.start();
     }
@@ -268,7 +271,8 @@ function play(ev: Ev, a?: number) {
   const now = ctx.currentTime;
   if (now - (lastPlayed[ev] ?? -9) < (MIN_GAP[ev] ?? 0)) return;
   lastPlayed[ev] = now;
-  const buf = overrides[pack]?.[ev];
+  const takes = overrides[pack]?.[ev];
+  const buf = takes?.length ? takes[Math.floor(Math.random() * takes.length)] : null;
   if (buf) {
     const s = ctx.createBufferSource(); s.buffer = buf;
     const g = ctx.createGain();
@@ -277,6 +281,23 @@ function play(ev: Ev, a?: number) {
     return;
   }
   SYNTH[pack][ev](a);
+}
+
+/** cut leading/trailing silence so voice clips land on the beat */
+function trim(b: AudioBuffer): AudioBuffer {
+  if (!ctx) return b;
+  const d = b.getChannelData(0);
+  let peak = 0; for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  const th = peak * 0.04;
+  let a = 0, e = d.length - 1;
+  while (a < e && Math.abs(d[a]) < th) a++;
+  while (e > a && Math.abs(d[e]) < th) e--;
+  const pad = Math.floor(b.sampleRate * 0.015);
+  a = Math.max(0, a - pad); e = Math.min(d.length - 1, e + pad * 3);
+  if (a === 0 && e === d.length - 1) return b;
+  const out = ctx.createBuffer(b.numberOfChannels, e - a + 1, b.sampleRate);
+  for (let c = 0; c < b.numberOfChannels; c++) out.copyToChannel(b.getChannelData(c).subarray(a, e + 1), c);
+  return out;
 }
 
 export async function loadManifest() {
@@ -289,8 +310,9 @@ export async function loadManifest() {
       for (const ev of evs) {
         const res = await fetch(`${base}${p}/${ev}.mp3`);
         if (!res.ok || !ctx) continue;
-        const buf = await ctx.decodeAudioData(await res.arrayBuffer());
-        (overrides[p as Pack] ??= {})[ev as Ev] = buf;
+        const buf = trim(await ctx.decodeAudioData(await res.arrayBuffer()));
+        const key = ev.replace(/_\d+$/, '') as Ev;
+        ((overrides[p as Pack] ??= {})[key] ??= []).push(buf);
       }
     }
   } catch { /* no recordings: synth only */ }
