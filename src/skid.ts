@@ -154,7 +154,7 @@ export class SkidSteer extends Tracked {
         const caught = this.catcher ? this.catcher(bw.x, bw.z, bw.y, amt) : 0;
         if (caught > 0) { this.fill -= caught; this.emitAt('dump', { x: bw.x, y: bw.y, z: bw.z }, -caught); }
         else {
-          const p = this.local(0.64 + this.lift * 0.15, 0);
+          const p = this.local(0.66 + this.lift * 0.3, 0);
           if (this.pourAt(p.x, p.z, amt)) { this.fill -= amt; this.emitAt('dump', { x: p.x, y: bw.y, z: p.z }, amt); }
         }
         if (this.fill < 1e-6) this.fill = 0;
@@ -242,8 +242,8 @@ export class SkidSteer extends Tracked {
     }
   }
 
-  private pourAt(x: number, z: number, vol: number) {
-    const t = this.t, A = t.cell * t.cell, r = 0.22;
+  private pourAt(x: number, z: number, vol: number, r = 0.22): boolean {
+    const t = this.t, A = t.cell * t.cell;
     const cells: [number, number][] = [];
     let ws = 0;
     for (let j = Math.floor(t.gi(z - r)); j <= Math.ceil(t.gi(z + r)); j++)
@@ -252,7 +252,11 @@ export class SkidSteer extends Tracked {
         const k = t.idx(i, j), d = Math.hypot(t.wx(i) - x, t.wz(j) - z);
         if (d < r && !t.solid[k]) { const w = 1 - d / r * 0.7; cells.push([k, w]); ws += w; }
       }
-    if (!cells.length) return false;
+    if (!cells.length) {
+      // dumped onto the top of a wall: it spills off both sides — mostly forward
+      if (r < 0.5) { const f = this.fwd(); return this.pourAt(x + f.x * 0.2, z + f.y * 0.2, vol, r + 0.15); }
+      return false;
+    }
     for (const [k, w] of cells) t.h[k] += (vol * w) / ws / A;
     return true;
   }

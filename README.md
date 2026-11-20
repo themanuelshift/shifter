@@ -38,6 +38,7 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 - Sand landing on a parked machine raises the BURIED meter. Full = swamped.
 
 ## Dev tools
+- `node tools/plans.mjs && npx tsx tools/bal.ts <jobId> [plan.json] [v]` — balance harness: runs a scripted strategy for any job and crew (`tools/plans/`). Pars are set to about 1.2× the bot's time.
 - `npx tsx tools/exauto.ts <level> '<plan json>'` — headless excavator dig/dump autopilot.
 - `node tools/play.mjs <level> '<steps>'` — scripted keyboard/mouse play in headless Edge with screenshots.
 - `npx tsx tools/auto.ts <level> '<waypoints json>' v` — headless autopilot used for balancing.

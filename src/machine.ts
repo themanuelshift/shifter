@@ -163,10 +163,12 @@ export abstract class Tracked {
       const f = this.fwd();
       const nx = this.pos.x + f.x * step, nz = this.pos.y + f.y * step;
       preMove?.(nx, nz, step);
+      this.nudgeRocks(nx, nz);
       const front = this.local(Math.sign(step) * 0.5, 0, nx, nz);
       const back = this.local(-Math.sign(step) * 0.5, 0, nx, nz);
       const rise = this.t.heightAt(front.x, front.z) - this.t.heightAt(back.x, back.z);
-      if (!this.footprintClear(nx, nz, this.heading) || rise > g.climb * this.climbMul) {
+      const fpOk = this.footprintClear(nx, nz, this.heading);
+      if (!fpOk || rise > g.climb * this.climbMul) {
         this.blocked = true;
         this.v *= -0.15;
         this.squash = Math.max(this.squash, 0.6);
@@ -177,6 +179,25 @@ export abstract class Tracked {
     }
     const want = this.stall > 0 ? 0 : Math.abs(throttle) > 0 ? 0.35 + 0.65 * Math.abs(this.v) / g.speed : 0.12;
     this.rpm += (want - this.rpm) * Math.min(1, dt * 5);
+  }
+
+  /** rocks grazing our sides get shouldered out of the way (huge ones don't budge) */
+  protected nudgeRocks(nx: number, nz: number) {
+    if (!this.rocks) return;
+    const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    let halfL = 0, halfW = 0;
+    for (const [f, l] of this.footprint) { halfL = Math.max(halfL, Math.abs(f)); halfW = Math.max(halfW, Math.abs(l)); }
+    for (const r of this.rocks.list) {
+      if (r.held || r.r > 0.42) continue;
+      const dx = r.x - nx, dz = r.z - nz;
+      const f = dx * s + dz * c, l = dx * c - dz * s, rr = r.r * 0.85 + 0.03;
+      if (Math.abs(f) > halfL + rr || Math.abs(l) > halfW + rr) continue;
+      // push out sideways (the cheapest way out of the body box)
+      const side = l >= 0 ? 1 : -1;
+      const nl = side * (halfW + rr + 0.02);
+      const tx = nx + s * f + c * nl, tz = nz + c * f - s * nl;
+      this.rocks.move(r, tx, tz);
+    }
   }
 
   /** ground following. Sand landing on a parked machine buries it. */
