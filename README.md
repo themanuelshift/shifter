@@ -80,7 +80,11 @@ convenience. Everything else in the file is treated as the static `body`.
 Parent `wheel_*`, `stack`, `eye` and `eyeLook` anywhere (usually inside the body; on the excavator, `stack`,
 `eye` and `eyeLook` go on the `house` so they swing with the cab). Anchors a file leaves out stay at the
 game's defaults. Sand loads in buckets and beds are drawn by the game, so keep the bucket/bed interior roughly
-the size above. A model can be drawn smaller than its gameplay footprint: `visualScale` (e.g. 0.65) and `visualOriginZ` (the
+the size above. The built-in excavator and skid steer rams are live: each barrel and rod re-aims every frame between pins on
+the two parts it joins (`Ram` in `src/models/kit.ts`). Rams in a GLB file move rigidly with whichever part
+they're parented to.
+
+A model can be drawn smaller than its gameplay footprint: `visualScale` (e.g. 0.65) and `visualOriginZ` (the
 z it shrinks toward) on the body's userData. In Blender, set them as custom properties on the scene and
 export with "Custom Properties" on. The Backyard mini dumper (0.65) and garden cart (0.55) use this so they
 read at real size next to people. Their collision footprints and bed catch areas keep the gameplay sizes.

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bx, rbx, cyl, rod, prism, track, marker, cabEye, part, mat, pm } from './kit';
+import { bx, rbx, cyl, rod, prism, track, marker, cabEye, ram, part, mat, pm } from './kit';
 import type { Parts, Dims, Tier } from './index';
 
 const AX = -0.05;   // the arm runs just right of centre (the cab sits on the left)
@@ -75,10 +75,11 @@ export function excavatorModel(tier: Tier, d: Dims['excavator']): Parts {
     marker(house, 'stack', -0.18, 0.31, -0.24);
     cabEye(house, 0.12, 0.44, 0.08, 0.1, 0.15, 1.2);
     prism(boom, boomProfile(L1, 0.09, 0.1), 0.08, mat.yellow, AX);
-    rod(boom, 0.02, mat.steel, [AX, -0.05, 0.08], [AX, 0.06, 0.55]);              // boom ram
+    ram(house, [AX, 0.06, 0.32], marker(boom, 'ram_pin', AX, 0.03, 0.42), 0.022, 0.2);                  // boom ram
+    ram(boom, [AX, 0.15, 0.42], marker(stick, 'ram_pin', AX, 0.1, -0.09), 0.018, 0.28);                  // stick ram
     for (const z of [0, L1]) cyl(boom, 0.035, 0.11, mat.steel, AX, 0, z, 'x', 8);
     prism(stick, stickProfile(L2, 0.07), 0.065, mat.yellow, AX);
-    rod(stick, 0.016, mat.steel, [AX, 0.1, -0.08], [AX, 0.05, 0.6]);              // bucket ram
+    ram(stick, [AX, 0.09, 0.05], marker(bkt, 'ram_pin', AX, 0.05, -0.07), 0.016, 0.32);                  // bucket ram
     bucket(bkt, 0.26, mat.dark, mat.dark, mat.steel);
     return { body, house, boom, stick, bucket: bkt };
   }
@@ -113,12 +114,12 @@ export function excavatorModel(tier: Tier, d: Dims['excavator']): Parts {
   cabEye(house, 0.17, 0.41, 0.2, 0.1, 0.18, 1.2);
   bx(house, 0.18, 0.12, 0.18, mat.dark, AX, 0.08, 0.24);                          // boom foot
   prism(boom, boomProfile(L1, 0.12, 0.13), 0.11, mat.yellow, AX);
-  for (const s of [1, -1]) rod(boom, 0.024, mat.steel, [AX + s * 0.075, -0.1, 0.06], [AX + s * 0.075, 0.03, 0.5]);  // twin boom rams
-  rod(boom, 0.022, mat.steel, [AX, 0.11, 0.42], [AX, 0.13, 0.9]);                // stick ram (rides on top)
+  for (const s of [1, -1]) ram(house, [AX + s * 0.075, 0.05, 0.34], marker(boom, 'ram_pin', AX + s * 0.075, 0.05, 0.45), 0.026, 0.22);  // twin boom rams
+  ram(boom, [AX, 0.2, 0.42], marker(stick, 'ram_pin', AX, 0.13, -0.1), 0.024, 0.3);                    // stick ram (rides on top)
   cyl(boom, 0.05, 0.17, mat.steel, AX, 0, 0, 'x', 10);
   cyl(boom, 0.05, 0.15, mat.steel, AX, 0, L1, 'x', 10);
   prism(stick, stickProfile(L2, 0.09), 0.085, mat.yellow, AX);
-  rod(stick, 0.02, mat.steel, [AX, 0.13, -0.08], [AX, 0.06, 0.66]);               // bucket ram
+  ram(stick, [AX, 0.11, 0.02], marker(bkt, 'ram_pin', AX, 0.06, -0.08), 0.02, 0.34);                   // bucket ram
   cyl(stick, 0.04, 0.12, mat.steel, AX, 0, L2, 'x', 10);
   for (const s of [1, -1]) rod(bkt, 0.012, mat.dark, [AX + s * 0.05, 0.02, -0.02], [AX + s * 0.05, 0.08, -0.12]);  // H-link
   bucket(bkt, 0.3, mat.yellow, mat.yellow, mat.steel);

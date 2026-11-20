@@ -117,3 +117,40 @@ export function part(name: string) { const g = new THREE.Group(); g.name = name;
 export function cabEye(p: P, x: number, y: number, z: number, lx: number, ly: number, lz: number) {
   marker(p, 'eye', x, y, z); marker(p, 'eyeLook', lx, ly, lz);
 }
+
+/** Hydraulic ram that stays pinned between two moving parts. The barrel is pinned at `a` (in p's frame), the
+ *  rod at `b` (any object, usually a marker in another part). It re-aims every time the scene graph updates. */
+export class Ram extends THREE.Group {
+  private barrel: THREE.Mesh;
+  private rodM: THREE.Mesh;
+  private v = new THREE.Vector3();
+  private inv = new THREE.Matrix4();
+  private static Y = new THREE.Vector3(0, 1, 0);
+  constructor(private b: THREE.Object3D, r: number, private barrelLen: number, barrelMat: THREE.Material, rodMat: THREE.Material) {
+    super();
+    this.name = 'ram';
+    const bg = new THREE.CylinderGeometry(r, r, 1, 8); bg.translate(0, 0.5, 0);
+    const rg = new THREE.CylinderGeometry(r * 0.55, r * 0.55, 1, 6); rg.translate(0, -0.5, 0);
+    this.barrel = new THREE.Mesh(bg, barrelMat);
+    this.rodM = new THREE.Mesh(rg, rodMat);
+    for (const m of [this.barrel, this.rodM]) { m.castShadow = true; m.receiveShadow = true; this.add(m); }
+  }
+  updateMatrixWorld(force?: boolean) {
+    // mounted after the gameplay pivots, so the target's world matrix is already current this frame
+    const p = this.parent;
+    if (p) {
+      this.b.getWorldPosition(this.v);
+      this.v.applyMatrix4(this.inv.copy(p.matrixWorld).invert()).sub(this.position);
+      const d = Math.max(1e-4, this.v.length());
+      this.quaternion.setFromUnitVectors(Ram.Y, this.v.divideScalar(d));
+      this.barrel.scale.y = Math.min(this.barrelLen, d - 0.015);
+      this.rodM.position.y = d;
+      this.rodM.scale.y = Math.max(0.02, d - this.barrelLen * 0.85);
+    }
+    super.updateMatrixWorld(force);
+  }
+}
+export function ram(p: P, a: [number, number, number], b: THREE.Object3D, r: number, barrelLen: number, barrelMat: THREE.Material = mat.dark, rodMat: THREE.Material = pm.chrome) {
+  const o = new Ram(b, r, barrelLen, barrelMat, rodMat);
+  o.position.set(...a); p.add(o); return o;
+}

@@ -37,7 +37,7 @@ const show = Object.entries(all).filter(([k]) => !only || k === only);
 show.forEach(([, m], i) => {
   m.setTier(tier);
   m.mesh.position.set((i - (show.length - 1) / 2) * 1.7, 0, 0);
-  m.mesh.rotation.y = 0.6;
+  m.mesh.rotation.y = +(q.get('yaw') ?? 0.6);
   scene.add(m.mesh);
   if (q.get('person') === '1') {
     // a 1.75 m person at this tier's scale, standing beside the machine
@@ -63,7 +63,7 @@ show.forEach(([, m], i) => {
 document.getElementById('ui')!.textContent = `${tier}: ${show.map(([, m]) => th.names[m.kind]).join(' · ')}`;
 
 const cam = new THREE.PerspectiveCamera(only ? 30 : 32, innerWidth / innerHeight, 0.1, 100);
-const dist = only ? 3.0 : 6.4;
+const dist = +(q.get('dist') ?? (only ? 3.0 : 6.4));
 const spin = q.get('spin') === '1';
 let t = 0;
 renderer.setAnimationLoop(() => {
