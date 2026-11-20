@@ -1,0 +1,34 @@
+// Veterancy (XP) + Hi-Vis Patches (achievements). Both gate unlocks.
+
+export interface Save {
+  xp: number;
+  levels: Record<string, { stars: number; best: number }>;
+  patches: string[];
+}
+
+export const PATCHES: Record<string, { name: string; desc: string; icon: string }> = {
+  first_push: { name: 'First Push', desc: 'Finish your first job.', icon: '🦺' },
+  low_slow: { name: 'Low & Slow', desc: 'Win a job without leaving 1st gear.', icon: '🐢' },
+  gear_jammer: { name: 'Gear Jammer', desc: 'Use all three gears in one job.', icon: '⚙️' },
+  dug_out: { name: 'Dug Out', desc: 'Get half-buried and drive out anyway.', icon: '😅' },
+  three_star: { name: 'Gold Star Kid', desc: 'Earn 3 stars on any job.', icon: '⭐' },
+  swamped: { name: 'Swamped', desc: 'Get completely buried. It happens.', icon: '🏖️' },
+};
+
+const KEY = 'shifter-save-v1';
+
+export function load(): Save {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || '');
+    if (s && typeof s.xp === 'number') return s;
+  } catch { /* fresh save */ }
+  return { xp: 0, levels: {}, patches: [] };
+}
+
+export function store(s: Save) { localStorage.setItem(KEY, JSON.stringify(s)); }
+
+export function award(s: Save, id: string): boolean {
+  if (s.patches.includes(id)) return false;
+  s.patches.push(id);
+  return true;
+}

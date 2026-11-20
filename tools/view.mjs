@@ -1,0 +1,11 @@
+import { chromium } from 'playwright-core';
+import { readFileSync } from 'fs';
+const [lvl, out, zoom = '1'] = process.argv.slice(2);
+const st = JSON.parse(readFileSync('tools/shots/state.json', 'utf8'));
+const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+await page.goto('http://localhost:5181/'); await page.waitForTimeout(1000);
+await page.evaluate(([i, st, z]) => { const s = window.__shifter; s.startLevel(i); s.terrain.h.set(st.h); s.dozer.place(st.x, st.z, st.hd); s.setZoom(+z); }, [+lvl, st, zoom]);
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `tools/shots/${out}.png` });
+await browser.close();

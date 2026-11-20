@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SHIFTER</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚜</text></svg>">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@600;800&display=swap');
+  :root { --hv: #f2b417; --ink: #231c12; --paper: #fff6e3; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #8fc7e3; font-family: 'Nunito', system-ui, sans-serif; color: var(--ink); user-select: none; }
+  canvas { display: block; }
+  .hud { position: fixed; pointer-events: none; }
+  #hudTop { top: 14px; left: 14px; background: rgba(255,246,227,.92); border: 3px solid var(--ink); border-radius: 10px; padding: 10px 14px; min-width: 240px; box-shadow: 4px 4px 0 var(--ink); }
+  #hudTop h2 { margin: 0 0 6px; font-family: 'Bungee', sans-serif; font-size: 18px; }
+  .goal { font-size: 14px; font-weight: 800; margin-top: 4px; }
+  .bar { height: 10px; border: 2px solid var(--ink); border-radius: 6px; background: #fff; overflow: hidden; margin-top: 2px; }
+  .bar > i { display: block; height: 100%; background: #5cb85c; width: 0; transition: width .2s; }
+  #hudTimer { top: 14px; right: 14px; font-family: 'Bungee'; font-size: 28px; color: var(--paper); text-shadow: 3px 3px 0 var(--ink); }
+  #hudGear { bottom: 16px; left: 16px; display: flex; gap: 12px; align-items: flex-end; }
+  .gearbox { background: #2b2b2e; border: 3px solid var(--ink); border-radius: 12px; padding: 8px; display: flex; gap: 6px; box-shadow: 4px 4px 0 var(--ink); }
+  .gearbox b { width: 44px; height: 54px; display: grid; place-items: center; font-family: 'Bungee'; font-size: 26px; color: #777; background: #3c3c40; border-radius: 6px; transition: transform .1s; }
+  .gearbox b.on { background: var(--hv); color: var(--ink); transform: translateY(-4px); }
+  .gearlabel { font-size: 11px; font-weight: 800; color: var(--paper); text-shadow: 1px 1px 0 var(--ink); text-align: center; margin-top: 3px; }
+  .meters { background: rgba(255,246,227,.92); border: 3px solid var(--ink); border-radius: 10px; padding: 8px 12px; width: 190px; box-shadow: 4px 4px 0 var(--ink); font-size: 12px; font-weight: 800; }
+  .meters .bar > i { transition: none; }
+  #loadBar > i { background: linear-gradient(90deg, #5cb85c, #f2b417 60%, #d9534f); }
+  #buryBar > i { background: #c97a2b; }
+  #hudHint { bottom: 16px; right: 16px; text-align: right; font-size: 13px; font-weight: 800; color: var(--paper); text-shadow: 1px 1px 0 var(--ink); line-height: 1.5; }
+  #hudMsg { top: 38%; left: 50%; transform: translate(-50%, -50%); font-family: 'Bungee'; font-size: 44px; color: var(--hv); text-shadow: 4px 4px 0 var(--ink); text-align: center; opacity: 0; transition: opacity .2s; white-space: nowrap; }
+  #hudMsg small { display: block; font-family: 'Nunito'; font-size: 18px; color: var(--paper); text-shadow: 2px 2px 0 var(--ink); }
+  #toast { top: 80px; left: 50%; transform: translateX(-50%); background: var(--hv); border: 3px solid var(--ink); border-radius: 10px; padding: 8px 16px; font-weight: 800; box-shadow: 4px 4px 0 var(--ink); opacity: 0; transition: opacity .3s; }
+  .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(35,28,18,.55); backdrop-filter: blur(3px); }
+  .overlay.show { display: flex; }
+  .panel { background: var(--paper); border: 4px solid var(--ink); border-radius: 16px; box-shadow: 8px 8px 0 var(--ink); padding: 22px 26px; max-width: 920px; width: calc(100% - 40px); max-height: calc(100% - 40px); overflow: auto; }
+  .logo { font-family: 'Bungee'; font-size: 64px; margin: 0; letter-spacing: 2px; color: var(--hv); text-shadow: 4px 4px 0 var(--ink); line-height: 1; }
+  .by { font-weight: 800; margin: 4px 0 14px; opacity: .75; }
+  .xp { display: inline-block; background: var(--ink); color: var(--hv); font-family: 'Bungee'; padding: 4px 10px; border-radius: 8px; }
+  h3 { font-family: 'Bungee'; margin: 18px 0 8px; font-size: 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .card { border: 3px solid var(--ink); border-radius: 12px; padding: 12px; background: #fff; cursor: pointer; transition: transform .1s; text-align: left; font: inherit; color: inherit; }
+  .card:hover:not(.locked), .card:focus-visible:not(.locked) { transform: translate(-2px, -2px); box-shadow: 4px 4px 0 var(--ink); outline: none; }
+  .card.locked { opacity: .5; cursor: not-allowed; }
+  .card .tier { font-size: 11px; font-weight: 800; text-transform: uppercase; opacity: .6; }
+  .card .t { font-family: 'Bungee'; font-size: 16px; }
+  .card .d { font-size: 13px; margin-top: 4px; }
+  .card .s { margin-top: 6px; font-size: 16px; }
+  .patches { display: flex; flex-wrap: wrap; gap: 8px; }
+  .patch { border: 2px solid var(--ink); border-radius: 20px; padding: 4px 10px; font-size: 13px; font-weight: 800; background: #fff; }
+  .patch.off { opacity: .35; filter: grayscale(1); }
+  .btn { font-family: 'Bungee'; font-size: 18px; background: var(--hv); border: 3px solid var(--ink); border-radius: 10px; padding: 10px 18px; cursor: pointer; box-shadow: 3px 3px 0 var(--ink); margin-right: 8px; }
+  .btn:hover { transform: translate(-1px,-1px); box-shadow: 4px 4px 0 var(--ink); }
+  .controls { font-size: 13px; line-height: 1.6; columns: 2; }
+  kbd { background: var(--ink); color: var(--paper); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div id="hudTop" class="hud"><h2 id="lvlName"></h2><div id="goals"></div></div>
+  <div id="hudTimer" class="hud">0:00</div>
+  <div id="hudGear" class="hud">
+    <div><div class="gearbox" id="gearbox"><b>1</b><b>2</b><b>3</b></div><div class="gearlabel">TORQUE ◀ SHIFT ▶ SPEED</div></div>
+    <div class="meters">
+      LOAD <div class="bar" id="loadBar"><i></i></div>
+      <div style="margin-top:6px">BURIED <div class="bar" id="buryBar"><i></i></div></div>
+    </div>
+  </div>
+  <div id="hudHint" class="hud"></div>
+  <div id="hudMsg" class="hud"></div>
+  <div id="toast" class="hud"></div>
+
+  <div id="menu" class="overlay show"><div class="panel" id="menuPanel"></div></div>
+  <div id="result" class="overlay"><div class="panel" id="resultPanel" style="max-width:520px;text-align:center"></div></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
