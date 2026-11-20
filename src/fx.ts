@@ -83,12 +83,10 @@ export class Particles {
     }
   }
 
+  /** exhaust: soft see-through puffs that swell and fade (solid little blobs read as flying rocks) */
+  readonly puffs = new Puffs();
   smoke(x: number, y: number, z: number, black = 0, count = 1) {
-    for (let k = 0; k < count; k++) {
-      const shade = black > 0 ? 0x2a2a2a : 0x8d8d8d;
-      this.spawn({ x, y, z, vx: (Math.random() - 0.5) * 0.15, vy: 0.5 + Math.random() * 0.3 + black * 0.4, vz: (Math.random() - 0.5) * 0.15,
-        size: 0.035 + black * 0.03 + Math.random() * 0.02, life: 0.7 + black * 0.5, gravity: -0.4, drag: 1.2, grow: 1, color: jitter(shade, 0.08) });
-    }
+    for (let k = 0; k < count; k++) this.puffs.spawn(x, y, z, black);
   }
 
   confetti(x: number, y: number, z: number, count = 120) {
@@ -100,9 +98,10 @@ export class Particles {
     }
   }
 
-  clear() { this.n = 0; this.mesh.count = 0; }
+  clear() { this.n = 0; this.mesh.count = 0; this.puffs.clear(); }
 
   update(dt: number) {
+    this.puffs.update(dt);
     let i = 0;
     while (i < this.n) {
       this.life[i] -= dt;
@@ -148,4 +147,104 @@ function jitter(hex: number, amt = 0.05) {
   const d = (Math.random() - 0.5) * amt * 2;
   c.r = Math.min(1, Math.max(0, c.r + d)); c.g = Math.min(1, Math.max(0, c.g + d)); c.b = Math.min(1, Math.max(0, c.b + d));
   return c.getHex();
+}
+
+/** Camera-facing soft smoke puffs: one instanced quad per puff, billboarded and faded in the shader. */
+const PMAX = 256;
+class Puffs {
+  readonly mesh: THREE.Mesh;
+  private pos = new Float32Array(PMAX * 4);   // xyz, size
+  private col = new Float32Array(PMAX * 4);   // rgb, alpha
+  private vel = new Float32Array(PMAX * 3);
+  private age = new Float32Array(PMAX);
+  private life = new Float32Array(PMAX);
+  private s0 = new Float32Array(PMAX);
+  private a0 = new Float32Array(PMAX);
+  private n = 0;
+  private aPos: THREE.InstancedBufferAttribute;
+  private aCol: THREE.InstancedBufferAttribute;
+  private geo: THREE.InstancedBufferGeometry;
+
+  constructor() {
+    const quad = new THREE.PlaneGeometry(1, 1);
+    this.geo = new THREE.InstancedBufferGeometry();
+    this.geo.index = quad.index;
+    this.geo.setAttribute('position', quad.getAttribute('position'));
+    this.geo.setAttribute('uv', quad.getAttribute('uv'));
+    this.aPos = new THREE.InstancedBufferAttribute(this.pos, 4); this.aPos.setUsage(THREE.DynamicDrawUsage);
+    this.aCol = new THREE.InstancedBufferAttribute(this.col, 4); this.aCol.setUsage(THREE.DynamicDrawUsage);
+    this.geo.setAttribute('aPuff', this.aPos);
+    this.geo.setAttribute('aCol', this.aCol);
+    this.geo.instanceCount = 0;
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: true,
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+      vertexShader: `
+        attribute vec4 aPuff; attribute vec4 aCol;
+        varying vec2 vUv; varying vec4 vCol;
+        #include <fog_pars_vertex>
+        void main() {
+          vec4 mvPosition = viewMatrix * vec4(aPuff.xyz, 1.0);
+          mvPosition.xy += position.xy * aPuff.w;
+          gl_Position = projectionMatrix * mvPosition;
+          vUv = uv; vCol = aCol;
+          #include <fog_vertex>
+        }`,
+      fragmentShader: `
+        varying vec2 vUv; varying vec4 vCol;
+        #include <fog_pars_fragment>
+        void main() {
+          vec2 d = vUv - 0.5;
+          float r = length(d) * 2.0;
+          // a lumpy soft disc: brighter top, wobbly edge
+          float edge = 0.85 + 0.12 * sin(atan(d.y, d.x) * 5.0 + vCol.a * 9.0);
+          float a = smoothstep(edge, 0.15, r) * vCol.a;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vCol.rgb * (0.85 + 0.3 * vUv.y), a);
+          #include <fog_fragment>
+        }`,
+    });
+    this.mesh = new THREE.Mesh(this.geo, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 3;
+  }
+
+  spawn(x: number, y: number, z: number, black: number) {
+    if (this.n >= PMAX) return;
+    const i = this.n++;
+    this.pos.set([x, y, z, 0], i * 4);
+    const g = black > 0 ? 0.16 + Math.random() * 0.06 : 0.62 + Math.random() * 0.12;
+    this.col.set([g, g, g * 1.02, 0], i * 4);
+    this.vel.set([(Math.random() - 0.5) * 0.12, 0.35 + Math.random() * 0.2 + black * 0.3, (Math.random() - 0.5) * 0.12], i * 3);
+    this.age[i] = 0;
+    this.life[i] = 1.1 + black * 0.6 + Math.random() * 0.4;
+    this.s0[i] = 0.05 + black * 0.05;
+    this.a0[i] = black > 0 ? 0.75 : 0.42;
+  }
+
+  clear() { this.n = 0; this.geo.instanceCount = 0; }
+
+  update(dt: number) {
+    let i = 0;
+    while (i < this.n) {
+      this.age[i] += dt;
+      const u = this.age[i] / this.life[i];
+      if (u >= 1) {
+        const l = --this.n;
+        if (i !== l) {
+          this.pos.copyWithin(i * 4, l * 4, l * 4 + 4); this.col.copyWithin(i * 4, l * 4, l * 4 + 4); this.vel.copyWithin(i * 3, l * 3, l * 3 + 3);
+          this.age[i] = this.age[l]; this.life[i] = this.life[l]; this.s0[i] = this.s0[l]; this.a0[i] = this.a0[l];
+        }
+        continue;
+      }
+      const v = this.vel, p = this.pos, k = Math.max(0, 1 - 1.4 * dt);
+      v[i * 3] *= k; v[i * 3 + 2] *= k; v[i * 3 + 1] *= Math.max(0, 1 - 0.8 * dt);
+      p[i * 4] += v[i * 3] * dt; p[i * 4 + 1] += v[i * 3 + 1] * dt; p[i * 4 + 2] += v[i * 3 + 2] * dt;
+      p[i * 4 + 3] = this.s0[i] * (1 + u * 4.5);                       // swells as it rises
+      this.col[i * 4 + 3] = this.a0[i] * Math.min(1, u * 10) * (1 - u) * (1 - u);   // quick in, long fade
+      i++;
+    }
+    this.geo.instanceCount = this.n;
+    this.aPos.needsUpdate = true; this.aCol.needsUpdate = true;
+  }
 }

@@ -151,7 +151,7 @@ function makeDino() {
 }
 
 const fx = new Particles((x, z) => terrain.heightAt(x, z));
-scene.add(fx.mesh);
+scene.add(fx.mesh, fx.puffs.mesh);
 const sticks = new Sticks(terrain, wallTop);
 scene.add(sticks.group);
 const rocks = new Rocks(terrain, wallTop);
@@ -892,4 +892,4 @@ addEventListener('resize', () => {
 });
 
 // debug hook for automated play-testing
-(window as any).__shifter = { look, terrain, dozer, excavator, aim, sticks, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };
+(window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };
