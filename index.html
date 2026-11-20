@@ -45,6 +45,9 @@
   .xp { display: inline-block; background: var(--ink); color: var(--hv); font-family: 'Bungee'; padding: 4px 10px; border-radius: 8px; }
   h3 { font-family: 'Bungee'; margin: 18px 0 8px; font-size: 16px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .tierhead { margin: 14px 0 8px; font-size: 14px; }
+  .tierhead b { font-family: 'Bungee'; font-size: 15px; }
+  .tierhead.locked { opacity: .55; }
   .card { border: 3px solid var(--ink); border-radius: 12px; padding: 12px; background: #fff; cursor: pointer; transition: transform .1s; text-align: left; font: inherit; color: inherit; }
   .card:hover:not(.locked), .card:focus-visible:not(.locked) { transform: translate(-2px, -2px); box-shadow: 4px 4px 0 var(--ink); outline: none; }
   .card.locked { opacity: .5; cursor: not-allowed; }

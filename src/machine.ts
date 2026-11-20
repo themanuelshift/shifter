@@ -13,7 +13,10 @@ export interface FxEvent { type: 'cut' | 'shift' | 'stall' | 'dig' | 'dump' | 'h
 /** Shared tracked-vehicle behaviour: gears, tank/screen steering, terrain following, burial. */
 export abstract class Tracked {
   abstract readonly kind: 'dozer' | 'excavator' | 'truck';
-  abstract readonly title: string;
+  abstract title: string;
+  abstract readonly baseName: string;
+  /** extra detail shown on full-size machines */
+  readonly realBits = new THREE.Group();
   abstract readonly icon: string;
   abstract readonly gears: Gear[];
   abstract readonly meterLabel: string;
@@ -52,6 +55,8 @@ export abstract class Tracked {
 
   constructor(protected t: Terrain) {
     this.mesh.add(this.body);
+    this.body.add(this.realBits);
+    this.realBits.visible = false;
   }
 
   place(x: number, z: number, heading: number) {

@@ -9,7 +9,30 @@ const HALF_W = 0.1; // collision half-thickness — 2 cells, so diagonal leaks a
 
 export interface Placed { x: number; z: number; ang: number; cells: number[]; mesh: THREE.Group }
 
-const woodMat = new THREE.MeshStandardMaterial({ color: 0xe9c98f, flatShading: true, roughness: 0.8 });
+export type WallStyle = 'popsicle' | 'sleeper' | 'barrier';
+const styleMats: Record<WallStyle, THREE.Material> = {
+  popsicle: new THREE.MeshStandardMaterial({ color: 0xe9c98f, flatShading: true, roughness: 0.8 }),
+  sleeper: new THREE.MeshStandardMaterial({ color: 0x7a5a3c, flatShading: true, roughness: 0.95 }),
+  barrier: new THREE.MeshStandardMaterial({ color: 0xc9c6bd, flatShading: true, roughness: 0.9 }),
+};
+function wallMesh(mat: THREE.Material, style: WallStyle) {
+  if (style === 'popsicle') return stickMesh(mat);
+  const g = new THREE.Group();
+  if (style === 'sleeper') {
+    // two stacked timber sleepers
+    for (const y of [0.18, 0.5]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.3, STICK_LEN), mat);
+      b.position.y = y; b.rotation.z = (y - 0.3) * 0.05; g.add(b);
+    }
+  } else {
+    // jersey barrier: wide foot, sloped face, narrow top
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, STICK_LEN), mat); foot.position.y = 0.08; g.add(foot);
+    const mid = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.3, STICK_LEN), mat); mid.position.y = 0.31; g.add(mid);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, STICK_LEN), mat); top.position.y = 0.58; g.add(top);
+  }
+  g.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
 function stickMesh(mat: THREE.Material) {
   const g = new THREE.Group();
   const r = 0.16;
@@ -43,8 +66,18 @@ export class Sticks {
   mode: 'place' | 'pickup' | 'blocked' | 'none' = 'none';
   private pickTarget: Placed | null = null;
 
+  style: WallStyle = 'popsicle';
   constructor(private t: Terrain, private wallTop: Float32Array) {
-    this.ghost = stickMesh(this.ghostMat);
+    this.ghost = wallMesh(this.ghostMat, this.style);
+    this.ghost.visible = false;
+    this.group.add(this.ghost);
+  }
+
+  setStyle(style: WallStyle) {
+    if (style === this.style) return;
+    this.style = style;
+    this.group.remove(this.ghost);
+    this.ghost = wallMesh(this.ghostMat, style);
     this.ghost.visible = false;
     this.group.add(this.ghost);
   }
@@ -138,7 +171,7 @@ export class Sticks {
     const wsum = wts.reduce((a, b) => a + b, 0);
     if (band.length) band.forEach((k, n) => { t.h[k] += vol * wts[n] / wsum; });
     else for (const k of cells) t.h[k] += vol / cells.length; // nowhere to go (shouldn't happen)
-    const mesh = stickMesh(woodMat);
+    const mesh = wallMesh(styleMats[this.style], this.style);
     mesh.position.set(x, 0, z);
     mesh.rotation.y = this.ang;
     mesh.position.y = 1.5;

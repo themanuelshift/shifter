@@ -7,10 +7,12 @@ import { Tracked } from './machine';
 import { Particles } from './fx';
 import { Sticks } from './sticks';
 import { Rocks } from './rocks';
+import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
+import { mat } from './machine';
 import { initInput, poll, usingPad, rumble } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
-import { ensureAudio, engine, sfx } from './audio';
+import { ensureAudio, engine, sfx, setEngineTone } from './audio';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -74,7 +76,7 @@ const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: fals
 const byKind = { dozer, excavator, truck } as const;
 function crewHud() {
   $('crew').innerHTML = crew.length > 1
-    ? crew.map(c => `<span class="chip ${c === m ? 'on' : ''}">${c.icon} ${c.title.replace('Toy ', '')}</span>`).join('') + `<span class="chip key">Tab / View ⇄</span>`
+    ? crew.map(c => `<span class="chip ${c === m ? 'on' : ''}">${c.icon} ${c.baseName}</span>`).join('') + `<span class="chip key">Tab / View ⇄</span>`
     : '';
 }
 
@@ -133,7 +135,7 @@ excavator.rockCatcher = (x, z, y, r) => crew.includes(truck) && truck.catchRock(
 let prevCut = false, prevRaise = false;
 function sticksHud() {
   const total = sticks.left + sticks.placed.length;
-  $('sticksHud').innerHTML = total ? `🪵 sticks: <b>${sticks.left}</b> left · <kbd>F</kbd>/X ${sticks.building ? 'stop building' : 'build'}` : '';
+  $('sticksHud').innerHTML = total ? `${theme.wallIcon} ${theme.wallName}: <b>${sticks.left}</b> left · <kbd>F</kbd>/X ${sticks.building ? 'stop building' : 'build'}` : '';
 }
 // tread marks: per-vertex darkening, wiped wherever the sand moves
 const marks = new Float32Array(GRID * GRID);
@@ -143,6 +145,27 @@ let shake = 0;
 // zone membership per vertex: 0 none, else goal index+1
 const zoneOf = new Int8Array(GRID * GRID);
 
+let theme: Theme = THEMES.Sandbox;
+let decor = new THREE.Group();
+scene.add(decor);
+function applyTheme(t: Theme) {
+  if (t === theme && decor.children.length) return;
+  theme = t;
+  (scene.background as THREE.Color).set(t.sky);
+  (scene.fog as THREE.Fog).color.set(t.sky); (scene.fog as THREE.Fog).near = t.fogNear; (scene.fog as THREE.Fog).far = t.fogFar;
+  (lawn.material as THREE.MeshStandardMaterial).color.set(t.ground);
+  sun.color.set(t.sun);
+  C_DRY.set(t.dry); C_WET.set(t.wet);
+  (wallMats.frame as THREE.MeshStandardMaterial).color.set(t.frame);
+  (wallMats.stick as THREE.MeshStandardMaterial).color.set(t.wallStyle === 'popsicle' ? 0xe9c98f : t.wallStyle === 'sleeper' ? 0x7a5a3c : 0xc9c6bd);
+  mat.yellow.color.set(t.yellow); mat.yellow.roughness = t.roughness;
+  mat.dark.color.set(t.dark); mat.steel.color.set(t.steel);
+  for (const mc of ALL) { mc.title = t.machinePrefix + mc.baseName; mc.realBits.visible = t.realBits; }
+  fx.dustColor = t.dust; fx.clodColor = t.clod;
+  sticks.setStyle(t.wallStyle);
+  setEngineTone(t.engine);
+  scene.remove(decor); decor = buildDecor(t.id); scene.add(decor);
+}
 const C_DRY = new THREE.Color(0xeccf95), C_WET = new THREE.Color(0xa77c4c), C_OK = new THREE.Color(0x7fcf6a), C_TODO = new THREE.Color(0xf0904a);
 const tmp = new THREE.Color();
 
@@ -272,6 +295,7 @@ function startLevel(l: Level) {
       if (!terrain.solid[k] && x >= g.x0 && x <= g.x1 && z >= g.z0 && z <= g.z1) zoneOf[k] = gi + 1;
     }
   });
+  applyTheme(THEMES[l.tier]);
   buildLevelVisuals(l);
   const spec = l.crew ?? [{ kind: l.machine ?? 'dozer', ...l.spawn }];
   crew = spec.map(c => byKind[c.kind]);
@@ -360,7 +384,7 @@ function win() {
   store(save);
   const idx = LEVELS.indexOf(level);
   const next = LEVELS[idx + 1];
-  const nextOpen = next && save.xp >= next.needXp;
+  const nextOpen = next && (save.unlockAll || save.xp >= next.needXp);
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">JOB DONE!</div>
     <div style="font-size:42px;margin:8px 0">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div>
@@ -403,14 +427,22 @@ const MACHINES = [
 function openMenu() {
   state = 'menu';
   $('result').classList.remove('show');
-  const cards = LEVELS.map((l, i) => {
-    const locked = save.xp < l.needXp;
+  const card = (l: Level, i: number) => {
+    const locked = !save.unlockAll && save.xp < l.needXp;
     const s = save.levels[l.id]?.stars ?? 0;
+    const crewIcons = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => ({ dozer: '🚜', excavator: '🦾', truck: '🚚' })[c.kind]).join('');
     return `<button class="card ${locked ? 'locked' : ''}" data-i="${i}" ${locked ? 'disabled' : ''}>
-      <div class="tier">${l.tier} · job ${i + 1}</div>
+      <div class="tier">job ${LEVELS.filter(x => x.tier === l.tier).indexOf(l) + 1} · ${crewIcons}${l.rocks ? ' 🪨' : ''}${l.sticks ? ' 🪵' : ''}</div>
       <div class="t">${locked ? '🔒 ' : ''}${l.title}</div>
       <div class="d">${locked ? `Needs ${l.needXp} veterancy` : l.blurb}</div>
       <div class="s">${'⭐'.repeat(s)}${'☆'.repeat(3 - s)}</div></button>`;
+  };
+  const cards = TIER_ORDER.map(tid => {
+    const jobs = LEVELS.map((l, i) => [l, i] as const).filter(([l]) => l.tier === tid);
+    if (!jobs.length) return '';
+    const open = save.unlockAll || save.xp >= Math.min(...jobs.map(([l]) => l.needXp));
+    return `<div class="tierhead ${open ? '' : 'locked'}"><b>${open ? '' : '🔒 '}${tid}</b> — ${THEMES[tid].blurb}</div>
+      <div class="cards">${jobs.map(([l, i]) => card(l, i)).join('')}</div>`;
   }).join('');
   const machines = MACHINES.map(mc => `<div class="card ${save.xp < mc.need || mc.note.includes('soon') ? 'locked' : ''}" style="cursor:default">
       <div class="t">${mc.icon} ${mc.name}</div><div class="d">${save.xp < mc.need ? `🔒 ${mc.need} veterancy · ` : ''}${mc.note}</div></div>`).join('');
@@ -421,7 +453,7 @@ function openMenu() {
       <div><h1 class="logo">SHIFTER</h1><div class="by">a tiny earthmoving puzzler by The Manuel Shift · Game Off 2026</div></div>
       <div class="xp">VETERANCY ${save.xp}</div>
     </div>
-    <h3>Jobs</h3><div class="cards">${cards}</div>
+    <h3>Jobs</h3>${cards}
     <h3>Garage</h3><div class="cards">${machines}</div>
     <h3>Hi-Vis Patches</h3><div class="patches">${patches}</div>
     <h3>Controls</h3>
@@ -434,6 +466,9 @@ function openMenu() {
       <div><kbd>F</kbd> / X — popsicle sticks: plant retaining walls (Q/E rotate, click to plant or pick up)</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
     </div>`;
+  $('menuPanel').insertAdjacentHTML('beforeend', save.unlockAll ? '' :
+    `<p style="margin-top:16px;font-size:13px;opacity:.75">Short on time judging the jam? <a href="#" id="unlockAll">🔓 Unlock every job</a> — veterancy still counts for bragging.</p>`);
+  document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); openMenu(); });
   $('menu').classList.add('show');
   document.querySelectorAll<HTMLButtonElement>('#menuPanel .card[data-i]').forEach(b => {
     b.onclick = () => { ensureAudio(); startLevel(LEVELS[+b.dataset.i!]); };

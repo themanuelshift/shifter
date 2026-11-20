@@ -17,6 +17,8 @@ const MAX = 900;
 
 export class Particles {
   readonly mesh: THREE.InstancedMesh;
+  dustColor = 0xf3e3bf;
+  clodColor = 0xd9b57a;
   private n = 0;
   private p = new Float32Array(MAX * 3);
   private v = new Float32Array(MAX * 3);
@@ -61,7 +63,7 @@ export class Particles {
   }
 
   /** a soft burst of dust */
-  dust(x: number, y: number, z: number, count: number, spread = 0.6, color = 0xf3e3bf, size = 0.05) {
+  dust(x: number, y: number, z: number, count: number, spread = 0.6, color = this.dustColor, size = 0.05) {
     for (let k = 0; k < count; k++) {
       const a = Math.random() * Math.PI * 2, s = spread * (0.3 + Math.random() * 0.7);
       this.spawn({ x: x + (Math.random() - 0.5) * 0.1, y: y + Math.random() * 0.05, z: z + (Math.random() - 0.5) * 0.1,
@@ -77,7 +79,7 @@ export class Particles {
         vx: dirX * speed * (0.5 + Math.random()) + (Math.random() - 0.5) * 0.8,
         vy: 0.8 + Math.random() * 1.0,
         vz: dirZ * speed * (0.5 + Math.random()) + (Math.random() - 0.5) * 0.8,
-        size: 0.025 + Math.random() * 0.025, life: 1.2, gravity: 6, drag: 0.3, grow: 0, ground: true, color: jitter(0xd9b57a) });
+        size: 0.025 + Math.random() * 0.025, life: 1.2, gravity: 6, drag: 0.3, grow: 0, ground: true, color: jitter(this.clodColor) });
     }
   }
 

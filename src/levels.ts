@@ -1,4 +1,5 @@
 import { Terrain } from './terrain';
+import type { TierId } from './themes';
 
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
 export interface Wall extends Rect { h: number; kind: 'stick' | 'frame' | 'castle' | 'bucket' }
@@ -8,7 +9,7 @@ export interface Level {
   id: string;
   title: string;
   blurb: string;
-  tier: string;
+  tier: TierId;
   needXp: number;
   par: number; // seconds
   spawn: { x: number; z: number; heading: number };
@@ -180,5 +181,121 @@ export const LEVELS: Level[] = [
         if (x > 2.55 && x < 4.25 && z > 2.55 && z < 4.25) return 0.22 + noise(x, z) * 0.4;
         return 0.4 + noise(x, z) + mound(x, z, -3.9, -3.3, 2.2, 1.0);
       }),
+  },
+  // ───────────── BACKYARD ─────────────
+  {
+    id: 'garden',
+    title: 'New Garden Bed',
+    blurb: 'Dad wants a vegetable bed where the lumpy corner is. Shove the rocks out, knock the hump flat.',
+    tier: 'Backyard',
+    needXp: 150,
+    par: 120,
+    spawn: { x: -4.4, z: 3.6, heading: Math.PI * 0.75 },
+    walls: frame(),
+    rocks: [[-1.2, -0.6, 0.42], [0.9, 0.8, 0.4], [1.5, -0.9, 0.3], [-0.4, 1.0, 0.28], [0.2, -0.2, 0.33], [-1.7, 0.9, 0.24]],
+    goals: [
+      { type: 'rocks', x0: -2.2, z0: -1.6, x1: 2.2, z1: 1.6, target: 0.45, label: 'Clear the rocks' },
+      { type: 'clear', x0: -2.0, z0: -1.4, x1: 2.0, z1: 1.4, target: 0.47, label: 'Knock the hump flat' },
+    ],
+    build: t => t.shape((x, z) => 0.42 + noise(x, z) + mound(x, z, 0.4, 0.2, 1.6, 0.35)),
+  },
+  {
+    id: 'pond',
+    title: 'Koi Pond',
+    blurb: 'Dig a pond for the fish and truck the dirt into the raised bed by the fence. Sleepers keep the pond walls from caving in.',
+    tier: 'Backyard',
+    needXp: 190,
+    par: 240,
+    sticks: 2,
+    spawn: { x: 0.2, z: 1.6, heading: Math.PI },
+    crew: [
+      { kind: 'excavator', x: 0.2, z: 1.6, heading: Math.PI },
+      { kind: 'truck', x: -1.4, z: 1.8, heading: -Math.PI / 2 },
+    ],
+    walls: [...frame(),
+      { x0: -4.6, z0: -4.6, x1: -2.9, z1: -4.45, h: 0.6, kind: 'stick' },
+      { x0: -4.6, z0: -4.6, x1: -4.45, z1: -2.9, h: 0.6, kind: 'stick' },
+      { x0: -4.6, z0: -3.05, x1: -3.6, z1: -2.9, h: 0.6, kind: 'stick' }],
+    goals: [
+      { type: 'clear', x0: 0.6, z0: -1.0, x1: 1.8, z1: 0.0, target: 0.16, label: 'Dig the pond' },
+      { type: 'fill', x0: -4.35, z0: -4.35, x1: -3.1, z1: -3.15, target: 0.62, label: 'Fill the raised bed' },
+    ],
+    build: t => t.shape((x, z) => 0.44 + noise(x, z)),
+  },
+  {
+    id: 'terrace',
+    title: 'Hillside Terrace',
+    blurb: 'Cut a flat terrace into the slope for the patio. Fill the low edge — and hold it up with sleepers or it all slides downhill.',
+    tier: 'Backyard',
+    needXp: 230,
+    par: 170,
+    sticks: 4,
+    spawn: { x: -4.2, z: 3.4, heading: Math.PI * 0.6 },
+    walls: frame(),
+    goals: [{ type: 'fill', x0: -1.8, z0: -1.0, x1: 1.8, z1: 0.2, target: 0.6, label: 'Build the terrace' }],
+    build: t => t.shape((x, z) => 0.3 + Math.max(0, -z) * 0.27 + noise(x, z) + mound(x, z, -3.4, 1.8, 1.7, 0.9) + mound(x, z, 3.4, 2.2, 1.5, 0.7)),
+  },
+  // ───────────── JOB SITE ─────────────
+  {
+    id: 'clearing',
+    title: 'Site Clearing',
+    blurb: 'Real iron now. Push the boulders off the building pad and level it. The big ones will stall anything but 1st gear.',
+    tier: 'Job Site',
+    needXp: 300,
+    par: 150,
+    spawn: { x: -4.4, z: -3.8, heading: Math.PI * 0.25 },
+    walls: frame(),
+    rocks: [[-1.0, 0.2, 0.5], [1.1, -0.7, 0.46], [0.3, 1.2, 0.38], [1.6, 0.9, 0.3], [-0.6, -1.3, 0.34]],
+    goals: [
+      { type: 'rocks', x0: -2.0, z0: -2.0, x1: 2.4, z1: 2.0, target: 0.45, label: 'Clear the boulders' },
+      { type: 'fill', x0: -1.6, z0: -0.4, x1: 0.2, z1: 1.6, target: 0.42, label: 'Fill the hollow' },
+    ],
+    build: t => t.shape((x, z) => 0.46 + noise(x, z) - mound(x, z, -0.7, 0.6, 1.2, 0.22) + mound(x, z, 2.6, -2.4, 1.6, 0.6)),
+  },
+  {
+    id: 'footing',
+    title: 'Foundation Dig',
+    blurb: 'Dig the footing pit to depth and truck the spoil to the spoil area. Barriers stop the pit walls collapsing back in.',
+    tier: 'Job Site',
+    needXp: 340,
+    par: 260,
+    sticks: 3,
+    spawn: { x: -0.2, z: 1.9, heading: Math.PI },
+    crew: [
+      { kind: 'excavator', x: -0.2, z: 1.9, heading: Math.PI },
+      { kind: 'truck', x: 1.9, z: 2.2, heading: Math.PI * 0.5 },
+    ],
+    walls: frame(),
+    goals: [
+      { type: 'clear', x0: -0.8, z0: -0.7, x1: 0.6, z1: 0.5, target: 0.12, label: 'Dig the footing' },
+      { type: 'fill', x0: 3.4, z0: -4.9, x1: 4.9, z1: -3.4, target: 0.66, label: 'Build the spoil heap' },
+    ],
+    build: t => t.shape((x, z) => 0.46 + noise(x, z)),
+  },
+  {
+    id: 'haulroad',
+    title: 'Haul Road',
+    blurb: 'The finale: a gully cuts the site in half. Cut the hill down and use it to fill a road across the gully. Whole crew, your call.',
+    tier: 'Job Site',
+    needXp: 380,
+    par: 300,
+    sticks: 2,
+    spawn: { x: -3.6, z: -1.0, heading: Math.PI / 2 },
+    crew: [
+      { kind: 'dozer', x: -3.6, z: -1.0, heading: Math.PI / 2 },
+      { kind: 'excavator', x: -3.4, z: 1.6, heading: Math.PI / 2 },
+      { kind: 'truck', x: -2.0, z: 3.3, heading: Math.PI / 2 },
+    ],
+    walls: frame(),
+    rocks: [[-1.9, -2.6, 0.36], [-2.6, -3.4, 0.3]],
+    goals: [
+      { type: 'fill', x0: 0.4, z0: -1.2, x1: 1.6, z1: 1.2, target: 0.44, label: 'Fill the road across' },
+      { type: 'clear', x0: -2.8, z0: -4.0, x1: -0.8, z1: -2.0, target: 0.5, label: 'Cut the hill down' },
+    ],
+    build: t => t.shape((x, z) => {
+      let h = 0.46 + noise(x, z) + mound(x, z, -1.8, -3.0, 1.9, 0.75);
+      if (x > 0.2 && x < 1.8) h = Math.min(h, 0.12 + Math.abs(x - 1.0) * 0.4 + noise(x, z) * 0.5);
+      return h;
+    }),
   },
 ];

@@ -22,7 +22,8 @@ const L1 = 1.0, L2 = 0.85;
 
 export class Excavator extends Tracked {
   readonly kind = 'excavator';
-  readonly title = 'Toy Excavator';
+  title = 'Toy Excavator';
+  readonly baseName = 'Excavator';
   readonly icon = '🦾';
   readonly gears = EX_GEARS;
   readonly meterLabel = 'BUCKET';
@@ -70,6 +71,9 @@ export class Excavator extends Tracked {
     this.boomPivot.position.copy(PIVOT).setY(PIVOT.y - 0.2);
     h.add(this.boomPivot);
     this.boomPivot.add(box(0.11, 0.12, L1, mat.yellow, -0.05, 0, L1 / 2));
+    // full-size extras: boom ram, handrails, beacon
+    const ram = box(0.05, 0.05, L1 * 0.55, mat.steel, -0.05, -0.08, L1 * 0.3); this.realBits.add(ram);
+    this.boomPivot.add(this.realBits);
     this.stickPivot.position.z = L1;
     this.boomPivot.add(this.stickPivot);
     this.stickPivot.add(box(0.08, 0.09, L2, mat.yellow, -0.05, 0, L2 / 2));

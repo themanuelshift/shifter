@@ -21,7 +21,8 @@ export type BladeMode = 'float' | 'cut' | 'raise';
 
 export class Dozer extends Tracked {
   readonly kind = 'dozer';
-  readonly title = 'Toy Dozer';
+  title = 'Toy Dozer';
+  readonly baseName = 'Dozer';
   readonly icon = '🚜';
   readonly gears = DOZER_GEARS;
   readonly meterLabel = 'LOAD';
@@ -49,6 +50,13 @@ export class Dozer extends Tracked {
     b.add(this.bladeMesh);
     b.add(box(0.05, 0.05, 0.36, mat.dark, WID / 2 - 0.08, 0.16, 0.36));
     b.add(box(0.05, 0.05, 0.36, mat.dark, -WID / 2 + 0.08, 0.16, 0.36));
+    // full-size extras: blade lift rams, rear ripper, ROPS cage posts, beacon
+    const r = this.realBits;
+    for (const l of [0.16, -0.16]) { const ram = box(0.05, 0.05, 0.42, mat.steel, l, 0.36, 0.33); ram.rotation.x = 0.55; r.add(ram); }
+    r.add(box(0.08, 0.26, 0.06, mat.dark, 0, 0.12, -0.56));
+    r.add(box(0.36, 0.06, 0.12, mat.dark, 0, 0.26, -0.5));
+    for (const l of [0.2, -0.2]) for (const f of [-0.02, -0.38]) r.add(box(0.035, 0.32, 0.035, mat.dark, l, 0.48, f));
+    r.add(box(0.06, 0.06, 0.06, new THREE.MeshStandardMaterial({ color: 0xff8a00, emissive: 0xff6a00, emissiveIntensity: 0.6 }), 0.1, 0.66, -0.2));
   }
 
   protected onPlace() { this.lug = 0; this.load = 0; }

@@ -85,7 +85,7 @@ export class Rocks {
     if (!cells || cells.some(k => this.t.solid[k])) return false;
     let top = 0, sum = 0;
     for (const k of cells) { top = Math.max(top, this.t.h[k]); sum += this.t.h[k]; }
-    const base = cells.length ? (top + sum / cells.length) / 2 : this.t.heightAt(x, z);
+    const base = cells.length ? (top * 0.3 + (sum / cells.length) * 0.7) - rock.r * 0.08 : this.t.heightAt(x, z);
     rock.x = x; rock.z = z; rock.y = base;
     rock.cells = cells;
     for (const k of cells) { this.t.solid[k] = 1; this.wallTop[k] = base + rock.r * 0.75; }

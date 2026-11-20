@@ -2,6 +2,9 @@
 let ctx: AudioContext | null = null;
 let osc1: OscillatorNode, osc2: OscillatorNode, filt: BiquadFilterNode, gain: GainNode, lfo: OscillatorNode, lfoGain: GainNode;
 let master: GainNode;
+let tone = 1;
+/** engine character per tier: >1 whiny toy motor, <1 big diesel */
+export function setEngineTone(t: number) { tone = t; }
 
 export function ensureAudio() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -22,14 +25,14 @@ export function ensureAudio() {
 export function engine(rpm: number, load: number, on: boolean) {
   if (!ctx) return;
   const t = ctx.currentTime;
-  const f = 32 + rpm * 55 - Math.min(load, 1.5) * 8;
+  const f = (32 + rpm * 55 - Math.min(load, 1.5) * 8) * tone;
   osc1.frequency.setTargetAtTime(f, t, 0.05);
   osc2.frequency.setTargetAtTime(f * 0.5 + 1.5, t, 0.05);
-  filt.frequency.setTargetAtTime(250 + rpm * 700 + load * 200, t, 0.05);
+  filt.frequency.setTargetAtTime((250 + rpm * 700 + load * 200) * Math.sqrt(tone), t, 0.05);
   const base = on ? 0.05 + rpm * 0.05 : 0;
   gain.gain.setTargetAtTime(base, t, 0.1);
   lfoGain.gain.setTargetAtTime(base * (0.7 - rpm * 0.3), t, 0.1);
-  lfo.frequency.setTargetAtTime(6 + rpm * 22 - Math.min(load, 1.5) * 4, t, 0.05);
+  lfo.frequency.setTargetAtTime((6 + rpm * 22 - Math.min(load, 1.5) * 4) * tone, t, 0.05);
 }
 
 function noiseBurst(dur: number, freq: number, vol: number) {

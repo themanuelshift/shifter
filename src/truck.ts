@@ -19,7 +19,8 @@ const TIP_MAX = 0.95;
 
 export class Truck extends Tracked {
   readonly kind = 'truck';
-  readonly title = 'Toy Dump Truck';
+  title = 'Toy Dump Truck';
+  readonly baseName = 'Dump Truck';
   readonly icon = '🚚';
   readonly gears = TRUCK_GEARS;
   readonly meterLabel = 'BED';
@@ -58,6 +59,10 @@ export class Truck extends Tracked {
       const hub = box(0.15, 0.07, 0.07, mat.steel, l * 1.02, 0.17, f);
       b.add(hub);
     }
+    // full-size extras: mirrors, beacon, mud flaps
+    for (const l of [0.42, -0.42]) this.realBits.add(box(0.03, 0.12, 0.06, mat.dark, l, 0.58, 0.5));
+    this.realBits.add(box(0.07, 0.06, 0.07, new THREE.MeshStandardMaterial({ color: 0xff8a00, emissive: 0xff6a00, emissiveIntensity: 0.6 }), 0, 0.74, 0.42));
+    for (const l of [0.36, -0.36]) this.realBits.add(box(0.14, 0.14, 0.02, mat.dark, l, 0.12, -0.74));
     // tipping bed, hinged at the back
     this.bed.position.set(0, BED_Y - 0.05, BED_F0);
     b.add(this.bed);
