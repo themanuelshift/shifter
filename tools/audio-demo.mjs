@@ -1,0 +1,16 @@
+import { chromium } from 'playwright-core';
+import { writeFileSync, mkdirSync } from 'fs';
+const port = process.env.PORT ?? 5181;
+const browser = await chromium.launch({ channel: 'msedge', headless: true });
+const page = await browser.newPage();
+const errs = []; page.on('pageerror', e => errs.push(String(e)));
+await page.goto(`http://localhost:${port}/tools/audio-demo.html`);
+await page.waitForFunction(() => window.ready);
+mkdirSync('media', { recursive: true });
+for (const p of ['kid', 'small', 'big']) {
+  const b64 = await page.evaluate(p => window.renderPack(p), p);
+  writeFileSync(`media/sound-${p}.wav`, Buffer.from(b64, 'base64'));
+  console.log('wrote', p);
+}
+console.log('errors', errs);
+await browser.close();

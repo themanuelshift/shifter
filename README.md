@@ -37,6 +37,9 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 - Rocks are rigid and solid to sand. The dozer shoves them (big ones need 1st gear), the excavator lifts small/medium ones (one fills the bucket), the truck hauls them and tips them out (`src/rocks.ts`).
 - Sand landing on a parked machine raises the BURIED meter. Full = swamped.
 
+## Sound
+Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mouth noises), **small** (Backyard — little single-cylinder engines) and **big** (Job Site — diesel, turbo, air horn, reverse alarm). To swap any one-shot for a recording, list it in `public/audio/manifest.json` (e.g. `{"kid": ["horn", "win"]}`) and add `public/audio/kid/horn.mp3`. Events: `shift clunk stall plop horn slide win tip place`. `node tools/audio-demo.mjs` renders a 9-second demo of each pack to `media/`.
+
 ## Dev tools
 - `node tools/plans.mjs && npx tsx tools/bal.ts <jobId> [plan.json] [v]` — balance harness: runs a scripted strategy for any job and crew (`tools/plans/`). Pars are set to about 1.2× the bot's time.
 - `npx tsx tools/exauto.ts <level> '<plan json>'` — headless excavator dig/dump autopilot.

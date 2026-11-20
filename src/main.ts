@@ -14,7 +14,7 @@ import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
-import { ensureAudio, engine, sfx, setEngineTone } from './audio';
+import { ensureAudio, engine, sfx, setPack } from './audio';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -172,7 +172,7 @@ function applyTheme(t: Theme) {
   for (const mc of ALL) { mc.title = t.names[mc.kind]; mc.realBits.visible = t.realBits; mc.setTier(t.id); }
   fx.dustColor = t.dust; fx.clodColor = t.clod;
   sticks.setStyle(t.wallStyle);
-  setEngineTone(t.engine);
+  setPack(t.id === 'Sandbox' ? 'kid' : t.id === 'Backyard' ? 'small' : 'big');
   scene.remove(decor); decor = buildDecor(t.id); decor.add(buildScaleProps(t.id)); scene.add(decor);
   $('scaleLabel').textContent = SCALE[t.id].label;
   $('scaleBar').title = SCALE[t.id].who;
@@ -497,6 +497,7 @@ function openMenu() {
 
 // ---------- juice ----------
 const exhaustT = new Map<Tracked, number>();
+let tipSoundAt = 0;
 function juice(dt: number) {
   for (const mc of crew) juiceFor(mc, dt);
 }
@@ -521,6 +522,7 @@ function juiceFor(m: Tracked, dt: number) {
       if (Math.random() < 0.15) { const gy = terrain.heightAt(e.x, e.z); fx.dust(e.x, gy, e.z, 2, 0.6); sfx.plop(0.15); }
     } else if (e.type === 'tip') {
       fx.clods(e.x, e.y, e.z, 1, -e.dx, -e.dz, 0.5);
+      if (time > tipSoundAt) { sfx.tip(); tipSoundAt = time + 1.2; }
       if (Math.random() < 0.25) { const gy = terrain.heightAt(e.x, e.z); fx.dust(e.x, gy, e.z, 2, 0.7); sfx.plop(0.2); }
     } else if (e.type === 'horn') {
       sfx.horn();
@@ -628,7 +630,7 @@ function frame(now: number) {
       if (sticks.building && cutEdge) {
         const ev = sticks.act();
         if (ev?.type === 'place') {
-          sfx.clunk(); shake = Math.max(shake, 0.06); rumble(0.6, 0.3, 150);
+          sfx.place(); shake = Math.max(shake, 0.06); rumble(0.6, 0.3, 150);
           setTimeout(() => {
             for (const s of [-0.5, -0.25, 0, 0.25, 0.5]) {
               const x = ev.x + Math.sin(sticks.ang) * s, z = ev.z + Math.cos(sticks.ang) * s;
@@ -700,7 +702,7 @@ function frame(now: number) {
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) showMsg(''); }
   if (toastQ.length && toastT <= 0) { const t = $('toast'); t.textContent = toastQ.shift()!; t.style.opacity = '1'; toastT = 2.5; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = '0'; }
-  engine(m.rpm, m === dozer ? dozer.load : 0, state === 'play');
+  engine(m.rpm, m === dozer ? dozer.load : m === skid ? skid.load : 0, state === 'play' && focused, m.v < -0.05);
 
   // camera
   zoom = Math.min(1.8, Math.max(0.55, zoom + inp.zoom * 0.08));

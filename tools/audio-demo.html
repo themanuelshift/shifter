@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>sound pack demo</title>
+<script type="module">
+import * as A from '/src/audio.ts';
+window.renderPack = async (pack) => {
+  const SR = 44100, LEN = 9;
+  const oc = new OfflineAudioContext(1, SR * LEN, SR);
+  A.attachContext(oc); A.setPack(pack);
+  const fired = new Set();
+  const once = (k, t, now, f) => { if (now >= t && !fired.has(k)) { fired.add(k); f(); } };
+  for (let i = 0; i < LEN * 30; i++) {
+    const t = i / 30;
+    oc.suspend(t).then(() => {
+      // timeline: idle, rev up, shift, push hard, bump, honk, reverse, stall, win
+      let rpm = 0.12, load = 0, on = true, rev = false;
+      if (t > 0.5 && t < 3) rpm = 0.3 + (t - 0.5) / 2.5 * 0.7;
+      if (t >= 3 && t < 4.5) { rpm = 0.85; load = 1.25; }
+      if (t >= 5.6 && t < 7.1) { rpm = 0.5; rev = true; }
+      if (t >= 7.2) on = false;
+      A.engine(rpm, load, on, rev);
+      once('shift', 3.0, t, () => A.sfx.shift());
+      once('clunk', 4.5, t, () => A.sfx.clunk());
+      once('horn', 5.0, t, () => A.sfx.horn());
+      once('stall', 7.15, t, () => A.sfx.stall());
+      once('slide', 3.6, t, () => A.sfx.slide(0.8));
+      once('win', 8.0, t, () => A.sfx.win());
+      oc.resume();
+    });
+  }
+  const buf = await oc.startRendering();
+  const d = buf.getChannelData(0);
+  let peak = 0; for (const v of d) peak = Math.max(peak, Math.abs(v));
+  const gain = peak > 0 ? 0.9 / peak : 1;
+  const out = new DataView(new ArrayBuffer(44 + d.length * 2));
+  const w = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); out.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true); out.setUint32(24, SR, true);
+  out.setUint32(28, SR * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); w(36, 'data'); out.setUint32(40, d.length * 2, true);
+  for (let i = 0; i < d.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i] * gain)) * 32767, true);
+  let bin = ''; const bytes = new Uint8Array(out.buffer);
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+window.ready = true;
+</script>

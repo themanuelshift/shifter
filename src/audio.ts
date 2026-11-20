@@ -1,76 +1,268 @@
-// Tiny procedural engine + clunks. No assets needed.
-let ctx: AudioContext | null = null;
-let osc1: OscillatorNode, osc2: OscillatorNode, filt: BiquadFilterNode, gain: GainNode, lfo: OscillatorNode, lfoGain: GainNode;
+// Procedural sound, three packs that follow the tier:
+//   kid   — Sandbox: a kid doing the machine noises with their mouth ("brrrrm", "nyeow", "beep beep")
+//   small — Backyard: buzzy little single-cylinder engines, chirpy reverse beeper
+//   big   — Job Site: deep diesel, turbo whistle, hydraulic whine, air horn, reverse alarm
+// Any one-shot can be replaced by a recorded file: list it in public/audio/manifest.json as
+// { "kid": ["horn", "win"], ... } and drop public/audio/kid/horn.mp3 next to it.
+
+export type Pack = 'kid' | 'small' | 'big';
+type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place';
+
+let ctx: BaseAudioContext | null = null;
 let master: GainNode;
-let tone = 1;
-/** engine character per tier: >1 whiny toy motor, <1 big diesel */
-export function setEngineTone(t: number) { tone = t; }
+let pack: Pack = 'kid';
+
+// big diesel
+let dOsc1: OscillatorNode, dOsc2: OscillatorNode, dFilt: BiquadFilterNode, dGain: GainNode, dLfo: OscillatorNode, dLfoGain: GainNode;
+let turbo: OscillatorNode, turboGain: GainNode;
+// small single-cylinder
+let sOsc: OscillatorNode, sSub: OscillatorNode, sFilt: BiquadFilterNode, sGain: GainNode;
+// hydraulic whine (small + big)
+let hyd: OscillatorNode, hydGain: GainNode;
+// kid's voice: glottal buzz → three formant filters → lip-trill tremolo
+let kOsc: OscillatorNode, kGain: GainNode, kTrill: OscillatorNode, kTrillGain: GainNode, kForm: BiquadFilterNode[] = [];
+let breathAt = 0, breathing = 0;
+// reverse alarm
+let nextBeep = 0;
+
+const overrides: Partial<Record<Pack, Partial<Record<Ev, AudioBuffer>>>> = {};
+let manifest: Record<string, string[]> | null = null;
+
+const VOWEL: Record<string, [number, number, number]> = {
+  u: [450, 1200, 3000], o: [620, 1100, 3000], a: [1000, 1650, 3300],
+  e: [520, 2600, 3500], i: [400, 3100, 3900], ae: [900, 2100, 3300],
+};
 
 export function ensureAudio() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-  ctx = new AudioContext();
+  if (ctx) { if (ctx.state === 'suspended' && ctx instanceof AudioContext) ctx.resume(); return; }
+  attachContext(new AudioContext());
+}
+
+/** build the sound graph on a context (a real one, or an OfflineAudioContext for rendering demos) */
+export function attachContext(c0: BaseAudioContext) {
+  ctx = c0;
+  kForm = [];
   master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
-  osc1 = ctx.createOscillator(); osc1.type = 'sawtooth';
-  osc2 = ctx.createOscillator(); osc2.type = 'square';
-  filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 400; filt.Q.value = 4;
-  gain = ctx.createGain(); gain.gain.value = 0;
-  osc1.connect(filt); osc2.connect(filt); filt.connect(gain); gain.connect(master);
-  // diesel chug: amplitude-modulate the engine at a firing rate that follows rpm
-  lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 8;
-  lfoGain = ctx.createGain(); lfoGain.gain.value = 0;
-  lfo.connect(lfoGain); lfoGain.connect(gain.gain);
-  osc1.start(); osc2.start(); lfo.start();
+  const c = ctx;
+  const osc = (type: OscillatorType, f: number) => { const o = c.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
+  const g0 = () => { const g = c.createGain(); g.gain.value = 0; return g; };
+
+  // big diesel: saw+square through a resonant lowpass, chugged by an LFO at the firing rate
+  dOsc1 = osc('sawtooth', 40); dOsc2 = osc('square', 20);
+  dFilt = c.createBiquadFilter(); dFilt.type = 'lowpass'; dFilt.Q.value = 4;
+  dGain = g0(); dOsc1.connect(dFilt); dOsc2.connect(dFilt); dFilt.connect(dGain); dGain.connect(master);
+  dLfo = osc('sine', 8); dLfoGain = g0(); dLfo.connect(dLfoGain); dLfoGain.connect(dGain.gain);
+  turbo = osc('sine', 2000); turboGain = g0(); turbo.connect(turboGain); turboGain.connect(master);
+
+  // small engine: buzzy square + sub, bandpassed
+  sOsc = osc('square', 60); sSub = osc('sawtooth', 30);
+  sFilt = c.createBiquadFilter(); sFilt.type = 'bandpass'; sFilt.Q.value = 1.4; sFilt.frequency.value = 1100;
+  sGain = g0(); sOsc.connect(sFilt); sSub.connect(sFilt); sFilt.connect(sGain); sGain.connect(master);
+
+  hyd = osc('triangle', 700); hydGain = g0(); hyd.connect(hydGain); hydGain.connect(master);
+
+  // kid voice
+  kOsc = osc('sawtooth', 220);
+  kGain = g0();
+  for (const [i, f] of VOWEL.u.entries()) {
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 7;
+    const fg = c.createGain(); fg.gain.value = [1, 0.55, 0.2][i];
+    kOsc.connect(bp); bp.connect(fg); fg.connect(kGain);
+    kForm.push(bp);
+  }
+  kGain.connect(master);
+  kTrill = osc('sine', 28); kTrillGain = g0(); kTrill.connect(kTrillGain); kTrillGain.connect(kGain.gain);
+
+  if (ctx instanceof AudioContext) loadManifest();
 }
 
-export function engine(rpm: number, load: number, on: boolean) {
+export function setPack(p: Pack) {
+  pack = p;
+  breathAt = 0;
+}
+
+/** continuous engine voice; call every frame */
+export function engine(rpm: number, load: number, on: boolean, reversing = false) {
   if (!ctx) return;
-  const t = ctx.currentTime;
-  const f = (32 + rpm * 55 - Math.min(load, 1.5) * 8) * tone;
-  osc1.frequency.setTargetAtTime(f, t, 0.05);
-  osc2.frequency.setTargetAtTime(f * 0.5 + 1.5, t, 0.05);
-  filt.frequency.setTargetAtTime((250 + rpm * 700 + load * 200) * Math.sqrt(tone), t, 0.05);
-  const base = on ? 0.05 + rpm * 0.05 : 0;
-  gain.gain.setTargetAtTime(base, t, 0.1);
-  lfoGain.gain.setTargetAtTime(base * (0.7 - rpm * 0.3), t, 0.1);
-  lfo.frequency.setTargetAtTime((6 + rpm * 22 - Math.min(load, 1.5) * 4) * tone, t, 0.05);
+  const t = ctx.currentTime, L = Math.min(load, 1.5);
+  const set = (p: AudioParam, v: number, tc = 0.06) => p.setTargetAtTime(v, t, tc);
+
+  // ── big diesel
+  const big = on && pack === 'big';
+  const fb = (30 + rpm * 48 - L * 7) * 0.78;
+  set(dOsc1.frequency, fb); set(dOsc2.frequency, fb * 0.5 + 1.5);
+  set(dFilt.frequency, (230 + rpm * 620 + L * 180) * 0.88);
+  const bBase = big ? 0.06 + rpm * 0.05 : 0;
+  set(dGain.gain, bBase, 0.1);
+  set(dLfoGain.gain, bBase * (0.7 - rpm * 0.3), 0.1);
+  set(dLfo.frequency, (5 + rpm * 18 - L * 3) * 0.78);
+  set(turbo.frequency, 1700 + rpm * 2600); set(turboGain.gain, big ? rpm * rpm * 0.012 : 0, 0.3);
+
+  // ── small single-cylinder
+  const small = on && pack === 'small';
+  const fs = 48 + rpm * 110 - L * 14;
+  set(sOsc.frequency, fs, 0.03); set(sSub.frequency, fs * 0.5, 0.03);
+  set(sFilt.frequency, 900 + rpm * 1400);
+  set(sGain.gain, small ? 0.07 + rpm * 0.07 : 0, 0.08);
+
+  // ── hydraulics strain under load (not the kid — they do it with their voice)
+  set(hyd.frequency, 600 + L * 500 + rpm * 200);
+  set(hydGain.gain, on && pack !== 'kid' ? Math.min(0.025, L * 0.016) : 0, 0.15);
+
+  // ── kid: "brrrrrm" — pitch climbs with the revs, strains up under load, stops for breath now and then
+  const kid = on && pack === 'kid';
+  const voicing = kid && rpm > 0.2;
+  if (voicing) {
+    if (!breathAt) breathAt = t + 3 + Math.random() * 2;
+    if (t > breathAt) { breathing = t + 0.22 + Math.random() * 0.1; breathAt = t + 3 + Math.random() * 2.5; }
+  } else breathAt = 0;
+  const kv = voicing && t > breathing ? 0.05 + rpm * 0.1 + L * 0.03 : 0;
+  set(kOsc.frequency, 190 + rpm * 170 + L * 60 + Math.sin(t * 6) * 6, 0.04);
+  set(kGain.gain, kv, 0.05);
+  set(kTrillGain.gain, kv * 0.75, 0.05);
+  set(kTrill.frequency, 24 + rpm * 8);
+  const vw = L > 0.8 ? VOWEL.e : rpm > 0.75 ? VOWEL.o : VOWEL.u;   // "nnngh" when it's working hard
+  kForm.forEach((bp, i) => set(bp.frequency, vw[i], 0.08));
+
+  // ── reverse alarm
+  if (on && reversing && t > nextBeep) {
+    nextBeep = t + 0.9;
+    if (pack === 'big') beep(1000, 0.45, 0.07, 'square');
+    else if (pack === 'small') beep(2600, 0.25, 0.035, 'sine');
+    else voice(330, 360, 0.16, 'i', 0.12);          // kid going "beep… beep…"
+  }
+  if (!reversing) nextBeep = 0;
 }
 
-function noiseBurst(dur: number, freq: number, vol: number) {
+// ───────── one-shots ─────────
+
+function env(g: GainNode, t: number, a: number, peak: number, hold: number, rel: number) {
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a);
+  g.gain.setValueAtTime(peak, t + a + hold); g.gain.exponentialRampToValueAtTime(0.0005, t + a + hold + rel);
+}
+
+function noise(dur: number, freq: number, vol: number, type: BiquadFilterType = 'bandpass', q = 1, delay = 0, trill = 0) {
   if (!ctx) return;
   const n = Math.floor(ctx.sampleRate * dur);
   const buf = ctx.createBuffer(1, n, ctx.sampleRate);
   const d = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+  for (let i = 0; i < n; i++) {
+    const tt = i / ctx.sampleRate;
+    d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 1.5 * (trill ? 0.5 + 0.5 * Math.sin(tt * trill * Math.PI * 2) : 1);
+  }
   const src = ctx.createBufferSource(); src.buffer = buf;
-  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq;
+  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
   const g = ctx.createGain(); g.gain.value = vol;
-  src.connect(f); f.connect(g); g.connect(master); src.start();
+  src.connect(f); f.connect(g); g.connect(master); src.start(ctx.currentTime + delay);
+}
+
+function beep(freq: number, dur: number, vol: number, type: OscillatorType, delay = 0) {
+  if (!ctx) return;
+  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + delay;
+  o.type = type; o.frequency.value = freq;
+  env(g, t, 0.01, vol, dur - 0.03, 0.02);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
+}
+
+/** a little formant-filtered voice syllable: pitch slides f0 → f1 */
+function voice(f0: number, f1: number, dur: number, vowel: keyof typeof VOWEL, vol: number, delay = 0, trill = 0) {
+  if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const out = ctx.createGain(); env(out, t, 0.015, vol, dur * 0.6, dur * 0.4);
+  VOWEL[vowel].forEach((ff, i) => {
+    const bp = ctx!.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = ff; bp.Q.value = 7;
+    const fg = ctx!.createGain(); fg.gain.value = [1, 0.55, 0.22][i];
+    o.connect(bp); bp.connect(fg); fg.connect(out);
+  });
+  if (trill) {
+    const l = ctx.createOscillator(); l.frequency.value = trill;
+    const lg = ctx.createGain(); lg.gain.value = vol * 0.7; l.connect(lg); lg.connect(out.gain); l.start(t); l.stop(t + dur + 0.1);
+  }
+  out.connect(master); o.start(t); o.stop(t + dur + 0.1);
+}
+
+function chord(freqs: number[], dur: number, vol: number, type: OscillatorType, delay = 0) {
+  freqs.forEach(f => beep(f, dur, vol / freqs.length, type, delay));
+}
+
+const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
+  kid: {
+    shift: () => voice(220, 420, 0.22, 'ae', 0.22),                          // "nyeow!"
+    clunk: () => voice(170, 110, 0.14, 'o', 0.25),                           // "bonk"
+    stall: () => { noise(0.45, 300, 0.5, 'lowpass', 1, 0, 30); voice(260, 120, 0.4, 'u', 0.15, 0.05); }, // "pfffbbbt…"
+    plop: (v = 0.3) => noise(0.18, 3800, v * 0.6, 'bandpass', 1.2),          // "psh"
+    horn: () => { voice(330, 345, 0.13, 'i', 0.22); voice(330, 345, 0.13, 'i', 0.22, 0.2); }, // "beep beep!"
+    slide: (a = 0.5) => noise(0.4, 4200, Math.min(0.18, a * 0.3), 'bandpass', 0.8), // "shhhh"
+    win: () => { voice(300, 520, 0.5, 'ae', 0.25); jingle(0.35); },         // "yaaay!"
+    tip: () => voice(320, 560, 0.45, 'i', 0.18),                            // "wheee"
+    place: () => voice(150, 100, 0.12, 'u', 0.25),                          // "dunk"
+  },
+  small: {
+    shift: () => { noise(0.05, 2400, 0.5); noise(0.06, 900, 0.3, 'bandpass', 1, 0.04); },
+    clunk: () => noise(0.14, 350, 0.7),
+    stall: () => { for (let i = 0; i < 5; i++) noise(0.05, 500 - i * 50, 0.5 - i * 0.08, 'bandpass', 1, i * 0.11); },
+    plop: (v = 0.3) => noise(0.12, 700, v),
+    horn: () => { beep(900, 0.14, 0.06, 'square'); beep(900, 0.14, 0.06, 'square', 0.2); },
+    slide: (a = 0.5) => noise(0.25, 500, Math.min(0.25, a * 0.4)),
+    win: () => jingle(0.6),
+    tip: () => beep(1400, 0.4, 0.015, 'triangle'),
+    place: () => noise(0.12, 260, 0.7),
+  },
+  big: {
+    shift: () => { noise(0.12, 160, 0.9, 'lowpass'); noise(0.25, 5200, 0.12, 'highpass', 0.7, 0.05); }, // clunk + air "psst"
+    clunk: () => { noise(0.2, 140, 1.0, 'lowpass'); noise(0.08, 900, 0.3); },
+    stall: () => { for (let i = 0; i < 4; i++) noise(0.09, 180 - i * 25, 0.9 - i * 0.15, 'lowpass', 1, i * 0.16); noise(0.5, 4500, 0.08, 'highpass', 0.7, 0.1); },
+    plop: (v = 0.3) => noise(0.18, 260, v * 1.2, 'lowpass'),
+    horn: () => chord([155, 196, 233], 0.7, 0.16, 'sawtooth'),               // air horn
+    slide: (a = 0.5) => noise(0.35, 260, Math.min(0.35, a * 0.5), 'lowpass'),
+    win: () => { chord([155, 196, 233], 0.4, 0.12, 'sawtooth'); jingle(0.45, 0.35); },
+    tip: () => beep(420, 0.7, 0.02, 'triangle'),
+    place: () => { noise(0.25, 120, 1.0, 'lowpass'); noise(0.12, 600, 0.3, 'bandpass', 1, 0.03); },
+  },
+};
+
+function jingle(vol: number, delay = 0) {
+  [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.35, 0.15 * vol, 'triangle', delay + i * 0.12));
+}
+
+function play(ev: Ev, a?: number) {
+  if (!ctx) return;
+  const buf = overrides[pack]?.[ev];
+  if (buf) {
+    const s = ctx.createBufferSource(); s.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = ev === 'slide' || ev === 'plop' ? Math.min(1, (a ?? 0.5) * 2) : 1;
+    s.connect(g); g.connect(master); s.start();
+    return;
+  }
+  SYNTH[pack][ev](a);
+}
+
+async function loadManifest() {
+  try {
+    const r = await fetch('audio/manifest.json');
+    if (!r.ok) return;
+    manifest = await r.json();
+    for (const [p, evs] of Object.entries(manifest ?? {})) {
+      for (const ev of evs) {
+        const res = await fetch(`audio/${p}/${ev}.mp3`);
+        if (!res.ok || !ctx) continue;
+        const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+        (overrides[p as Pack] ??= {})[ev as Ev] = buf;
+      }
+    }
+  } catch { /* no recordings: synth only */ }
 }
 
 export const sfx = {
-  shift: () => noiseBurst(0.08, 1800, 0.6),
-  clunk: () => noiseBurst(0.15, 300, 0.8),
-  stall: () => { noiseBurst(0.4, 120, 1.0); noiseBurst(0.2, 900, 0.3); },
-  plop: (v = 0.3) => noiseBurst(0.12, 700, v),
-  horn: () => {
-    if (!ctx) return;
-    [0, 0.16].forEach(dt => {
-      const o = ctx!.createOscillator(), g = ctx!.createGain(), f = ctx!.createBiquadFilter();
-      o.type = 'square'; o.frequency.value = 520; f.type = 'lowpass'; f.frequency.value = 1400;
-      const t = ctx!.currentTime + dt;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.09, t + 0.01); g.gain.setValueAtTime(0.09, t + 0.11); g.gain.linearRampToValueAtTime(0, t + 0.13);
-      o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 0.15);
-    });
-  },
-  slide: (amt: number) => noiseBurst(0.25, 500, Math.min(0.25, amt * 0.4)),
-  win: () => {
-    if (!ctx) return;
-    [523, 659, 784, 1047].forEach((f, i) => {
-      const o = ctx!.createOscillator(), g = ctx!.createGain();
-      o.type = 'triangle'; o.frequency.value = f;
-      const t = ctx!.currentTime + i * 0.12;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.15, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
-      o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.45);
-    });
-  },
+  shift: () => play('shift'),
+  clunk: () => play('clunk'),
+  stall: () => play('stall'),
+  plop: (v = 0.3) => play('plop', v),
+  horn: () => play('horn'),
+  slide: (amt: number) => play('slide', amt),
+  win: () => play('win'),
+  tip: () => play('tip'),
+  place: () => play('place'),
 };
