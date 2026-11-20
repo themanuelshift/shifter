@@ -16,6 +16,7 @@ import { initInput, poll, usingPad, rumble, focused } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setPack, sand, rockHit, grind } from './audio';
+import { musicTier, musicUpdate } from './music';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -178,6 +179,7 @@ function applyTheme(t: Theme) {
   fx.dustColor = t.dust; fx.clodColor = t.clod;
   sticks.setStyle(t.wallStyle);
   setPack(t.id === 'Sandbox' ? 'kid' : t.id === 'Backyard' ? 'small' : 'big');
+  musicTier(t.id);
   scene.remove(decor); decor = buildDecor(t.id); decor.add(buildScaleProps(t.id)); scene.add(decor);
   $('scaleLabel').textContent = SCALE[t.id].label;
   $('scaleBar').title = SCALE[t.id].who;
@@ -519,6 +521,7 @@ function openMenu() {
       <div><kbd>C</kbd> / R3 — cab view: kid's-eye for toys, operator's seat for real machines</div>
       <div><kbd>F</kbd> / X — popsicle sticks: plant retaining walls (Q/E rotate, click to plant or pick up)</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
+      <div><kbd>M</kbd> / d-pad ▲ — music on/off</div>
     </div>`;
   $('menuPanel').insertAdjacentHTML('beforeend', save.unlockAll ? '' :
     `<p style="margin-top:16px;font-size:13px;opacity:.75">Short on time judging the jam? <a href="#" id="unlockAll">🔓 Unlock every job</a> — veterancy still counts for bragging.</p>`);
@@ -771,6 +774,7 @@ function frame(now: number) {
   sand(state === 'play' ? sandRate : 0, state === 'play' && focused);
   grind(state === 'play' ? rocks.scrape : 0, state === 'play' && focused);
   engine(m.rpm, m === dozer ? dozer.load : m === skid ? skid.load : 0, state === 'play' && focused, m.v < -0.05);
+  musicUpdate(state === 'play' && focused ? 'play' : 'menu', Math.max(m === dozer ? dozer.load : m === skid ? skid.load : 0, sandRate / 300), dt);
 
   // camera
   zoom = Math.min(1.8, Math.max(0.55, zoom + inp.zoom * 0.08));
