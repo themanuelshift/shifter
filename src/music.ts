@@ -122,6 +122,19 @@ const kick = (k: KickOpt): Inst => (c, out, kit) => (t, ev) => {
   const o = osc(c, 'sine', k.f0, t, end, g); o.frequency.setValueAtTime(k.f0, t); o.frequency.exponentialRampToValueAtTime(k.f1, t + k.d * 0.5);
   if (k.click) { const cg = gain(c, filt(c, 'highpass', 3000, 0.7, out)); noise(c, kit, t, ad(cg, t, k.click * ev.vel, 0.001, 0.012), cg); }
 };
+/** a big metal kick: saturated pitch-dropping body, a long sub tail, and a hard beater click */
+interface BigKickOpt { lvl: number; d: number; sub: number; click: number; sat?: number }
+const bigKick = (k: BigKickOpt): Inst => (c, out, kit) => {
+  const sat = shaper(c, k.sat ?? 3, gain(c, out, 0.8));
+  return (t, ev) => {
+    const v = k.lvl * ev.vel;
+    const g = gain(c, sat); const end = ad(g, t, v, 0.001, k.d);
+    const o = osc(c, 'sine', 210, t, end, g); o.frequency.setValueAtTime(210, t); o.frequency.exponentialRampToValueAtTime(58, t + 0.05); o.frequency.exponentialRampToValueAtTime(46, t + k.d);
+    const sg = gain(c, out); osc(c, 'sine', 48, t, ad(sg, t, k.sub * ev.vel, 0.006, k.d * 1.6), sg);
+    const bg = gain(c, out); const b = osc(c, 'triangle', 2200, t, ad(bg, t, k.click * 0.6 * ev.vel, 0.0005, 0.012), bg); b.frequency.exponentialRampToValueAtTime(500, t + 0.012);
+    const cg = gain(c, filt(c, 'bandpass', 4500, 1, out)); noise(c, kit, t, ad(cg, t, k.click * ev.vel, 0.0005, 0.008), cg);
+  };
+};
 interface HitOpt { type: BiquadFilterType; f: number; q: number; d: number; lvl: number; tone?: number; toneLvl?: number }
 const hit = (h: HitOpt): Inst => (c, out, kit) => (t, ev) => {
   const g = gain(c, filt(c, h.type, h.f, h.q, out)); noise(c, kit, t, ad(g, t, h.lvl * ev.vel, 0.001, h.d), g);
@@ -438,16 +451,16 @@ function lockTo(kickStr: string, riffStr: string) {
   return out.join(' ');
 }
 const MET: TrackDef = {
-  name: 'adult', level: 0.15, bpm: 120, bars: 16, parts: [
+  name: 'adult', level: 0.14, bpm: 120, bars: 16, parts: [
     // riff an octave up in electric-guitar range; a low bass (B1) hits with the kick on the riff's roots
     { inst: guitar(true, 0.42), group: 'core', div: 4, notes: GTR, tr: TUNE + 12 },
     { inst: metalBass, group: 'core', div: 4, notes: lockTo(MET_KICK, GTR), tr: TUNE, vol: 1.5 },
     { inst: guitar(false, 0.24), group: 'core', div: 4, notes: SOLO, tr: TUNE },
     { inst: guitar(false, 0.13), group: 'hype', div: 4, notes: SOLO, tr: TUNE - 5 }, // parallel fourths below
     // headbang groove: kick on 1 and the "and" of 2, stomp in the big section
-    { inst: kick({ f0: 160, f1: 45, d: 0.22, lvl: 1.6, click: 0.45 }), group: 'drums', div: 4,
+    { inst: bigKick({ lvl: 2, d: 0.28, sub: 1.3, click: 1.1 }), group: 'drums', div: 4,
       notes: MET_KICK },
-    { inst: kick({ f0: 160, f1: 45, d: 0.13, lvl: 0.55, click: 0.3 }), group: 'hype', div: 4, notes: rep('x x x x x x x x x x x x x x x x', 16) },
+    { inst: bigKick({ lvl: 0.8, d: 0.12, sub: 0.3, click: 0.7 }), group: 'hype', div: 4, notes: rep('x x x x x x x x x x x x x x x x', 16) },
     { inst: snare(2.2, 0.34), group: 'drums', div: 4,
       notes: rep('. . . . X . . . . . . . X . . .', 7) + ' | . . . . X . . . . . . . X . X X | ' + rep('. . . . X . . . . . . . X . . .', 3) + ' | . . . . X . . . X . X . X X X X | ' + rep('. . . . X . . . . . . . X . . .', 4) },
     { inst: hit({ type: 'highpass', f: 4500, q: 0.5, d: 1.6, lvl: 0.32 }), group: 'drums', div: 1,
