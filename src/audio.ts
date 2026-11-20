@@ -25,7 +25,7 @@ let breathAt = 0, breathing = 0;
 // reverse alarm
 let nextBeep = 0;
 // recorded engine loop (per pack): pitch follows the revs
-let loopSrc: AudioBufferSourceNode | null = null, loopGain: GainNode | null = null, loopPack: Pack | null = null;
+let loopGain: GainNode | null = null, loopPack: Pack | null = null;
 
 // recordings per pack and event; several takes of one event (horn, horn_2…) are picked at random
 const overrides: Partial<Record<Pack, Partial<Record<Ev, AudioBuffer[]>>>> = {};
@@ -84,19 +84,57 @@ export function setPack(p: Pack) {
   breathAt = 0;
 }
 
+// Recorded engine: overlapping, crossfaded "grains" drawn from the steady part of the clip.
+// A spoken "brrrrrm" has an attack and a breath at the end, so a plain loop stutters; grains
+// started at random spots in the sustain and faded into each other give one long unbroken noise.
+const GRAIN = 2.6, XF = 0.4;
+const sustain = new WeakMap<AudioBuffer, [number, number]>();
+let grains: { src: AudioBufferSourceNode; end: number }[] = [];
+let nextGrain = 0, loopRate = 1;
+
+function sustainOf(b: AudioBuffer): [number, number] {
+  const hit = sustain.get(b); if (hit) return hit;
+  // longest run of 0.25 s windows whose loudness is near the median
+  const d = b.getChannelData(0), W = Math.floor(b.sampleRate * 0.25), rms: number[] = [];
+  for (let s = 0; s + W <= d.length; s += W) { let a = 0; for (let i = s; i < s + W; i++) a += d[i] * d[i]; rms.push(Math.sqrt(a / W)); }
+  const med = [...rms].sort((x, y) => x - y)[Math.floor(rms.length * 0.6)] || 0;
+  let best: [number, number] = [0, rms.length], run = -1;
+  for (let i = 0; i <= rms.length; i++) {
+    const ok = i < rms.length && rms[i] > med * 0.6 && rms[i] < med * 1.5;
+    if (ok && run < 0) run = i;
+    if (!ok && run >= 0) { if (i - run > best[1] - best[0] || best[1] - best[0] === rms.length) best = [run, i]; run = -1; }
+  }
+  const r: [number, number] = best[1] - best[0] >= 4 ? [(best[0] + 0.5) * 0.25, (best[1] - 0.5) * 0.25] : [b.duration * 0.15, b.duration * 0.85];
+  sustain.set(b, r);
+  return r;
+}
+
 function engineLoop(): GainNode | null {
   if (!ctx) return null;
-  const buf = overrides[pack]?.engine?.[0];
-  if (loopPack !== pack || (buf && !loopSrc)) {
-    if (loopSrc) { try { loopSrc.stop(); } catch { /* already stopped */ } }
-    loopSrc = null; loopGain = null; loopPack = pack;
-    if (buf) {
-      loopSrc = ctx.createBufferSource(); loopSrc.buffer = buf; loopSrc.loop = true;
-      // spoken loops have an attack and a tail: loop the steady middle
-      loopSrc.loopStart = buf.duration * 0.2; loopSrc.loopEnd = buf.duration * 0.8;
-      loopGain = ctx.createGain(); loopGain.gain.value = 0;
-      loopSrc.connect(loopGain); loopGain.connect(master); loopSrc.start();
-    }
+  const buf = overrides[pack]?.engine?.[0] ?? null;
+  if (loopPack !== pack) {
+    for (const g of grains) { try { g.src.stop(); } catch { /* done */ } }
+    grains = []; nextGrain = 0; loopPack = pack;
+    if (loopGain) loopGain.disconnect();
+    loopGain = null;
+  }
+  if (!buf) return null;
+  if (!loopGain) { loopGain = ctx.createGain(); loopGain.gain.value = 0; loopGain.connect(master); }
+  const t = ctx.currentTime;
+  grains = grains.filter(g => g.end > t);
+  if (t >= nextGrain - 0.05) {
+    const [a, b] = sustainOf(buf);
+    const len = Math.min(GRAIN, b - a);
+    const start = Math.max(t, nextGrain);
+    const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = loopRate;
+    const g = ctx.createGain();
+    const real = len / loopRate, xf = Math.min(XF, real / 3);
+    g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(1, start + xf);
+    g.gain.setValueAtTime(1, start + real - xf); g.gain.linearRampToValueAtTime(0, start + real);
+    src.connect(g); g.connect(loopGain);
+    src.start(start, a + Math.random() * Math.max(0, b - a - len), len);
+    grains.push({ src, end: start + real + 0.05 });
+    nextGrain = start + real - xf;
   }
   return loopGain;
 }
@@ -109,9 +147,9 @@ export function engine(rpm: number, load: number, on: boolean, reversing = false
   // a recorded loop, when there is one, replaces the synth engine for this pack
   const lg = engineLoop();
   const recorded = !!lg;
-  if (lg && loopSrc) {
-    const rate = pack === 'kid' ? 0.85 + rpm * 0.45 + L * 0.08 : pack === 'small' ? 0.8 + rpm * 0.6 - L * 0.08 : 0.75 + rpm * 0.5 - L * 0.1;
-    set(loopSrc.playbackRate, rate, 0.08);
+  if (lg) {
+    loopRate = pack === 'kid' ? 0.85 + rpm * 0.45 + L * 0.08 : pack === 'small' ? 0.8 + rpm * 0.6 - L * 0.08 : 0.75 + rpm * 0.5 - L * 0.1;
+    for (const g of grains) set(g.src.playbackRate, loopRate, 0.08);
     const kidQuiet = pack === 'kid' && rpm < 0.2;   // kids only make the noise while it's moving
     set(lg.gain, on && !kidQuiet ? (pack === 'kid' ? 0.45 + rpm * 0.4 : 0.35 + rpm * 0.45 + L * 0.1) : 0, 0.08);
   }

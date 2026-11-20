@@ -3,11 +3,11 @@
 One generation per file. Durations in seconds; `loop` = seamless loop. Regenerate any clip with the same prompt (or tweak it) and save it over the file.
 
 ## kid — Sandbox (two voices doing the noises; the game picks a take at random)
-Text-to-speech, model `eleven_v3`, stability 0.3 (engine 0.5). `<event>.mp3` = **Teddy Twinkle – Cute Cartoon Boy** (`XjGYkUkzth8BPs29fmcV`); `<event>_2.mp3` = **Jessica – Playful, Bright, Warm** (`cgSgspJ2msm6clMCkdW9`). Silence is trimmed at load; the engine loops its middle 60% and is pitched with the revs.
+Text-to-speech, model `eleven_v3`, stability 0.3 (engine 0.5). `<event>.mp3` = **Teddy Twinkle – Cute Cartoon Boy** (`XjGYkUkzth8BPs29fmcV`); `<event>_2.mp3` = **Jessica – Playful, Bright, Warm** (`cgSgspJ2msm6clMCkdW9`). Silence is trimmed at load. Engine loops are played as overlapping crossfaded grains from the clip's steady section (found automatically) and pitched with the revs.
 
 | event | Teddy line | Jessica line |
 |---|---|---|
-| engine | [excited] Brrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrm | — |
+| engine | [excited] Brrrr…rrrm (≈190 r's) — model `eleven_multilingual_v2`, stability 0.75, speed 0.7 → a ~16 s steady take | — |
 | shift | [excited] Nyeeeeeeow! | [playful] Nyeeeeeeow! |
 | clunk | Bonk! | [playful] Bonk! |
 | stall | Pfffffbbbbbbbt... [sighs] uh oh. | Pfffffbbbbbbbt... [laughs] uh oh! |
