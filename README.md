@@ -38,7 +38,7 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 - Sand landing on a parked machine raises the BURIED meter. Full = swamped.
 
 ## Sound
-Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mouth noises), **small** (Backyard — little single-cylinder engines) and **big** (Job Site — diesel, turbo, air horn, reverse alarm). To swap any one-shot for a recording, list it in `public/audio/manifest.json` (e.g. `{"kid": ["horn", "win"]}`) and add `public/audio/kid/horn.mp3`. Events: `shift clunk stall plop horn slide win tip place`. `node tools/audio-demo.mjs` renders a 9-second demo of each pack to `media/`.
+Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mouth noises), **small** (Backyard — little single-cylinder engines) and **big** (Job Site — diesel, turbo, air horn, reverse alarm). The shipped packs use ElevenLabs-generated recordings in `public/audio/<pack>/` (engine loops are pitch-shifted with the revs); the synth remains as a fallback for anything missing. To swap any sound for your own recording, list it in `public/audio/manifest.json` (e.g. `{"kid": ["horn", "win"]}`) and add `public/audio/kid/horn.mp3`. Events: `engine shift clunk stall plop horn slide win tip place reverse`. `node tools/audio-demo.mjs` renders a 9-second demo of each pack to `media/`.
 
 ## Dev tools
 - `node tools/plans.mjs && npx tsx tools/bal.ts <jobId> [plan.json] [v]` — balance harness: runs a scripted strategy for any job and crew (`tools/plans/`). Pars are set to about 1.2× the bot's time.

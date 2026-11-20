@@ -1,1 +1,5 @@
-{}
+{
+  "kid": ["engine", "shift", "clunk", "stall", "plop", "horn", "slide", "win", "tip", "place", "reverse"],
+  "small": ["engine", "shift", "clunk", "stall", "plop", "horn", "slide", "tip", "place", "reverse"],
+  "big": ["engine", "shift", "clunk", "stall", "plop", "horn", "slide", "tip", "place", "reverse"]
+}

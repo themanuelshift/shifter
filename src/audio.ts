@@ -6,7 +6,7 @@
 // { "kid": ["horn", "win"], ... } and drop public/audio/kid/horn.mp3 next to it.
 
 export type Pack = 'kid' | 'small' | 'big';
-type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place';
+type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place' | 'reverse' | 'engine';
 
 let ctx: BaseAudioContext | null = null;
 let master: GainNode;
@@ -24,6 +24,8 @@ let kOsc: OscillatorNode, kGain: GainNode, kTrill: OscillatorNode, kTrillGain: G
 let breathAt = 0, breathing = 0;
 // reverse alarm
 let nextBeep = 0;
+// recorded engine loop (per pack): pitch follows the revs
+let loopSrc: AudioBufferSourceNode | null = null, loopGain: GainNode | null = null, loopPack: Pack | null = null;
 
 const overrides: Partial<Record<Pack, Partial<Record<Ev, AudioBuffer>>>> = {};
 let manifest: Record<string, string[]> | null = null;
@@ -81,11 +83,36 @@ export function setPack(p: Pack) {
   breathAt = 0;
 }
 
+function engineLoop(): GainNode | null {
+  if (!ctx) return null;
+  const buf = overrides[pack]?.engine;
+  if (loopPack !== pack || (buf && !loopSrc)) {
+    if (loopSrc) { try { loopSrc.stop(); } catch { /* already stopped */ } }
+    loopSrc = null; loopGain = null; loopPack = pack;
+    if (buf) {
+      loopSrc = ctx.createBufferSource(); loopSrc.buffer = buf; loopSrc.loop = true;
+      loopGain = ctx.createGain(); loopGain.gain.value = 0;
+      loopSrc.connect(loopGain); loopGain.connect(master); loopSrc.start();
+    }
+  }
+  return loopGain;
+}
+
 /** continuous engine voice; call every frame */
 export function engine(rpm: number, load: number, on: boolean, reversing = false) {
   if (!ctx) return;
   const t = ctx.currentTime, L = Math.min(load, 1.5);
   const set = (p: AudioParam, v: number, tc = 0.06) => p.setTargetAtTime(v, t, tc);
+  // a recorded loop, when there is one, replaces the synth engine for this pack
+  const lg = engineLoop();
+  const recorded = !!lg;
+  if (lg && loopSrc) {
+    const rate = pack === 'kid' ? 0.85 + rpm * 0.45 + L * 0.08 : pack === 'small' ? 0.8 + rpm * 0.6 - L * 0.08 : 0.75 + rpm * 0.5 - L * 0.1;
+    set(loopSrc.playbackRate, rate, 0.08);
+    const kidQuiet = pack === 'kid' && rpm < 0.2;   // kids only make the noise while it's moving
+    set(lg.gain, on && !kidQuiet ? (pack === 'kid' ? 0.45 + rpm * 0.4 : 0.35 + rpm * 0.45 + L * 0.1) : 0, 0.08);
+  }
+  if (recorded) on = false;
 
   // ── big diesel
   const big = on && pack === 'big';
@@ -107,7 +134,7 @@ export function engine(rpm: number, load: number, on: boolean, reversing = false
 
   // ── hydraulics strain under load (not the kid — they do it with their voice)
   set(hyd.frequency, 600 + L * 500 + rpm * 200);
-  set(hydGain.gain, on && pack !== 'kid' ? Math.min(0.025, L * 0.016) : 0, 0.15);
+  set(hydGain.gain, (on || recorded) && pack !== 'kid' ? Math.min(0.02, L * 0.013) : 0, 0.15);
 
   // ── kid: "brrrrrm" — pitch climbs with the revs, strains up under load, stops for breath now and then
   const kid = on && pack === 'kid';
@@ -125,9 +152,10 @@ export function engine(rpm: number, load: number, on: boolean, reversing = false
   kForm.forEach((bp, i) => set(bp.frequency, vw[i], 0.08));
 
   // ── reverse alarm
-  if (on && reversing && t > nextBeep) {
-    nextBeep = t + 0.9;
-    if (pack === 'big') beep(1000, 0.45, 0.07, 'square');
+  if ((on || recorded) && reversing && t > nextBeep) {
+    nextBeep = t + (pack === 'kid' ? 1.1 : 0.9);
+    if (overrides[pack]?.reverse) play('reverse');
+    else if (pack === 'big') beep(1000, 0.45, 0.07, 'square');
     else if (pack === 'small') beep(2600, 0.25, 0.035, 'sine');
     else voice(330, 360, 0.16, 'i', 0.12);          // kid going "beep… beep…"
   }
@@ -196,6 +224,8 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     horn: () => { voice(330, 345, 0.13, 'i', 0.22); voice(330, 345, 0.13, 'i', 0.22, 0.2); }, // "beep beep!"
     slide: (a = 0.5) => noise(0.4, 4200, Math.min(0.18, a * 0.3), 'bandpass', 0.8), // "shhhh"
     win: () => { voice(300, 520, 0.5, 'ae', 0.25); jingle(0.35); },         // "yaaay!"
+    reverse: () => voice(330, 360, 0.16, 'i', 0.12),
+    engine: () => {},
     tip: () => voice(320, 560, 0.45, 'i', 0.18),                            // "wheee"
     place: () => voice(150, 100, 0.12, 'u', 0.25),                          // "dunk"
   },
@@ -209,6 +239,8 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     win: () => jingle(0.6),
     tip: () => beep(1400, 0.4, 0.015, 'triangle'),
     place: () => noise(0.12, 260, 0.7),
+    reverse: () => beep(2600, 0.25, 0.035, 'sine'),
+    engine: () => {},
   },
   big: {
     shift: () => { noise(0.12, 160, 0.9, 'lowpass'); noise(0.25, 5200, 0.12, 'highpass', 0.7, 0.05); }, // clunk + air "psst"
@@ -220,6 +252,8 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     win: () => { chord([155, 196, 233], 0.4, 0.12, 'sawtooth'); jingle(0.45, 0.35); },
     tip: () => beep(420, 0.7, 0.02, 'triangle'),
     place: () => { noise(0.25, 120, 1.0, 'lowpass'); noise(0.12, 600, 0.3, 'bandpass', 1, 0.03); },
+    reverse: () => beep(1000, 0.45, 0.07, 'square'),
+    engine: () => {},
   },
 };
 
@@ -227,26 +261,33 @@ function jingle(vol: number, delay = 0) {
   [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.35, 0.15 * vol, 'triangle', delay + i * 0.12));
 }
 
+const lastPlayed: Partial<Record<Ev, number>> = {};
+const MIN_GAP: Partial<Record<Ev, number>> = { slide: 1.4, plop: 0.35, tip: 1.2, clunk: 0.15 };
 function play(ev: Ev, a?: number) {
   if (!ctx) return;
+  const now = ctx.currentTime;
+  if (now - (lastPlayed[ev] ?? -9) < (MIN_GAP[ev] ?? 0)) return;
+  lastPlayed[ev] = now;
   const buf = overrides[pack]?.[ev];
   if (buf) {
     const s = ctx.createBufferSource(); s.buffer = buf;
-    const g = ctx.createGain(); g.gain.value = ev === 'slide' || ev === 'plop' ? Math.min(1, (a ?? 0.5) * 2) : 1;
+    const g = ctx.createGain();
+    g.gain.value = (ev === 'slide' || ev === 'plop' ? Math.min(1, (a ?? 0.5) * 2) : 1) * (ev === 'reverse' ? 0.5 : ev === 'slide' ? 0.6 : 0.9);
     s.connect(g); g.connect(master); s.start();
     return;
   }
   SYNTH[pack][ev](a);
 }
 
-async function loadManifest() {
+export async function loadManifest() {
   try {
-    const r = await fetch('audio/manifest.json');
+    const base: string = (globalThis as any).AUDIO_BASE ?? 'audio/';
+    const r = await fetch(base + 'manifest.json');
     if (!r.ok) return;
     manifest = await r.json();
     for (const [p, evs] of Object.entries(manifest ?? {})) {
       for (const ev of evs) {
-        const res = await fetch(`audio/${p}/${ev}.mp3`);
+        const res = await fetch(`${base}${p}/${ev}.mp3`);
         if (!res.ok || !ctx) continue;
         const buf = await ctx.decodeAudioData(await res.arrayBuffer());
         (overrides[p as Pack] ??= {})[ev as Ev] = buf;

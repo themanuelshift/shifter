@@ -7,9 +7,10 @@ const errs = []; page.on('pageerror', e => errs.push(String(e)));
 await page.goto(`http://localhost:${port}/tools/audio-demo.html`);
 await page.waitForFunction(() => window.ready);
 mkdirSync('media', { recursive: true });
+await page.evaluate(r => { window.recorded = r; }, !!process.env.RECORDED);
 for (const p of ['kid', 'small', 'big']) {
   const b64 = await page.evaluate(p => window.renderPack(p), p);
-  writeFileSync(`media/sound-${p}.wav`, Buffer.from(b64, 'base64'));
+  writeFileSync(`media/sound-${p}${process.env.RECORDED ? '-rec' : ''}.wav`, Buffer.from(b64, 'base64'));
   console.log('wrote', p);
 }
 console.log('errors', errs);

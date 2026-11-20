@@ -1,10 +1,12 @@
 <!doctype html><meta charset="utf-8"><title>sound pack demo</title>
 <script type="module">
 import * as A from '/src/audio.ts';
+window.AUDIO_BASE = '/audio/';
 window.renderPack = async (pack) => {
   const SR = 44100, LEN = 9;
   const oc = new OfflineAudioContext(1, SR * LEN, SR);
   A.attachContext(oc); A.setPack(pack);
+  if (window.recorded) await A.loadManifest();
   const fired = new Set();
   const once = (k, t, now, f) => { if (now >= t && !fired.has(k)) { fired.add(k); f(); } };
   for (let i = 0; i < LEN * 30; i++) {
