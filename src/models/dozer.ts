@@ -56,7 +56,7 @@ export function dozerModel(tier: Tier, d: Dims['dozer']): Parts {
     for (const x of [0.13, -0.13]) bx(body, 0.05, 0.03, 0.02, pm.lamp, x, 0.63, 0.04);
     cyl(body, 0.022, 0.14, mat.dark, 0.14, 0.5, 0.26, 'y', 6);
     marker(body, 'stack', 0.14, 0.58, 0.26);
-    cabEye(body, 0, 0.56, -0.04, 0, 0.22, 1.3);
+    cabEye(body, 0, 0.6, -0.02, 0, 0.32, 1.4);
     rod(body, 0.022, mat.steel, [0.12, 0.3, 0.38], [0.2, 0.18, 0.56]);           // tilt ram
     prism(blade, moldboard(0.22), W, mat.yellow);
     bx(blade, W, 0.03, 0.05, mat.steel, 0, 0.012, 0.04);

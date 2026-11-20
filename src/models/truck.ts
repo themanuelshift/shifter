@@ -56,14 +56,14 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
     bx(body, 0.4, 0.1, 0.01, mat.dark, 0, 0.4, 0.535);                            // engine grille
     bx(body, 0.44, 0.03, 0.18, mat.steel, 0, 0.12, 0.62);                         // standing plate
   for (const x of [0.2, -0.2]) bx(body, 0.03, 0.12, 0.03, mat.dark, x, 0.18, 0.56);
-    for (const x of [0.17, -0.17]) rod(body, 0.018, mat.dark, [x, 0.48, 0.5], [x, 0.78, 0.6]);  // control tower
-    rod(body, 0.02, mat.dark, [0.2, 0.78, 0.6], [-0.2, 0.78, 0.6]);
-    bx(body, 0.2, 0.08, 0.06, mat.dark, 0, 0.7, 0.58);                            // control box
-    for (const x of [0.06, -0.06]) bx(body, 0.02, 0.07, 0.02, pm.red, x, 0.77, 0.58);
+    for (const x of [0.17, -0.17]) rod(body, 0.018, mat.dark, [x, 0.13, 0.71], [x, 0.55, 0.75]);  // control tower (waist height for a stand-on operator)
+    rod(body, 0.02, mat.dark, [0.2, 0.55, 0.75], [-0.2, 0.55, 0.75]);
+    bx(body, 0.2, 0.06, 0.06, mat.dark, 0, 0.5, 0.75);                            // control box
+    for (const x of [0.06, -0.06]) bx(body, 0.02, 0.05, 0.02, pm.red, x, 0.55, 0.75);
     rod(body, 0.02, mat.steel, [0, 0.27, 0.0], [0, 0.4, -0.25]);                  // tip ram
     cyl(body, 0.018, 0.12, mat.dark, 0.18, 0.52, 0.3, 'y', 6);
     marker(body, 'stack', 0.18, 0.58, 0.3);
-    cabEye(body, 0, 0.92, 0.5, 0, 0.3, 1.8);
+    cabEye(body, 0, 0.66, 0.6, 0, 0.25, 1.8);
     // skip: flared steel hopper, tall front, low tipping lip at the back
     tipper(bed, L, HW, H, mat.yellow, { flare: 0.18, head: H + 0.08 });
     prism(bed, [[0, 0], [-0.1, 0.12], [-0.1, 0.14], [0.02, 0.04]], HW * 2 + 0.06, mat.yellow);

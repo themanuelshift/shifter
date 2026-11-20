@@ -45,6 +45,7 @@ show.forEach(([, m], i) => {
   }
   if (m instanceof SkidSteer) { a.arms.rotation.x = tip ? -1.05 : 0.094; a.bucketG.rotation.x = -a.arms.rotation.x - (tip ? -0.9 : 0.36) + 0.1; }
   if (m instanceof Truck && tip) a.bed.rotation.x = -0.8;
+  if (m instanceof SkidSteer && tip) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.15, 8), new THREE.MeshBasicMaterial({ color: 0xff0044 })); c.position.set(0, 0.08, 0.96); m.mesh.add(c); }
   if (m instanceof Dozer && tip) a.bladeMesh.position.y = 0.2;
   if (!tip && a.load3d) a.load3d.visible = false;
 });

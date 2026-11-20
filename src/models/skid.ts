@@ -45,7 +45,7 @@ export function skidModel(tier: Tier, d: Dims['skid']): Parts {
     cyl(body, 0.035, 0.14, pm.red, 0.14, 0.48, -0.37, 'y', 8);
     cyl(body, 0.05, 0.03, pm.black, 0.14, 0.56, -0.37, 'y', 8);
     marker(body, 'stack', 0.14, 0.58, -0.37);
-    cabEye(body, 0, 0.58, 0.1, 0, 0.2, 1.3);
+    cabEye(body, 0, 0.58, 0.02, 0, 0.24, 1.3);
     for (const s of [1, -1]) prism(arms, armProfile(0.09), 0.06, pm.red, s * 0.27);
     rbx(arms, 0.6, 0.06, 0.06, 0.025, pm.red, 0, -0.42, 0.5);
     towers(body, pm.red, 0.07);
@@ -76,7 +76,7 @@ export function skidModel(tier: Tier, d: Dims['skid']): Parts {
     for (const x of [0.15, -0.15]) bx(body, 0.05, 0.03, 0.02, pm.lamp, x, 0.7, 0.2);
     cyl(body, 0.02, 0.12, mat.dark, 0.14, 0.53, -0.4, 'y', 6);
     marker(body, 'stack', 0.14, 0.6, -0.4);
-    cabEye(body, 0, 0.6, 0.1, 0, 0.2, 1.3);
+    cabEye(body, 0, 0.6, 0.02, 0, 0.24, 1.3);
     for (const s of [1, -1]) prism(arms, armProfile(0.07), 0.05, mat.yellow, s * 0.27);
     bx(arms, 0.56, 0.05, 0.05, mat.yellow, 0, -0.42, 0.5);
     towers(body, mat.yellow, 0.05);
@@ -109,7 +109,7 @@ export function skidModel(tier: Tier, d: Dims['skid']): Parts {
   for (const x of [0.19, -0.19]) bx(body, 0.05, 0.05, 0.01, pm.tail, x, 0.5, -0.55);
   cyl(body, 0.022, 0.14, mat.dark, 0.14, 0.6, -0.42, 'y', 6);
   marker(body, 'stack', 0.14, 0.68, -0.42);
-  cabEye(body, 0, 0.64, 0.1, 0, 0.2, 1.3);
+  cabEye(body, 0, 0.64, 0.02, 0, 0.24, 1.3);
   for (const s of [1, -1]) {
     prism(arms, armProfile(0.085), 0.055, mat.yellow, s * 0.27);
     rod(arms, 0.012, mat.steel, [s * 0.27, -0.3, 0.45], [s * 0.27, -0.62, 0.66]);    // tilt ram

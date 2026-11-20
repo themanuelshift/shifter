@@ -71,12 +71,14 @@ convenience. Everything else in the file is treated as the static `body`.
 | `boom` | excavator | boom foot pin (house-local 0, 0.22, 0.2); stick pin must be 1.0 forward along the boom | pitches |
 | `stick` | excavator | boom-tip pin; bucket pin 0.85 forward along the stick | pitches |
 | `bucket` | excavator, skid | bucket pin | curls |
-| `arms` | skid | rear arm pin (0, 0.58, −0.28); the bucket pin is 0.74 forward, 0.42 down from it at rest | lifts |
+| `arms` | skid | arm pivot on the towers behind the cab (0, 0.9, −0.12); bucket pin at arm-local (0, −0.754, 0.609), which puts the bucket on the dirt at rest and over the dump point at full lift | lifts |
 | `bed` | truck, wagon | rear hinge, floor running forward (truck: 0.94 long, ±0.33 wide, hinge 0.31 up at −0.72; wagon: 0.8 long, ±0.27, hinge 0.21 up at −0.42) | tips |
 | `wheel_*` (any number, e.g. `wheel_FL`) | any | axle centre, unrotated | spins about its X axis |
 | `stack` (an Empty) | any | exhaust tip | smoke / shift puffs come from here |
+| `eye`, `eyeLook` (Empties) | all but the wagon | operator's eye, just inside the front cab glass at eye height; and a point ahead and below it to look at | cab view (C / R3) camera |
 
-Parent `wheel_*` and `stack` objects anywhere (usually inside the body; the excavator's `stack` goes on the
-`house`). Sand loads in buckets and beds are drawn by the game, so keep the bucket/bed interior roughly
+Parent `wheel_*`, `stack`, `eye` and `eyeLook` anywhere (usually inside the body; on the excavator, `stack`,
+`eye` and `eyeLook` go on the `house` so they swing with the cab). Anchors a file leaves out stay at the
+game's defaults. Sand loads in buckets and beds are drawn by the game, so keep the bucket/bed interior roughly
 the size above. The exported model keeps its own materials (theme recolouring only applies to the built-in
 models).
