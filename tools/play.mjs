@@ -6,7 +6,7 @@ const browser = await chromium.launch({ channel: 'msedge', headless: true, args:
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = [];
 page.on('pageerror', e => errs.push(String(e)));
-await page.goto('http://localhost:5181/'); await page.waitForTimeout(1000);
+await page.goto(`http://localhost:${process.env.PORT ?? 5181}/`); await page.waitForTimeout(1000);
 await page.evaluate(i => window.__shifter.startLevel(i), +lvl); await page.waitForTimeout(400);
 for (const s of JSON.parse(stepsJson)) {
   if (s[0] === 'shot') await page.screenshot({ path: `tools/shots/${s[1]}.png` });

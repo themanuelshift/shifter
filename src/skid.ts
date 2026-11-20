@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
-import { Tracked, Gear, Cam, box, mat, clamp } from './machine';
+import { Tracked, Gear, Cam, clamp } from './machine';
 import { Rock, ROCK_LIFT_MAX, rockMass } from './rocks';
 
 // Skid steer: the jack of all trades. Its front bucket pushes like a little blade, scoops as it goes,
@@ -40,7 +40,6 @@ export class SkidSteer extends Tracked {
   private arms = new THREE.Group();
   private bucketG = new THREE.Group();
   private load3d: THREE.Mesh;
-  private wheels: THREE.Mesh[] = [];
   private nose = 0;
 
   constructor(t: Terrain) {
@@ -48,40 +47,21 @@ export class SkidSteer extends Tracked {
     this.hull = 0.3;
     this.footprint = [[0.36, 0.33], [0.36, -0.33], [-0.4, 0.33], [-0.4, -0.33], [0.46, 0.3], [0.46, -0.3]];
     this.hitR = 0.36;
-    const b = this.body;
-    const wg = new THREE.CylinderGeometry(0.13, 0.13, 0.12, 12);
-    for (const f of [0.2, -0.22]) for (const l of [0.3, -0.3]) {
-      const w = new THREE.Mesh(wg, mat.dark); w.rotation.z = Math.PI / 2; w.position.set(l, 0.13, f); w.castShadow = true;
-      b.add(w); this.wheels.push(w);
-    }
-    b.add(box(0.46, 0.22, 0.72, mat.yellow, 0, 0.27, -0.03));    // body
-    b.add(box(0.4, 0.3, 0.36, mat.glass, 0, 0.53, 0.0));          // cab
-    b.add(box(0.44, 0.04, 0.42, mat.yellow, 0, 0.7, -0.02));      // roof
-    for (const l of [0.2, -0.2]) b.add(box(0.03, 0.32, 0.03, mat.dark, l, 0.54, 0.17)); // cage posts
-    b.add(box(0.46, 0.18, 0.12, mat.dark, 0, 0.32, -0.42));       // engine / counterweight
-    b.add(box(0.04, 0.14, 0.04, mat.dark, 0.14, 0.48, -0.36));    // stack
-    this.stack.position.set(0.14, 0.56, -0.36); b.add(this.stack);
-    this.eye.position.set(0, 0.62, 0.2); b.add(this.eye);
-    this.eyeLook.position.set(0, 0.2, 1.3); b.add(this.eyeLook);
-    // loader arms pivot high at the back of the cab
-    this.arms.position.set(0, 0.58, -0.28);
-    b.add(this.arms);
-    for (const l of [0.27, -0.27]) {
-      const a = box(0.05, 0.08, 0.78, mat.yellow, l, -0.12, 0.36); a.rotation.x = 0.35; this.arms.add(a);
-    }
-    this.bucketG.position.set(0, -0.42, 0.74);
+    // visuals come from src/models; loader arms pivot on towers behind the cab. The pin geometry puts the bucket
+    // on the dirt at rest and, at full lift, over the dump point (f = 0.66 + lift*0.3)
+    this.eye.position.set(0, 0.62, 0.2); this.body.add(this.eye);          // defaults; models move these to their cab
+    this.eyeLook.position.set(0, 0.2, 1.3); this.body.add(this.eyeLook);
+    this.arms.position.set(0, 0.9, -0.12);
+    this.body.add(this.arms);
+    this.bucketG.position.set(0, -0.754, 0.609);
     this.arms.add(this.bucketG);
-    this.bucketG.add(box(B_W, 0.03, 0.2, mat.steel, 0, -0.1, 0.08));   // floor / cutting edge
-    this.bucketG.add(box(B_W, 0.2, 0.03, mat.steel, 0, 0.0, -0.02));   // back
-    this.bucketG.add(box(0.03, 0.18, 0.2, mat.steel, B_W / 2, -0.02, 0.08));
-    this.bucketG.add(box(0.03, 0.18, 0.2, mat.steel, -B_W / 2, -0.02, 0.08));
     this.load3d = new THREE.Mesh(new THREE.BoxGeometry(B_W - 0.06, 0.12, 0.16), new THREE.MeshStandardMaterial({ color: 0xd8b67e, flatShading: true }));
     this.load3d.position.set(0, -0.03, 0.08);
     this.bucketG.add(this.load3d);
-    // full-size extras: beacon, lift ram
-    this.realBits.add(box(0.06, 0.05, 0.06, new THREE.MeshStandardMaterial({ color: 0xff8a00, emissive: 0xff6a00, emissiveIntensity: 0.6 }), 0, 0.74, -0.1));
-    for (const l of [0.25, -0.25]) { const r = box(0.04, 0.04, 0.34, mat.steel, l, 0.36, -0.12); r.rotation.x = -0.6; this.realBits.add(r); }
   }
+
+  protected pivots() { return { body: this.body, arms: this.arms, bucket: this.bucketG }; }
+  protected modelDims() { return { bucketW: B_W }; }
 
   protected onPlace() { this.fill = 0; this.held = null; this.lift = 0.15; this.curl = 0.4; this.tipped = 0; this.noseDives = 0; this.risk = 0; this.load = 0; }
 

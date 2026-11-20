@@ -169,7 +169,7 @@ function applyTheme(t: Theme) {
   (wallMats.stick as THREE.MeshStandardMaterial).color.set(t.wallStyle === 'popsicle' ? 0xe9c98f : t.wallStyle === 'sleeper' ? 0x7a5a3c : 0xc9c6bd);
   mat.yellow.color.set(t.yellow); mat.yellow.roughness = t.roughness;
   mat.dark.color.set(t.dark); mat.steel.color.set(t.steel);
-  for (const mc of ALL) { mc.title = t.names[mc.kind]; mc.realBits.visible = t.realBits; }
+  for (const mc of ALL) { mc.title = t.names[mc.kind]; mc.realBits.visible = t.realBits; mc.setTier(t.id); }
   fx.dustColor = t.dust; fx.clodColor = t.clod;
   sticks.setStyle(t.wallStyle);
   setEngineTone(t.engine);

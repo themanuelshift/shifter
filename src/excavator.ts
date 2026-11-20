@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
-import { Tracked, Gear, Cam, box, mat, wrap, clamp } from './machine';
+import { Tracked, Gear, Cam, wrap, clamp } from './machine';
 import { Rock, ROCK_LIFT_MAX } from './rocks';
 
 // Excavator: the tracks drive like the dozer; the house swings to the aim point and the arm reaches for it.
@@ -52,47 +52,24 @@ export class Excavator extends Tracked {
     super(t);
     this.hull = 0.34;
     this.footprint = [[0.45, 0.4], [0.45, -0.4], [-0.45, 0.4], [-0.45, -0.4], [0, 0.4], [0, -0.4]];
-    const b = this.body;
-    // undercarriage
-    b.add(box(0.2, 0.16, 0.95, mat.dark, 0.27, 0.08, 0));
-    b.add(box(0.2, 0.16, 0.95, mat.dark, -0.27, 0.08, 0));
-    b.add(box(0.4, 0.1, 0.5, mat.dark, 0, 0.18, 0));
-    // house
-    const h = this.house;
-    h.position.y = 0.2;
-    h.add(box(0.62, 0.2, 0.7, mat.yellow, 0, 0.12, -0.05));
-    h.add(box(0.6, 0.2, 0.22, mat.dark, 0, 0.18, -0.38)); // counterweight
-    h.add(box(0.26, 0.3, 0.3, mat.glass, 0.17, 0.36, 0.08));
-    h.add(box(0.3, 0.04, 0.34, mat.yellow, 0.17, 0.52, 0.08));
-    h.add(box(0.05, 0.2, 0.05, mat.dark, -0.2, 0.32, -0.2));
-    this.stack.position.set(-0.2, 0.44, -0.2); h.add(this.stack);
-    this.eye.position.set(0.17, 0.46, 0.24); h.add(this.eye);
-    this.eyeLook.position.set(0.1, 0.18, 1.2); h.add(this.eyeLook);
-    b.add(h);
-    // arm
+    // visuals come from src/models; these are the gameplay pivots the IK drives
+    this.house.position.y = 0.2;
+    this.body.add(this.house);
+    this.eye.position.set(0.17, 0.46, 0.24); this.house.add(this.eye);     // defaults; models move these to their cab
+    this.eyeLook.position.set(0.1, 0.18, 1.2); this.house.add(this.eyeLook);
     this.boomPivot.position.copy(PIVOT).setY(PIVOT.y - 0.2);
-    h.add(this.boomPivot);
-    this.boomPivot.add(box(0.11, 0.12, L1, mat.yellow, -0.05, 0, L1 / 2));
-    // full-size extras: boom ram, handrails, beacon
-    const ram = box(0.05, 0.05, L1 * 0.55, mat.steel, -0.05, -0.08, L1 * 0.3); this.realBits.add(ram);
-    this.boomPivot.add(this.realBits);
+    this.house.add(this.boomPivot);
     this.stickPivot.position.z = L1;
     this.boomPivot.add(this.stickPivot);
-    this.stickPivot.add(box(0.08, 0.09, L2, mat.yellow, -0.05, 0, L2 / 2));
     this.bucketPivot.position.z = L2;
     this.stickPivot.add(this.bucketPivot);
-    const bk = new THREE.Group();
-    bk.add(box(0.28, 0.03, 0.2, mat.steel, 0, -0.12, 0.02));
-    bk.add(box(0.28, 0.15, 0.03, mat.steel, 0, -0.05, -0.08));
-    bk.add(box(0.03, 0.15, 0.2, mat.steel, 0.14, -0.05, 0.02));
-    bk.add(box(0.03, 0.15, 0.2, mat.steel, -0.14, -0.05, 0.02));
-    bk.position.x = -0.05;
     this.load3d = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 0.17), new THREE.MeshStandardMaterial({ color: 0xd8b67e, flatShading: true }));
-    this.load3d.position.set(0, -0.06, 0.02);
-    bk.add(this.load3d);
-    this.bucketPivot.add(bk);
+    this.load3d.position.set(-0.05, -0.06, 0.02);
+    this.bucketPivot.add(this.load3d);
   }
 
+  protected pivots() { return { body: this.body, house: this.house, boom: this.boomPivot, stick: this.stickPivot, bucket: this.bucketPivot }; }
+  protected modelDims() { return { L1, L2 }; }
   protected cabFacesBack() { return Math.abs(wrap(this.houseYaw - this.heading)) > Math.PI / 2; }
 
   protected onPlace() {

@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
 import type { Rocks } from './rocks';
+import type { TierId } from './themes';
+import { mat } from './models/kit';
+import { buildModel, loadGlbParts, Dims, Parts, PartName } from './models';
+
+export { mat };
 
 export interface Gear { name: string; speed: number; climb: number; turn: number; desc: string }
 
@@ -61,6 +66,75 @@ export abstract class Tracked {
     this.mesh.add(this.body);
     this.body.add(this.realBits);
     this.realBits.visible = false;
+    this.body.add(this.stack);
+    this.stack.position.set(0, 0.5, 0);
+  }
+
+  // ---- per-tier visual model (see src/models) ----
+  tier: TierId | null = null;
+  /** spinning wheel nodes of the mounted model (`wheel_*`) */
+  protected wheels: THREE.Object3D[] = [];
+  /** gameplay pivots that model parts mount on */
+  protected pivots(): Partial<Record<PartName, THREE.Object3D>> { return { body: this.body }; }
+  /** gameplay dimensions the model must line up with */
+  protected abstract modelDims(): Dims[Tracked['kind']];
+  private mounted: THREE.Object3D[] = [];
+  private built = new Map<TierId, Parts>();
+
+  /** swap the visual model for a tier; gameplay state is untouched */
+  setTier(tier: TierId) {
+    if (this.tier === tier) return;
+    this.tier = tier;
+    let parts = this.built.get(tier);
+    if (!parts) { parts = buildModel(this.kind, tier, this.modelDims()); this.built.set(tier, parts); }
+    this.mount(parts);
+    loadGlbParts(this.kind, tier).then(glb => {
+      if (!glb) return;
+      this.built.set(tier, glb);
+      if (this.tier === tier) this.mount(glb);
+    });
+  }
+
+  /** where the subclass put an anchor before any model claimed it */
+  private pivotHomes = new Map<THREE.Object3D, THREE.Vector3>();
+  private homes = new Map<THREE.Object3D, { parent: THREE.Object3D; pos: THREE.Vector3 }>();
+  private mount(parts: Parts) {
+    // anchors the model can claim with an empty of the same name; otherwise they stay where gameplay put them
+    const anchors: [string, THREE.Object3D][] = [['stack', this.stack], ['eye', this.eye], ['eyeLook', this.eyeLook]];
+    for (const [, a] of anchors) {
+      if (!this.homes.has(a)) this.homes.set(a, { parent: a.parent ?? this.body, pos: a.position.clone() });
+      const h = this.homes.get(a)!;
+      h.parent.add(a); a.position.copy(h.pos);
+    }
+    for (const o of this.mounted) o.removeFromParent();
+    this.mounted = [];
+    const piv = this.pivots();
+    // a model may draw the machine smaller than its gameplay footprint (body.userData.visualScale, scaled
+    // about the ground point at z = visualOriginZ); moving parts and their pivots shrink with it
+    const vs: number = parts.body?.userData.visualScale ?? 1, vz: number = parts.body?.userData.visualOriginZ ?? 0;
+    for (const [name, pivot] of Object.entries(piv) as [PartName, THREE.Object3D][]) {
+      if (name !== 'body' && pivot.parent === this.body) {
+        if (!this.pivotHomes.has(pivot)) this.pivotHomes.set(pivot, pivot.position.clone());
+        const h = this.pivotHomes.get(pivot)!;
+        pivot.position.set(h.x * vs, h.y * vs, vz + (h.z - vz) * vs);
+        pivot.scale.setScalar(vs);
+      }
+      const o = parts[name];
+      if (!o) continue;
+      if (name === 'body') { o.scale.setScalar(vs); o.position.set(0, 0, vz * (1 - vs)); }
+      pivot.add(o);
+      this.mounted.push(o);
+    }
+    this.wheels = [];
+    const found = new Map<string, THREE.Object3D>();
+    for (const o of this.mounted) o.traverse(c => {
+      if (/^wheel/i.test(c.name)) this.wheels.push(c);
+      else if (!found.has(c.name)) found.set(c.name, c);
+    });
+    for (const [name, a] of anchors) {
+      const m = found.get(name);
+      if (m) { m.add(a); a.position.set(0, 0, 0); }
+    }
   }
 
   place(x: number, z: number, heading: number) {
@@ -263,12 +337,6 @@ export abstract class Tracked {
   }
 }
 
-export const mat = {
-  yellow: new THREE.MeshStandardMaterial({ color: 0xf2b417, flatShading: true, roughness: 0.6 }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x2b2b2e, flatShading: true, roughness: 0.9 }),
-  glass: new THREE.MeshStandardMaterial({ color: 0x9fd3e6, flatShading: true, roughness: 0.2 }),
-  steel: new THREE.MeshStandardMaterial({ color: 0x8a8f96, flatShading: true, roughness: 0.4, metalness: 0.4 }),
-};
 export function box(w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) {
   const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
   b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true;

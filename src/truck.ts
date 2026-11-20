@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
-import { Tracked, Gear, Cam, box, mat, clamp } from './machine';
+import { Tracked, Gear, Cam, clamp } from './machine';
 import type { Rock } from './rocks';
 
 // Dump truck: fast on the flat, can't push sand. The excavator fills the bed; hold Lift to tip it out the back.
@@ -33,76 +33,38 @@ export class Truck extends Tracked {
   private hornCool = 0;
   private bed = new THREE.Group();
   private load3d!: THREE.Mesh;
-  private wheels: THREE.Mesh[] = [];
 
   constructor(t: Terrain, variant: 'truck' | 'wagon' = 'truck') {
     super(t);
     this.kind = variant;
-    const red = new THREE.MeshStandardMaterial({ color: 0xe0413a, flatShading: true, roughness: 0.55 });
-    const b = this.body;
     if (variant === 'wagon') {
-      // little red wagon: a tub on four fat wheels with a pull handle; tips out the back like a cart
+      // little hauler: a tub on four wheels with a pull handle; tips out the back like a cart
       this.baseName = 'Wagon'; this.title = 'Toy Wagon'; this.icon = '🛒';
       this.bf0 = -0.42; this.bf1 = 0.38; this.bhw = 0.27; this.by = 0.26; this.cap = 0.08;
       this.exhaust = false;
       this.hull = 0.26;
       this.hitR = 0.3;
       this.footprint = [[0.5, 0.3], [0.5, -0.3], [-0.5, 0.3], [-0.5, -0.3], [0, 0.3], [0, -0.3]];
-      b.add(box(0.36, 0.05, 0.8, mat.dark, 0, 0.17, 0));
-      const wg = new THREE.CylinderGeometry(0.13, 0.13, 0.1, 12);
-      for (const f of [0.28, -0.3]) for (const l of [0.3, -0.3]) {
-        const w = new THREE.Mesh(wg, mat.dark); w.rotation.z = Math.PI / 2; w.position.set(l, 0.13, f); w.castShadow = true;
-        b.add(w); this.wheels.push(w);
-        b.add(box(0.11, 0.05, 0.05, mat.steel, l * 1.03, 0.13, f));
-      }
-      const handle = box(0.03, 0.03, 0.5, mat.dark, 0, 0.3, 0.62); handle.rotation.x = -0.5; b.add(handle);
-      b.add(box(0.18, 0.03, 0.03, mat.dark, 0, 0.42, 0.84));
-      this.stack.position.set(0, 0.3, 0); b.add(this.stack);
-      this.buildBed(red, 0.16, false);
+      this.buildBed(0.16);
       return;
     }
     this.baseName = 'Dump Truck'; this.title = 'Toy Dump Truck'; this.icon = '🚚';
     this.bf0 = -0.72; this.bf1 = 0.22; this.bhw = 0.33; this.by = 0.36; this.cap = 0.15;
     this.hull = 0.3;
     this.footprint = [[0.76, 0.37], [0.76, -0.37], [-0.76, 0.37], [-0.76, -0.37], [0, 0.37], [0, -0.37], [0.4, 0], [-0.4, 0]];
-    b.add(box(0.5, 0.1, 1.45, mat.dark, 0, 0.2, 0));                 // chassis rails
-    b.add(box(0.72, 0.18, 0.42, mat.yellow, 0, 0.32, 0.52));          // hood / cab base
-    b.add(box(0.62, 0.26, 0.28, mat.glass, 0, 0.53, 0.42));           // cab glass
-    b.add(box(0.68, 0.05, 0.34, mat.yellow, 0, 0.68, 0.42));          // roof
-    b.add(box(0.74, 0.08, 0.06, mat.steel, 0, 0.26, 0.76));           // bumper
-    b.add(box(0.05, 0.2, 0.05, mat.dark, 0.3, 0.6, 0.27));            // stack
-    this.stack.position.set(0.3, 0.72, 0.27); b.add(this.stack);
-    this.eye.position.set(0, 0.62, 0.58); b.add(this.eye);
-    this.eyeLook.position.set(0, 0.3, 1.8); b.add(this.eyeLook);
-    // wheels
-    const wg = new THREE.CylinderGeometry(0.17, 0.17, 0.14, 12);
-    for (const f of [0.5, -0.28, -0.58]) for (const l of [0.36, -0.36]) {
-      const w = new THREE.Mesh(wg, mat.dark);
-      w.rotation.z = Math.PI / 2;
-      w.position.set(l, 0.17, f);
-      w.castShadow = true;
-      b.add(w); this.wheels.push(w);
-      const hub = box(0.15, 0.07, 0.07, mat.steel, l * 1.02, 0.17, f);
-      b.add(hub);
-    }
-    // full-size extras: mirrors, beacon, mud flaps
-    for (const l of [0.42, -0.42]) this.realBits.add(box(0.03, 0.12, 0.06, mat.dark, l, 0.58, 0.5));
-    this.realBits.add(box(0.07, 0.06, 0.07, new THREE.MeshStandardMaterial({ color: 0xff8a00, emissive: 0xff6a00, emissiveIntensity: 0.6 }), 0, 0.74, 0.42));
-    for (const l of [0.36, -0.36]) this.realBits.add(box(0.14, 0.14, 0.02, mat.dark, l, 0.12, -0.74));
-    this.buildBed(red, 0.24, true);
+    this.eye.position.set(0, 0.62, 0.58); this.body.add(this.eye);         // defaults; models move these to their cab
+    this.eyeLook.position.set(0, 0.3, 1.8); this.body.add(this.eyeLook);
+    this.buildBed(0.24);
   }
 
-  private buildBed(red: THREE.Material, wallH: number, guard: boolean) {
-    // tipping bed, hinged at the back
+  protected pivots() { return { body: this.body, bed: this.bed }; }
+  protected modelDims() { return { bf0: this.bf0, bf1: this.bf1, bhw: this.bhw, by: this.by, wallH: this.loadH + 0.02 }; }
+
+  private buildBed(wallH: number) {
+    // tipping bed pivot, hinged at the back; its look comes from src/models
     this.bed.position.set(0, this.by - 0.05, this.bf0);
     this.body.add(this.bed);
     const L = this.bf1 - this.bf0, HW = this.bhw;
-    this.bed.add(box(HW * 2 + 0.08, 0.04, L, red, 0, 0.02, L / 2));                       // floor
-    this.bed.add(box(0.04, wallH, L, red, HW + 0.02, wallH / 2 + 0.02, L / 2));           // sides
-    this.bed.add(box(0.04, wallH, L, red, -HW - 0.02, wallH / 2 + 0.02, L / 2));
-    this.bed.add(box(HW * 2 + 0.08, wallH + 0.06, 0.04, red, 0, wallH / 2 + 0.05, L));    // headboard
-    if (guard) this.bed.add(box(HW * 2 + 0.08, 0.04, 0.12, red, 0, 0.33, L + 0.04));      // cab guard
-    else this.bed.add(box(HW * 2 + 0.08, wallH, 0.04, red, 0, wallH / 2 + 0.02, 0));      // wagon tailboard
     this.load3d = new THREE.Mesh(new THREE.BoxGeometry(HW * 2 - 0.02, wallH - 0.02, L - 0.06), new THREE.MeshStandardMaterial({ color: 0xd8b67e, flatShading: true }));
     this.load3d.position.set(0, wallH / 2 + 0.02, L / 2);
     this.bed.add(this.load3d);
