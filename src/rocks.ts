@@ -128,10 +128,26 @@ export class Rocks {
   }
 
   /** slide a rock on the ground; false if something's in the way */
-  move(rock: Rock, x: number, z: number, driven = true) {
+  move(rock: Rock, x: number, z: number, driven = true, depth = 0): boolean {
     const old = rock.cells;
     this.unmark(rock);
     if (this.settle(rock, x, z)) { if (driven) rock.driven = true; return true; }
+    // shoved into another rock: it gets shoved too (a short chain), then we try again
+    if (driven && depth < 2) {
+      const dx = x - rock.x, dz = z - rock.z;
+      const blockers = this.list.filter(o => o !== rock && !o.held && Math.hypot(o.x - x, o.z - z) < (o.r + rock.r) * 0.9 + 0.05);
+      if (blockers.length) {
+        for (const k of old) { this.t.solid[k] = 1; this.wallTop[k] = rock.y + rock.r * 0.75; }
+        rock.cells = old;
+        let moved = false;
+        for (const o of blockers) {
+          const d = Math.hypot(o.x - rock.x, o.z - rock.z) || 1, push = Math.max(0, (dx * (o.x - rock.x) + dz * (o.z - rock.z)) / d);
+          if (push > 0) moved = this.move(o, o.x + (o.x - rock.x) / d * push, o.z + (o.z - rock.z) / d * push, true, depth + 1) || moved;
+        }
+        if (moved) return this.move(rock, x, z, driven, depth + 1);
+        return false;
+      }
+    }
     for (const k of old) { this.t.solid[k] = 1; this.wallTop[k] = rock.y + rock.r * 0.75; }
     rock.cells = old;
     return false;
@@ -181,8 +197,9 @@ export class Rocks {
       if (r.held) continue;
       if (r.driven) {
         // pushed by a machine: inherit its velocity, so it keeps a little momentum when the push stops
-        r.vx = Math.max(-VMAX, Math.min(VMAX, (r.x - r.px) / dt * 0.7));
-        r.vz = Math.max(-VMAX, Math.min(VMAX, (r.z - r.pz) / dt * 0.7));
+        const keep = Math.max(0.12, 0.5 - rockMass(r.r) * 5);   // heavy rocks stop almost as soon as you do
+        r.vx = Math.max(-1, Math.min(1, (r.x - r.px) / dt * keep));
+        r.vz = Math.max(-1, Math.min(1, (r.z - r.pz) / dt * keep));
         r.driven = false;
         this.scrape += Math.hypot(r.vx, r.vz) * r.r;
       } else {

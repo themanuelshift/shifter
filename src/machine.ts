@@ -259,7 +259,7 @@ export abstract class Tracked {
       const f = this.fwd();
       const nx = this.pos.x + f.x * step, nz = this.pos.y + f.y * step;
       preMove?.(nx, nz, step);
-      this.nudgeRocks(nx, nz);
+      this.nudgeRocks(nx, nz, step);
       const front = this.local(Math.sign(step) * 0.5, 0, nx, nz);
       const back = this.local(-Math.sign(step) * 0.5, 0, nx, nz);
       const rise = this.t.heightAt(front.x, front.z) - this.t.heightAt(back.x, back.z);
@@ -278,21 +278,24 @@ export abstract class Tracked {
   }
 
   /** rocks grazing our sides get shouldered out of the way (huge ones don't budge) */
-  protected nudgeRocks(nx: number, nz: number) {
+  protected nudgeRocks(nx: number, nz: number, step: number) {
     if (!this.rocks) return;
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
     let halfL = 0, halfW = 0;
     for (const [f, l] of this.footprint) { halfL = Math.max(halfL, Math.abs(f)); halfW = Math.max(halfW, Math.abs(l)); }
     for (const r of this.rocks.list) {
-      if (r.held || r.r > 0.42) continue;
+      if (r.held || r.r > 0.36) continue;              // boulders don't get shouldered aside: they stop you
       const dx = r.x - nx, dz = r.z - nz;
       const f = dx * s + dz * c, l = dx * c - dz * s, rr = r.r * 0.85 + 0.03;
-      if (Math.abs(f) > halfL + rr || Math.abs(l) > halfW + rr) continue;
-      // push out sideways (the cheapest way out of the body box)
-      const side = l >= 0 ? 1 : -1;
-      const nl = side * (halfW + rr + 0.02);
-      const tx = nx + s * f + c * nl, tz = nz + c * f - s * nl;
-      this.rocks.move(r, tx, tz);
+      const overF = halfL + rr - Math.abs(f), overL = halfW + rr - Math.abs(l);
+      if (overF <= 0 || overL <= 0) continue;
+      // heavier rocks give way less; nothing moves further than we just did
+      const give = r.r < 0.25 ? 1 : r.r < 0.31 ? 0.6 : 0.35;
+      const maxMove = Math.abs(step) * give + 0.004;
+      let mf = 0, ml = 0;
+      if (overL < overF) ml = Math.sign(l || 1) * Math.min(overL, maxMove);   // glancing: ease it sideways
+      else mf = Math.sign(f) * Math.min(overF, maxMove);                     // head-on: shove it along
+      this.rocks.move(r, r.x + s * mf + c * ml, r.z + c * mf - s * ml);
     }
   }
 

@@ -59,7 +59,8 @@ export class Dozer extends Tracked {
 
     // resistance from material piled in front of the blade — and any rocks riding on it
     let pile = 0;
-    const pushing = this.blade !== 'raise' && (this.v > 0.01 || throttle > 0) ? this.rocksOnBlade() : [];
+    // a raised blade still catches anything taller than the gap under it
+    const pushing = (this.v > 0.01 || throttle > 0) ? this.rocksOnBlade().filter(r => this.blade !== 'raise' || r.r * 1.1 > this.bladeY + 0.05) : [];
     if (this.v > 0.01 || throttle > 0) pile = this.measurePile(bladeBottom);
     for (const r of pushing) pile += rockMass(r.r) * ROCK_K;
     this.load = pile / g.torque;
@@ -84,8 +85,11 @@ export class Dozer extends Tracked {
         const dx = r.x - this.pos.x, dz = r.z - this.pos.y;
         let l = dx * c - dz * s;
         const edge = BLADE_W / 2 - r.r * 0.3;
-        if (Math.abs(l) > edge) l += Math.sign(l) * step * 0.9;
-        const f = Math.max(dx * s + dz * c - step, BLADE_F1 + r.r * 0.85 + 0.03);
+        const skate = r.r > 0.33 ? 0.2 : r.r > 0.26 ? 0.35 : 0.55;     // heavy rocks barely slide along the blade
+        if (Math.abs(l) > edge) l += Math.sign(l) * step * skate;
+        const fNow = dx * s + dz * c - step;
+        // stay ahead of the blade, but never jump: at most our own step per frame
+        const f = Math.max(fNow, Math.min(BLADE_F1 + r.r * 0.85 + 0.03, fNow + step + 0.01));
         const tx = nx + s * f + c * l, tz = nz + c * f - s * l;
         const ox = r.x, oz = r.z;
         if (this.rocks!.move(r, tx, tz)) this.rocks!.roll(r, Math.hypot(tx - ox, tz - oz), s, c);
