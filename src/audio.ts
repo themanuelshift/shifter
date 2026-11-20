@@ -14,6 +14,8 @@ let pack: Pack = 'kid';
 /** pitch shift for the kid pack's recordings (>1 = younger). Applied once at load, timing unchanged. */
 let voicePitch = 1.3;
 export function setVoicePitch(x: number) { voicePitch = x; }
+/** the shared audio context (null until the first gesture) — music.ts builds its own bus on it */
+export const audioCtx = () => ctx;
 const vp = () => 1;
 
 // big diesel

@@ -1,0 +1,26 @@
+// Renders the music offline through headless Edge: media/music-<stage>.wav (20 s; the "working hard" layer comes in at 10 s).
+// PORT=5183 node tools/music-demo.mjs            → kid, teenage, adult, switch
+// STAGES=adult SOLO=1 node tools/music-demo.mjs  → per-part RMS table for balancing
+import { chromium } from 'playwright-core';
+import { writeFileSync, mkdirSync } from 'fs';
+const port = process.env.PORT ?? 5183;
+const browser = await chromium.launch({ channel: 'msedge', headless: true });
+const page = await browser.newPage();
+const errs = []; page.on('pageerror', e => errs.push(String(e))); page.on('console', m => m.type() === 'warning' && errs.push(m.text()));
+await page.goto(`http://localhost:${port}/tools/music-demo.html`);
+await page.waitForFunction(() => window.ready);
+mkdirSync('media', { recursive: true });
+for (const st of (process.env.STAGES ?? 'kid,teenage,adult,switch').split(',')) {
+  if (process.env.SOLO) {
+    for (let i = 0; i < 12; i++) {
+      const r = await page.evaluate(([st, i]) => window.renderTrack(st, { solo: i, statsOnly: true, len: 40, hypeAt: 0 }), [st, i]);
+      console.log(st, 'part', i, 'rms', r.rms.toFixed(4), 'peak', r.peak.toFixed(3));
+    }
+    continue;
+  }
+  const r = await page.evaluate(st => window.renderTrack(st, { len: st === 'switch' ? 18 : 20, hypeAt: st === 'switch' ? 99 : 10 }), st);
+  writeFileSync(`media/music-${st}.wav`, Buffer.from(r.b64, 'base64'));
+  console.log('wrote', st, 'raw rms', r.rms.toFixed(4), 'peak', r.peak.toFixed(3));
+}
+console.log('errors', errs);
+await browser.close();
