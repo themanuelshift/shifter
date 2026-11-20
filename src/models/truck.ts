@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bx, rbx, cyl, rod, prism, track, wheel, marker, cabEye, part, mat, pm, seat, lever, steeringWheel, monitor } from './kit';
+import { bx, rbx, cyl, rod, prism, track, wheel, marker, cabEye, ram, part, mat, pm, seat, lever, steeringWheel, monitor } from './kit';
 import type { Parts, Dims, Tier } from './index';
 
 /** open-backed tipper body. Bed-local: hinge at origin, floor runs forward to L, walls wallH tall. */
@@ -38,6 +38,7 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
     marker(body, 'stack', 0.3, 0.71, 0.18);
     cabEye(body, 0, 0.58, 0.36, 0, 0.3, 1.8);
     tipper(bed, L, HW, H, pm.red, { round: true });
+    ram(body, [0, 0.27, -0.12], marker(bed, 'ram_pin', 0, 0, 0.5), 0.03, 0.1, pm.black, pm.chrome);   // chunky hoist
     rbx(bed, HW * 2 + 0.1, 0.05, 0.36, 0.02, pm.red, 0, H + 0.06, L + 0.16);      // big cab guard over the cab
     for (const s of [1, -1]) { bx(bed, 0.005, 0.05, L * 0.6, pm.white, s * (HW + 0.042), H * 0.55, L / 2); }
     return { body, bed };
@@ -63,7 +64,7 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
     bx(body, 0.2, 0.06, 0.06, mat.dark, 0, 0.5, 0.75);                            // control box
     lever(body, 0.05, 0.53, 0.75, 'drive', 0.07, pm.red);                         // travel lever
     lever(body, -0.05, 0.53, 0.75, 'tip', 0.07, pm.red);                          // skip tip lever
-    rod(body, 0.02, mat.steel, [0, 0.27, 0.0], [0, 0.4, -0.25]);                  // tip ram
+    ram(body, [0, 0.26, 0.0], marker(bed, 'ram_pin', 0, 0, 0.62), 0.022, 0.12);  // tip ram
     cyl(body, 0.018, 0.12, mat.dark, 0.18, 0.52, 0.3, 'y', 6);
     marker(body, 'stack', 0.18, 0.58, 0.3);
     cabEye(body, 0, 0.66, 0.6, 0, 0.25, 1.8);
@@ -107,7 +108,7 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
   steeringWheel(body, 0.25, 0.645, 0.55, 0.035);
   bx(body, 0.26, 0.04, 0.04, mat.dark, 0.25, 0.62, 0.62);                         // dash
   monitor(body, 0.35, 0.655, 0.615, -0.5, 0.6);
-  for (const s of [1, -1]) rod(body, 0.03, mat.steel, [s * 0.16, 0.24, 0.12], [s * 0.18, 0.4, -0.2]);   // hoist rams
+  for (const s of [1, -1]) ram(body, [s * 0.16, 0.22, -0.12], marker(bed, 'ram_pin', s * 0.16, 0, 0.5), 0.032, 0.12);   // hoist rams (telescopic)
   // dump body: heavy plates, ribbed sides, rock-box floor and a canopy over the cab
   tipper(bed, L, HW, H, mat.yellow, { head: H + 0.12 });
   for (const s of [1, -1]) {
