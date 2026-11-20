@@ -174,42 +174,49 @@ const synthBass: Inst = (c, out) => (t, ev, spb) => {
 };
 
 // metal
-/** a distorted guitar rig shared by every note of the part, so chords intermodulate like the real thing */
+/** a distorted guitar rig shared by every note of the part, so chords intermodulate like the real thing.
+ *  Rhythm parts are double-tracked: two rigs, slightly different tuning and a few ms apart, for width and weight. */
 const guitar = (power: boolean, lvl: number): Inst => (c, out) => {
-  const post = gain(c, out, lvl);
-  const cab = filt(c, 'peaking', 700, 1, filt(c, 'peaking', 2400, 1.2, filt(c, 'lowpass', 5200, 0.7, post), 3), -4);
-  const amp = shaper(c, power ? 14 : 9, cab);
-  const pre = filt(c, 'highpass', power ? 110 : 250, 0.7, amp);
-  return (t, ev, spb) => {
-    for (const m of ev.midi) {
-      const f = hz(m), intervals = power ? [0, 7, 12] : [0];
+  const rig = () => {
+    const post = gain(c, out, lvl);
+    // cab: tight lows, a mid push (not the hollow scoop), presence, fizz rolled off
+    const cab = filt(c, 'lowshelf', 120, 0.7, filt(c, 'peaking', 900, 0.9, filt(c, 'peaking', 2600, 1.2,
+      filt(c, 'lowpass', power ? 4600 : 5200, 0.7, filt(c, 'highpass', 55, 0.7, post)), 3), power ? 2 : 1), power ? 6 : 0);
+    const amp = shaper(c, power ? 22 : 10, cab);
+    return filt(c, 'highpass', power ? 75 : 250, 0.7, amp); // tighten before the gain stage
+  };
+  const rigs = power ? [{ pre: rig(), dt: 0, det: [-6, 5] }, { pre: rig(), dt: 0.008, det: [-3, 9] }] : [{ pre: rig(), dt: 0, det: [-5, 5] }];
+  return (t0, ev, spb) => {
+    for (const { pre, dt, det } of rigs) for (const m of ev.midi) {
+      const t = t0 + dt;
+      const f = hz(m), intervals = power ? (ev.mute ? [0, 7] : [0, 7, 12]) : [0];
       const len = ev.dur * spb;
-      const lp = filt(c, 'lowpass', ev.mute ? 650 : 3800, ev.mute ? 2 : 0.7, pre);
+      const lp = filt(c, 'lowpass', ev.mute ? 900 : 3800, ev.mute ? 1.2 : 0.7, pre);
       const g = gain(c, lp);
-      const end = ev.mute ? ad(g, t, 0.55 * ev.vel, 0.002, Math.min(len, 0.16)) : ar(g, t, 0.4 * ev.vel, 0.004, t + len * 0.95, 0.06);
+      const end = ev.mute ? ad(g, t, 0.8 * ev.vel, 0.001, Math.min(len, 0.13)) : ar(g, t, 0.45 * ev.vel, 0.003, t + len * 0.95, 0.06);
       const oscs: OscillatorNode[] = [];
       for (const iv of intervals) {
         const fi = f * Math.pow(2, iv / 12);
-        for (const cents of power ? [-7, 7] : [-5, 5]) {
+        for (const cents of det) {
           const o = osc(c, 'sawtooth', fi, t, end, g, cents); oscs.push(o);
-          if (!power) { o.frequency.setValueAtTime(fi * 0.97, t); o.frequency.exponentialRampToValueAtTime(fi, t + 0.04); }
+          if (!power) { o.frequency.setValueAtTime(fi * 0.97, t); o.frequency.exponentialRampToValueAtTime(fi, t + 0.03); }
         }
       }
       if (!power && len > 0.3) { // delayed vibrato on held lead notes (±30 cents)
-        const vg = c.createGain(); vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(30, t + 0.3);
-        osc(c, 'sine', 6, t, end, vg);
+        const vg = c.createGain(); vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(30, t + 0.25);
+        osc(c, 'sine', 6.5, t, end, vg);
         for (const o of oscs) vg.connect(o.detune);
       }
     }
   };
 };
 const metalBass: Inst = (c, out) => {
-  const drive = shaper(c, 2.5, filt(c, 'lowpass', 1100, 0.7, gain(c, out, 0.22)));
+  const drive = shaper(c, 3, filt(c, 'lowpass', 750, 0.7, gain(c, out, 0.5)));
   return (t, ev, spb) => {
     for (const m of ev.midi) {
       const f = hz(m), len = ev.dur * spb;
       const g = gain(c, drive);
-      const end = ev.mute ? ad(g, t, 0.45 * ev.vel, 0.003, Math.min(len, 0.18)) : ar(g, t, 0.4 * ev.vel, 0.004, t + len * 0.95, 0.06);
+      const end = ev.mute ? ad(g, t, 0.5 * ev.vel, 0.002, Math.min(len, 0.15)) : ar(g, t, 0.4 * ev.vel, 0.004, t + len * 0.95, 0.06);
       osc(c, 'sawtooth', f, t, end, g); osc(c, 'sine', f, t, end, gain(c, g, 0.8));
     }
   };
@@ -273,44 +280,37 @@ const POP: TrackDef = {
   ],
 };
 
-// adult: E minor metal, 144 bpm. Riff A (chug) x2, gallop, breakdown, solo over riff A
+// adult: groove metal in drop-B (written in E, played tr -5), 160 bpm. Chug riff x2, gallop, breakdown, riff + lead lick.
+// The kick is locked to the guitar's onsets, like a real tight metal band.
+const TUNE = -5;
 const RA = [
-  'E2! E2! E2! E2! G2 - - E2! E2! E2! A2 - - E2! Bb2 A2',
-  'E2! E2! E2! E2! G2 - - E2! E2! E2! D3 - - C3 - -',
-  'E2! E2! E2! E2! G2 - - E2! E2! E2! A2 - - E2! Bb2 A2',
-  'E2! E2! E2! E2! G2 - - E2! E2! E2! A2 - G2 - F#2 -',
+  'E2! E2! E2! . E2! E2! G2 - E2! E2! E2! . E2! E2! A2 -',
+  'E2! E2! E2! . E2! E2! G2 - E2! E2! . E2! F2 - - -',
+  'E2! E2! E2! . E2! E2! G2 - E2! E2! E2! . E2! E2! A2 -',
+  'E2! E2! E2! . E2! E2! G2 - E2! E2! E2! E2! D3 - C3 -',
 ].join(' | ');
 const GAL = (r: string) => `${r}! . ${r}! ${r}! ${r}! . ${r}! ${r}! ${r}! . ${r}! ${r}! ${r}! . ${r}! ${r}!`;
-const RB = [GAL('E2'), GAL('C3'), GAL('D3'), 'B2 - - - - - - - B2! B2! B2! B2! B2! B2! B2! B2!'].join(' | ');
+const RB = [GAL('E2'), GAL('C3'), GAL('D3'), 'F2 - - - - - - - E2! E2! E2! E2! E2! E2! E2! E2!'].join(' | ');
 const BRK = [
-  'E2 - - - - - E2! E2! . . E2! . F2 - - -', 'E2 - - - - - E2! E2! . . E2! . G2 - F2 -',
-  'E2 - - - - - E2! E2! . . E2! . F2 - - -', 'E2! . E2! . E2! E2! E2! E2! E2! E2! E2! E2! E2! E2! E2! E2!',
+  'E2 - - . E2! E2! . E2! . . E2! E2! . E2! F2 -', 'E2 - - . E2! E2! . E2! . . E2! E2! . G2 F2 -',
+  'E2 - - . E2! E2! . E2! . . E2! E2! . E2! F2 -', 'E2! E2! E2! E2! E2! E2! E2! E2! E2! E2! E2! E2! F2 - G2 -',
 ].join(' | ');
 const GTR = [RA, RA, RB, BRK, RA].join(' | ');
-const SOLO = silent(16, 4) + ' | ' + [
-  'B4 - - - - - - - D5 - E5 - G5 - - -', 'F#5 - - - E5 - D5 - E5 - - - - - - -',
-  'B4 - D5 - E5 - G5 - A5 - - - B5 - - -', 'A5 - G5 - F#5 - G5 - E5 - - - - - . .',
+const onsets = (s: string, acc: boolean) => s.split(/\s+/).filter(x => x && x !== '|').map(x => x === '.' || x === '-' ? '.' : acc && !x.endsWith('!') ? 'X' : 'x').join(' ');
+const LICK = [
+  'E5 G5 A5 G5 E5 G5 A5 B5 D6 B5 A5 G5 A5 - - -', 'E5 G5 A5 Bb5 A5 G5 E5 D5 E5 - - - G5 - E5 -',
+  'E5 G5 A5 G5 E5 G5 A5 B5 D6 E6 D6 B5 D6 - E6 -', 'E6 - - - D6 B5 A5 G5 A5 G5 E5 D5 E5 - - -',
 ].join(' | ');
-const SOLO_HARM = silent(16, 4) + ' | ' + [
-  'G4 - - - - - - - B4 - C5 - E5 - - -', 'D5 - - - C5 - B4 - C5 - - - - - - -',
-  'G4 - B4 - C5 - E5 - F#5 - - - G5 - - -', 'F#5 - E5 - D5 - E5 - B4 - - - - - . .',
-].join(' | ');
-const DK = rep('x o x o x o x o x o x o x o x o', 1);
-const MET_KICK = [
-  rep('X . x x . . x . X . x x . . x .', 8),            // riff A: syncopated with the chugs
-  rep('X . x x X . x x X . x x X . x x', 3), DK,          // gallop
-  rep('X . . . . . x x . . x . . . . .', 3), DK,          // breakdown
-  rep('X . x x . . x . X . x x . . x .', 4),
-].join(' | ');
+const SOLO = silent(16, 4) + ' | ' + LICK;
 const MET: TrackDef = {
-  name: 'adult', level: 0.38, bpm: 144, bars: 20, parts: [
-    { inst: guitar(true, 0.3), group: 'core', div: 4, notes: GTR },
-    { inst: metalBass, group: 'core', div: 4, notes: GTR, tr: -12 },
-    { inst: guitar(false, 0.2), group: 'core', div: 4, notes: SOLO },
-    { inst: guitar(false, 0.13), group: 'hype', div: 4, notes: SOLO_HARM },
-    { inst: kick({ f0: 190, f1: 52, d: 0.14, lvl: 0.9, click: 0.35 }), group: 'drums', div: 4, notes: MET_KICK },
-    { inst: kick({ f0: 190, f1: 52, d: 0.12, lvl: 0.6, click: 0.3 }), group: 'hype', div: 4, notes: rep('x x x x x x x x x x x x x x x x', 20) },
-    { inst: hit({ type: 'bandpass', f: 1700, q: 0.7, d: 0.22, lvl: 1.1, tone: 200, toneLvl: 0.55 }), group: 'drums', div: 4,
+  name: 'adult', level: 0.22, bpm: 160, bars: 20, parts: [
+    { inst: guitar(true, 0.3), group: 'core', div: 4, notes: GTR, tr: TUNE },
+    { inst: metalBass, group: 'core', div: 4, notes: GTR, tr: TUNE - 12 },
+    { inst: guitar(false, 0.2), group: 'core', div: 4, notes: SOLO, tr: TUNE },
+    { inst: guitar(false, 0.12), group: 'hype', div: 4, notes: SOLO, tr: TUNE - 5 }, // parallel fourths below
+    { inst: kick({ f0: 170, f1: 45, d: 0.17, lvl: 1.3, click: 0.45 }), group: 'drums', div: 4, notes: onsets(GTR, true) },
+    { inst: kick({ f0: 170, f1: 45, d: 0.13, lvl: 0.6, click: 0.3 }), group: 'hype', div: 4, notes: rep('x x x x x x x x x x x x x x x x', 20) },
+    { inst: hit({ type: 'bandpass', f: 1700, q: 0.7, d: 0.22, lvl: 1.6, tone: 200, toneLvl: 0.8 }), group: 'drums', div: 4,
       notes: rep('. . . . X . . . . . . . X . . .', 12) + ' | ' + rep('. . . . . . . . X . . . . . . .', 3) + ' | ' + 'X . X . X . X . X X X X X X X X' + ' | ' + rep('. . . . X . . . . . . . X . . .', 4) },
     { inst: hit({ type: 'highpass', f: 4500, q: 0.5, d: 1.6, lvl: 0.32 }), group: 'drums', div: 1, notes: rep('X . . . | . . . .', 10) },
     { inst: hit({ type: 'highpass', f: 9000, q: 0.7, d: 0.035, lvl: 0.25 }), group: 'drums', div: 2, notes: rep('x x x x x x x x', 20) },

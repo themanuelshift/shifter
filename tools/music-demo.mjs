@@ -8,7 +8,7 @@ const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const page = await browser.newPage();
 const errs = []; page.on('pageerror', e => errs.push(String(e))); page.on('console', m => m.type() === 'warning' && errs.push(m.text()));
 await page.goto(`http://localhost:${port}/tools/music-demo.html`);
-await page.waitForFunction(() => window.ready);
+await page.waitForLoadState('networkidle'); await page.waitForTimeout(1500); await page.waitForFunction(() => window.ready);
 mkdirSync('media', { recursive: true });
 for (const st of (process.env.STAGES ?? 'kid,teenage,adult,switch').split(',')) {
   if (process.env.SOLO) {
