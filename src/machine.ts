@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
+import type { Rocks } from './rocks';
 
 export interface Gear { name: string; speed: number; climb: number; turn: number; desc: string }
 
@@ -46,6 +47,7 @@ export abstract class Tracked {
   protected climbMul = 1;
   /** other machines on the job, for collisions */
   others: () => Tracked[] = () => [];
+  rocks: Rocks | null = null;
   protected footprint: number[][] = [[0.5, 0.4], [0.5, -0.4], [-0.5, 0.35], [-0.5, -0.35], [0, 0.36], [0, -0.36]];
 
   constructor(protected t: Terrain) {
@@ -141,7 +143,7 @@ export abstract class Tracked {
   }
 
   /** accelerate toward throttle*speed*factor and move, respecting walls and climb limits */
-  protected drive(dt: number, throttle: number, factor: number, onMoved?: () => void) {
+  protected drive(dt: number, throttle: number, factor: number, onMoved?: () => void, preMove?: (nx: number, nz: number, step: number) => void) {
     const g = this.gears[this.gear];
     const target = throttle * g.speed * factor;
     const accel = throttle === 0 ? 6 : 3.5 - this.gear * 0.6;
@@ -151,6 +153,7 @@ export abstract class Tracked {
       const step = this.v * dt;
       const f = this.fwd();
       const nx = this.pos.x + f.x * step, nz = this.pos.y + f.y * step;
+      preMove?.(nx, nz, step);
       const front = this.local(Math.sign(step) * 0.5, 0, nx, nz);
       const back = this.local(-Math.sign(step) * 0.5, 0, nx, nz);
       const rise = this.t.heightAt(front.x, front.z) - this.t.heightAt(back.x, back.z);

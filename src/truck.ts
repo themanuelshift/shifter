@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
 import { Tracked, Gear, Cam, box, mat, clamp } from './machine';
+import type { Rock } from './rocks';
 
 // Dump truck: fast on the flat, can't push sand. The excavator fills the bed; hold Lift to tip it out the back.
 // Gears: 1st is low range (climbs ramps fully loaded), 3rd is highway speed but a loaded truck lugs and stalls uphill.
@@ -12,6 +13,7 @@ export const TRUCK_GEARS: Gear[] = [
 ];
 
 export const BED_CAP = 0.15;
+const ROCK_VOL = 0.05;   // bed space one rock takes
 const BED_F0 = -0.72, BED_F1 = 0.22, BED_HW = 0.33, BED_Y = 0.36;
 const TIP_MAX = 0.95;
 
@@ -24,6 +26,8 @@ export class Truck extends Tracked {
   fill = 0;
   tip = 0;
   dumped = 0;           // total volume tipped out (for patches)
+  bedRocks: Rock[] = [];
+  private rockCool = 0;
   private lug = 0;
   private hornCool = 0;
   private bed = new THREE.Group();
@@ -68,7 +72,9 @@ export class Truck extends Tracked {
     this.bed.add(this.load3d);
   }
 
-  protected onPlace() { this.fill = 0; this.tip = 0; this.lug = 0; this.dumped = 0; this.climbMul = 1; }
+  protected onPlace() { this.fill = 0; this.tip = 0; this.lug = 0; this.dumped = 0; this.climbMul = 1; this.bedRocks = []; }
+  /** bed load including rocks, 0..1 */
+  get loadFrac() { return Math.min(1, (this.fill + this.bedRocks.length * ROCK_VOL) / BED_CAP); }
 
   /** height of the bed rim if (x,z) is over the bed, for the excavator's carry height */
   bedTop(x: number, z: number): number | null {
@@ -82,9 +88,21 @@ export class Truck extends Tracked {
     const { f, l } = this.toLocal(x, z);
     if (f < BED_F0 || f > BED_F1 || Math.abs(l) > BED_HW || this.tip > 0.15) return 0;
     if (y < this.groundY + BED_Y) return 0;
-    const take = Math.min(vol, BED_CAP - this.fill);
+    const take = Math.max(0, Math.min(vol, BED_CAP - this.fill - this.bedRocks.length * ROCK_VOL));
     this.fill += take;
     return take;
+  }
+
+  /** excavator swinging a rock over the bed */
+  catchRock(x: number, z: number, y: number, rock: Rock) {
+    const { f, l } = this.toLocal(x, z);
+    if (f < BED_F0 || f > BED_F1 || Math.abs(l) > BED_HW || this.tip > 0.15 || y < this.groundY + BED_Y) return false;
+    if (this.fill + (this.bedRocks.length + 1) * ROCK_VOL > BED_CAP + 1e-6) return false;
+    this.bedRocks.push(rock);
+    this.bed.attach(rock.mesh);
+    const n = this.bedRocks.length - 1;
+    rock.mesh.position.set(((n % 2) - 0.5) * 0.3, 0.12 + Math.floor(n / 2) * 0.15, 0.25 + (n % 3) * 0.2);
+    return true;
   }
 
   private toLocal(x: number, z: number) {
@@ -94,7 +112,7 @@ export class Truck extends Tracked {
 
   update(dt: number, inp: Frame, cam: Cam, swamped: boolean) {
     this.handleGears(inp, swamped);
-    const loadF = this.fill / BED_CAP;
+    const loadF = this.loadFrac;
     this.climbMul = 1 - 0.45 * loadF;
     const throttle = this.steer(dt, inp, cam, swamped);
 
@@ -119,15 +137,26 @@ export class Truck extends Tracked {
       }
     }
     if (this.fill < 1e-6) this.fill = 0;
+    // rocks tumble out once the bed is steep
+    this.rockCool -= dt;
+    if (this.tip > 0.6 && this.bedRocks.length && this.rockCool <= 0 && this.rocks) {
+      const rock = this.bedRocks[this.bedRocks.length - 1];
+      const back = this.local(-1.05 - rock.r, (Math.random() - 0.5) * 0.3);
+      this.rocks.group.attach(rock.mesh);
+      if (this.rocks.drop(rock, back.x, back.z, 1.0)) {
+        this.bedRocks.pop(); this.rockCool = 0.35;
+        this.emitAt('tip', { x: back.x, y: this.groundY + 0.3, z: back.z }, 0.01);
+      } else { this.bed.attach(rock.mesh); this.rockCool = 0.5; }
+    }
 
     // horn on the action button — a truck has nothing to dig with
     this.hornCool -= dt;
     if (inp.cut && this.hornCool <= 0 && !swamped) { this.hornCool = 0.6; this.emitAt('horn', this.stackWorld(), 1); }
 
-    this.meter = this.fill / BED_CAP;
+    this.meter = this.loadFrac;
     this.hint = this.stall > 0 ? 'STALLED! Loaded truck, tall gear — shift down for hills (Q / LB)'
       : this.lug > 0.3 ? 'Loaded and lugging — shift down! (Q / LB)'
-      : this.fill >= BED_CAP - 1e-4 && this.tip < 0.1 ? 'Full! Back it up to the drop and tip it (Shift / RMB / LT)'
+      : this.loadFrac >= 0.999 && this.tip < 0.1 ? 'Full! Back it up to the drop and tip it (Shift / RMB / LT)'
       : '';
     if (this.gear === 0 && Math.abs(throttle) > 0.5 && this.fill === 0) this.emptyRun += dt; else this.emptyRun = 0;
     if (!this.hint && this.emptyRun > 2.5) this.hint = 'Running empty? Shift up (E / RB)';

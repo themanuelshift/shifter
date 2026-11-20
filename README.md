@@ -33,6 +33,7 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 - Solid cells (frame, popsicle-stick retaining walls, castles) never pass sand.
 - The dozer blade cuts to a height set by the chassis; the cut sand piles in front and resists you.
   Low gear pushes big loads; high gear is fast but weak and spills off the blade edges (`src/dozer.ts`).
+- Rocks are rigid and solid to sand. The dozer shoves them (big ones need 1st gear), the excavator lifts small/medium ones (one fills the bucket), the truck hauls them and tips them out (`src/rocks.ts`).
 - Sand landing on a parked machine raises the BURIED meter. Full = swamped.
 
 ## Dev tools

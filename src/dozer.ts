@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
 import { Tracked, Gear, Cam, box, mat } from './machine';
+import { Rock, rockMass } from './rocks';
 
 // "Easy realism": 1st crawls but never stalls; 3rd flies on empty runs but stalls if you shove a pile with it.
 interface DozerGear extends Gear { torque: number; spill: number }
@@ -13,7 +14,8 @@ export const DOZER_GEARS: DozerGear[] = [
 
 const WID = 0.7, LEN = 1.0;
 const BLADE_F0 = 0.52, BLADE_F1 = 0.68, DEPOSIT_F1 = 0.9, BLADE_W = 0.86;
-const PILE_MAX = 0.34; // tallest the windrow in front of the blade gets before it spills round the ends
+const PILE_MAX = 0.34;
+const ROCK_K = 1.9;   // rock mass → blade resistance (a big rock needs 1st gear) // tallest the windrow in front of the blade gets before it spills round the ends
 
 export type BladeMode = 'float' | 'cut' | 'raise';
 
@@ -61,9 +63,11 @@ export class Dozer extends Tracked {
     this.bladeY += (bladeOff - this.bladeY) * Math.min(1, dt * 10);
     const bladeBottom = Math.max(0, this.groundY + Math.min(0, this.slope) * 0.25 + this.bladeY);
 
-    // resistance from material piled in front of the blade
+    // resistance from material piled in front of the blade — and any rocks riding on it
     let pile = 0;
+    const pushing = this.blade !== 'raise' && (this.v > 0.01 || throttle > 0) ? this.rocksOnBlade() : [];
     if (this.v > 0.01 || throttle > 0) pile = this.measurePile(bladeBottom);
+    for (const r of pushing) pile += rockMass(r.r) * ROCK_K;
     this.load = pile / g.torque;
     this.meter = this.load / 1.7;
     let factor = 1;
@@ -78,10 +82,37 @@ export class Dozer extends Tracked {
       : this.emptyRun > 2.5 ? 'Running empty? Shift up for speed (E / RB)' : '';
     this.drive(dt, throttle, factor, () => {
       if (this.v > 0) this.doBlade(bladeBottom, g.spill + Math.max(0, this.load - 1) * 0.3);
+    }, (nx, nz, step) => {
+      if (step <= 0) return;
+      // shove the rocks on the blade along with us; off-centre rocks skate off the blade ends
+      const s = Math.sin(this.heading), c = Math.cos(this.heading);
+      for (const r of pushing) {
+        const dx = r.x - this.pos.x, dz = r.z - this.pos.y;
+        let l = dx * c - dz * s;
+        const edge = BLADE_W / 2 - r.r * 0.3;
+        if (Math.abs(l) > edge) l += Math.sign(l) * step * 0.9;
+        const f = Math.max(dx * s + dz * c - step, BLADE_F1 + r.r * 0.85 + 0.03);
+        const tx = nx + s * f + c * l, tz = nz + c * f - s * l;
+        const ox = r.x, oz = r.z;
+        if (this.rocks!.move(r, tx, tz)) this.rocks!.roll(r, Math.hypot(tx - ox, tz - oz), s, c);
+      }
     });
     this.follow(dt);
     this.poseMesh(dt, 1 + this.load);
     this.bladeMesh.position.y = this.bladeY;
+  }
+
+  /** rocks touching the front of the blade */
+  private rocksOnBlade(): Rock[] {
+    if (!this.rocks) return [];
+    const s = Math.sin(this.heading), c = Math.cos(this.heading), out: Rock[] = [];
+    for (const r of this.rocks.list) {
+      if (r.held) continue;
+      const dx = r.x - this.pos.x, dz = r.z - this.pos.y;
+      const f = dx * s + dz * c, l = dx * c - dz * s;
+      if (f - r.r * 0.85 < BLADE_F1 + 0.08 && f > BLADE_F0 && Math.abs(l) < BLADE_W / 2 + r.r * 0.4) out.push(r);
+    }
+    return out;
   }
 
   /** Cells the blade physically occupies: sand can't slump through it. */

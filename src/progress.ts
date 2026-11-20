@@ -16,6 +16,7 @@ export const PATCHES: Record<string, { name: string; desc: string; icon: string 
   paleontologist: { name: 'Paleontologist', desc: 'Dig up the T-rex.', icon: '🦖' },
   over_wall: { name: 'Over the Wall', desc: 'Fill the castle courtyard.', icon: '🏰' },
   teamwork: { name: 'Teamwork', desc: 'Load the truck with the excavator and tip it out.', icon: '🤝' },
+  rock_mover: { name: 'Rock Mover', desc: 'Clear every rock off a job.', icon: '🪨' },
   engineer: { name: 'Civil Engineer', desc: 'Finish a job with a stick wall you planted.', icon: '🪵' },
 };
 

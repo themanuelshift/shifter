@@ -2,7 +2,7 @@ import { Terrain } from './terrain';
 
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
 export interface Wall extends Rect { h: number; kind: 'stick' | 'frame' | 'castle' | 'bucket' }
-export interface Goal extends Rect { type: 'fill' | 'clear'; target: number; label: string }
+export interface Goal extends Rect { type: 'fill' | 'clear' | 'rocks'; target: number; label: string }
 
 export interface Level {
   id: string;
@@ -18,6 +18,8 @@ export interface Level {
   machine?: 'dozer' | 'excavator';
   /** several machines on one job (Tab switches); overrides machine/spawn */
   crew?: { kind: 'dozer' | 'excavator' | 'truck'; x: number; z: number; heading: number }[];
+  /** boulders: [x, z, radius] */
+  rocks?: [number, number, number][];
   /** popsicle sticks you can plant as retaining walls */
   sticks?: number;
   /** buried toys revealed by digging */
@@ -80,6 +82,19 @@ export const LEVELS: Level[] = [
         h += mound(x, z, 1.0, -3.4, 2.6, 1.5) * (z < -1.6 ? 1 : 0.15);
         return h;
       }),
+  },
+  {
+    id: 'pebbles',
+    title: 'Pebble Patrol',
+    blurb: 'Somebody dumped rocks all over the race track. Shove them off with the blade — the big ones only budge in 1st gear.',
+    tier: 'Sandbox',
+    needXp: 60,
+    par: 75,
+    spawn: { x: -4.2, z: 0.2, heading: Math.PI / 2 },
+    walls: frame(),
+    rocks: [[-1.4, 0.35, 0.4], [0.7, -0.45, 0.38], [1.7, 0.55, 0.28], [-0.3, 0.75, 0.22], [0.4, 0.15, 0.3], [-0.9, -0.6, 0.26]],
+    goals: [{ type: 'rocks', x0: -2.3, z0: -1.1, x1: 2.6, z1: 1.3, target: 0.46, label: 'Clear the race track' }],
+    build: t => t.shape((x, z) => 0.45 + noise(x, z) * (Math.abs(z - 0.1) < 1.2 && Math.abs(x) < 2.5 ? 0.3 : 1)),
   },
   {
     id: 'dino',

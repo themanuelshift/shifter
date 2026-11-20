@@ -6,6 +6,7 @@ import { Truck } from './truck';
 import { Tracked } from './machine';
 import { Particles } from './fx';
 import { Sticks } from './sticks';
+import { Rocks } from './rocks';
 import { initInput, poll, usingPad, rumble } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
@@ -125,6 +126,10 @@ const fx = new Particles((x, z) => terrain.heightAt(x, z));
 scene.add(fx.mesh);
 const sticks = new Sticks(terrain, wallTop);
 scene.add(sticks.group);
+const rocks = new Rocks(terrain, wallTop);
+scene.add(rocks.group);
+for (const mc of ALL) mc.rocks = rocks;
+excavator.rockCatcher = (x, z, y, r) => crew.includes(truck) && truck.catchRock(x, z, y, r);
 let prevCut = false, prevRaise = false;
 function sticksHud() {
   const total = sticks.left + sticks.placed.length;
@@ -164,7 +169,7 @@ function syncTerrain(level: Level | null) {
     const z = zoneOf[k];
     if (z && level) {
       const g = level.goals[z - 1];
-      const ok = g.type === 'fill' ? h[k] >= g.target - 0.03 : h[k] <= g.target + 0.03;
+      const ok = g.type === 'rocks' ? goalProgress[z - 1] >= 0.999 : g.type === 'fill' ? h[k] >= g.target - 0.03 : h[k] <= g.target + 0.03;
       tmp.lerp(ok ? C_OK : C_TODO, 0.45);
     }
     colors[k * 3] = tmp.r; colors[k * 3 + 1] = tmp.g; colors[k * 3 + 2] = tmp.b;
@@ -217,7 +222,7 @@ function buildLevelVisuals(level: Level) {
   // goal ghosts: a translucent plane at the target height + outline
   level.goals.forEach(g => {
     const w = g.x1 - g.x0, d = g.z1 - g.z0;
-    const col = g.type === 'fill' ? 0x47c4ff : 0xff6a3d;
+    const col = g.type === 'fill' ? 0x47c4ff : g.type === 'rocks' ? 0xf2b417 : 0xff6a3d;
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }));
     plane.rotation.x = -Math.PI / 2;
     plane.position.set((g.x0 + g.x1) / 2, g.target, (g.z0 + g.z1) / 2);
@@ -256,6 +261,8 @@ function startLevel(l: Level) {
     }
   }
   for (let i = 0; i < 400; i++) if (terrain.relax() < 1e-3) break; // settle the initial shapes
+  rocks.clear();
+  for (const [x, z, r] of l.rocks ?? []) rocks.add(x, z, r);
   marks.fill(0); prevH.set(terrain.h); fx.clear(); shake = 0;
   sticks.reset(l.sticks ?? 0);
   zoneOf.fill(0);
@@ -280,7 +287,7 @@ function startLevel(l: Level) {
   goalProgress = l.goals.map(() => 0);
   goalBase = l.goals.map((_, gi) => goalError(gi));
   $('lvlName').textContent = l.title;
-  $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('');
+  $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('');
   showMsg('');
   sticksHud();
   state = 'play';
@@ -293,6 +300,7 @@ function startLevel(l: Level) {
 let goalBase: number[] = [];
 function goalError(gi: number) {
   const g = level!.goals[gi];
+  if (g.type === 'rocks') return rocks.list.filter(r => !r.held && r.x >= g.x0 && r.x <= g.x1 && r.z >= g.z0 && r.z <= g.z1).length;
   let e = 0;
   for (let k = 0; k < zoneOf.length; k++) {
     if (zoneOf[k] !== gi + 1 || terrain.solid[k]) continue;
@@ -305,10 +313,12 @@ function measureGoals() {
   if (!level) return;
   level.goals.forEach((_, gi) => {
     const base = goalBase[gi] || 1e-6;
-    goalProgress[gi] = Math.max(0, 1 - goalError(gi) / base);
+    const err = goalError(gi);
+    // rocks: every last one has to go
+    goalProgress[gi] = level!.goals[gi].type === 'rocks' ? (err === 0 ? 1 : 0.9 * (1 - err / base)) : Math.max(0, 1 - err / base);
     const pct = Math.min(100, Math.floor((goalProgress[gi] / 0.9) * 100));
     $('gb' + gi).style.width = pct + '%';
-    $('gp' + gi).textContent = pct + '%';
+    $('gp' + gi).textContent = level!.goals[gi].type === 'rocks' ? (err ? `${err} left` : 'clear!') : pct + '%';
   });
 }
 
@@ -344,6 +354,7 @@ function win() {
   if (level.id === 'dino') tryAward('paleontologist');
   if (level.id === 'court') tryAward('over_wall');
   if (sticks.placed.length) tryAward('engineer');
+  if (level.goals.some(g => g.type === 'rocks')) tryAward('rock_mover');
   if (crew.includes(truck) && crew.includes(excavator) && truck.dumped > 0) tryAward('teamwork');
   if (st === 3) tryAward('three_star');
   store(save);
