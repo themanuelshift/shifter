@@ -13,7 +13,7 @@ export interface Gear { name: string; speed: number; climb: number; turn: number
 export interface Cam { fwd: THREE.Vector2; right: THREE.Vector2 }
 
 /** things that happened this frame, for particles / sound / shake (drained by main) */
-export interface FxEvent { type: 'cut' | 'shift' | 'stall' | 'dig' | 'dump' | 'horn' | 'tip'; x: number; y: number; z: number; a: number; dx: number; dz: number }
+export interface FxEvent { type: 'cut' | 'shift' | 'stall' | 'dig' | 'dump' | 'horn' | 'tip' | 'roll'; x: number; y: number; z: number; a: number; dx: number; dz: number }
 
 /** Shared tracked-vehicle behaviour: gears, tank/screen steering, terrain following, burial. */
 export abstract class Tracked {
@@ -144,10 +144,26 @@ export abstract class Tracked {
     this.gear = 0;
     this.gearsUsed = new Set([0]);
     this.stall = 0; this.stalls = 0; this.emptyRun = 0; this.burial = 0; this.meter = 0;
+    this.tipLean = 0; this.tipRisk = 0; this.rolled = false; this.rolledAt = 0; this.rollSide = 1;
     this.groundY = this.support(x, z, heading).mid;
     this.onPlace();
   }
   protected onPlace() {}
+
+  // ── stability: drive across too steep a face, or carry weight high, and the machine starts to go over
+  /** 0 = planted; climbs while past the limit; at 1 it's gone over */
+  tipLean = 0;
+  tipRisk = 0;
+  rolled = false;
+  rolledAt = 0;
+  private rollSide = 1;
+  private overAngle = 0;
+  /** how far it can lean (radians) before it starts to tip; heavier / taller / loaded machines override */
+  protected tipLimits(): { roll: number; pitch: number } { return { roll: 0.62, pitch: 0.7 }; }
+  /** called when the machine goes over (subclasses drop their load) */
+  protected onRolled() {}
+  /** the kid picks the toy back up */
+  rightItself() { this.rolled = false; this.tipLean = 0; this.overAngle = 0; this.v = 0; }
 
   abstract update(dt: number, inp: Frame, cam: Cam, swamped: boolean, aim: THREE.Vector3 | null): void;
   /** cells this machine physically blocks from slumping */
@@ -212,7 +228,7 @@ export abstract class Tracked {
     const g = this.gears[this.gear];
     const stalled = this.stall > 0;
     this.stall = Math.max(0, this.stall - dt);
-    if (stalled || swamped) return 0;
+    if (stalled || swamped || this.rolled) return 0;
     if (inp.tank) {
       // keyboard tank controls: A/D slew the tracks, W/S throttle
       this.heading = wrap(this.heading + inp.turn * g.turn * dt);
@@ -243,7 +259,7 @@ export abstract class Tracked {
       const f = this.fwd();
       const nx = this.pos.x + f.x * step, nz = this.pos.y + f.y * step;
       preMove?.(nx, nz, step);
-      this.nudgeRocks(nx, nz);
+      this.nudgeRocks(nx, nz, step);
       const front = this.local(Math.sign(step) * 0.5, 0, nx, nz);
       const back = this.local(-Math.sign(step) * 0.5, 0, nx, nz);
       const rise = this.t.heightAt(front.x, front.z) - this.t.heightAt(back.x, back.z);
@@ -262,21 +278,24 @@ export abstract class Tracked {
   }
 
   /** rocks grazing our sides get shouldered out of the way (huge ones don't budge) */
-  protected nudgeRocks(nx: number, nz: number) {
+  protected nudgeRocks(nx: number, nz: number, step: number) {
     if (!this.rocks) return;
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
     let halfL = 0, halfW = 0;
     for (const [f, l] of this.footprint) { halfL = Math.max(halfL, Math.abs(f)); halfW = Math.max(halfW, Math.abs(l)); }
     for (const r of this.rocks.list) {
-      if (r.held || r.r > 0.42) continue;
+      if (r.held || r.r > 0.36) continue;              // boulders don't get shouldered aside: they stop you
       const dx = r.x - nx, dz = r.z - nz;
       const f = dx * s + dz * c, l = dx * c - dz * s, rr = r.r * 0.85 + 0.03;
-      if (Math.abs(f) > halfL + rr || Math.abs(l) > halfW + rr) continue;
-      // push out sideways (the cheapest way out of the body box)
-      const side = l >= 0 ? 1 : -1;
-      const nl = side * (halfW + rr + 0.02);
-      const tx = nx + s * f + c * nl, tz = nz + c * f - s * nl;
-      this.rocks.move(r, tx, tz);
+      const overF = halfL + rr - Math.abs(f), overL = halfW + rr - Math.abs(l);
+      if (overF <= 0 || overL <= 0) continue;
+      // heavier rocks give way less; nothing moves further than we just did
+      const give = r.r < 0.25 ? 1 : r.r < 0.31 ? 0.6 : 0.35;
+      const maxMove = Math.abs(step) * give + 0.004;
+      let mf = 0, ml = 0;
+      if (overL < overF) ml = Math.sign(l || 1) * Math.min(overL, maxMove);   // glancing: ease it sideways
+      else mf = Math.sign(f) * Math.min(overF, maxMove);                     // head-on: shove it along
+      this.rocks.move(r, r.x + s * mf + c * ml, r.z + c * mf - s * ml);
     }
   }
 
@@ -308,8 +327,25 @@ export abstract class Tracked {
     const acc = dt > 0 ? (this.v - this.prevV) / dt : 0;
     this.prevV = this.v;
     this.lurch += (clamp(acc * 0.035, -0.12, 0.12) - this.lurch) * Math.min(1, dt * 6);
+    // tipping: past the limit the lean builds; ease off and it settles back. Turning hard on a slope helps it over.
+    const lim = this.tipLimits();
+    const turnKick = Math.abs(this.v) * 0.04;
+    this.tipRisk = Math.max(Math.abs(roll) / lim.roll, Math.abs(pitch) / lim.pitch) + turnKick;
+    if (!this.rolled) {
+      if (this.tipRisk > 1) this.tipLean += (this.tipRisk - 1) * dt * 4 + dt * 0.4;
+      else this.tipLean = Math.max(0, this.tipLean - dt * 1.5);
+      if (Math.abs(roll) / lim.roll >= Math.abs(pitch) / lim.pitch) this.rollSide = roll >= 0 ? 1 : -1;
+      if (this.tipLean >= 1) {
+        this.rolled = true; this.v = 0; this.rolledAt = performance.now();
+        this.emitAt('roll', { x: this.pos.x, y: this.groundY + 0.3, z: this.pos.y }, 1);
+        this.onRolled();
+      }
+    }
+    // lean visibly toward the drop while it's going; flop right over once it's gone
+    const want = this.rolled ? 1.65 : this.tipLean * 0.25;
+    this.overAngle += (want - this.overAngle) * Math.min(1, dt * (this.rolled ? 3 : 10));
     this.body.rotation.x += (-pitch - this.lurch - this.body.rotation.x) * k;
-    this.body.rotation.z += (roll - this.body.rotation.z) * k;
+    this.body.rotation.z += (roll + this.rollSide * this.overAngle - this.body.rotation.z) * k * (this.rolled ? 2 : 1);
     this.body.position.y = (Math.random() - 0.5) * this.rpm * 0.006 * shakeMul;
     // squash & stretch pop on gear change
     this.squash = Math.max(0, this.squash - dt * 4);

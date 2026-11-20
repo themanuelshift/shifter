@@ -65,6 +65,12 @@ export class SkidSteer extends Tracked {
 
   protected onPlace() { this.fill = 0; this.held = null; this.lift = 0.15; this.curl = 0.4; this.tipped = 0; this.noseDives = 0; this.risk = 0; this.load = 0; }
 
+  /** short wheelbase, and a raised load makes it tippy sideways too */
+  protected tipLimits() {
+    const top = this.lift * ((this.held ? 1 : this.fill / CAP) * 0.18 + 0.04);
+    return { roll: 0.55 - top, pitch: 0.62 - top };
+  }
+
   /** world position of the bucket lip and its height above our ground */
   bucketWorld() {
     const f = 0.55 + this.lift * 0.2;
@@ -91,7 +97,8 @@ export class SkidSteer extends Tracked {
     const bucketDown = this.lift < 0.06;
     const bottom = Math.max(0, this.groundY - (cut ? 0.035 : 0));
     let pile = 0;
-    const pushing = bucketDown && (this.v > 0.01 || throttle > 0) ? this.rocksAtBucket() : [];
+    // a low-carried bucket still catches big rocks; only a lifted one clears them
+    const pushing = (this.v > 0.01 || throttle > 0) && (bucketDown || this.lift < 0.3) ? this.rocksAtBucket().filter(r => bucketDown || r.r > 0.2) : [];
     if (bucketDown && (this.v > 0.01 || throttle > 0)) pile = this.measurePile(bottom);
     for (const r of pushing) pile += rockMass(r.r) * 1.9;
     this.load = pile / g.torque;
@@ -104,7 +111,7 @@ export class SkidSteer extends Tracked {
     this.drive(dt, throttle, factor, () => {
       if (this.v > 0 && bucketDown) this.scoopAndPush(bottom);
     }, (nx, nz, step) => {
-      if (step <= 0 || !bucketDown) return;
+      if (step <= 0 || !pushing.length) return;
       const s = Math.sin(this.heading), c = Math.cos(this.heading);
       for (const r of pushing) {
         // small rocks roll into an empty bucket; anything else gets shoved
@@ -113,8 +120,11 @@ export class SkidSteer extends Tracked {
         }
         const dx = r.x - this.pos.x, dz = r.z - this.pos.y;
         let l = dx * c - dz * s;
-        if (Math.abs(l) > B_W / 2 - r.r * 0.3) l += Math.sign(l) * step * 0.9;
-        const f = Math.max(dx * s + dz * c - step, B_F1 + r.r * 0.85 + 0.03);
+        const skate = r.r > 0.33 ? 0.2 : r.r > 0.26 ? 0.35 : 0.55;     // heavy rocks barely slide along the blade
+        if (Math.abs(l) > B_W / 2 - r.r * 0.3) l += Math.sign(l) * step * skate;
+        const fNow = dx * s + dz * c - step;
+        // stay ahead of the blade, but never jump: at most our own step per frame
+        const f = Math.max(fNow, Math.min(B_F1 + r.r * 0.85 + 0.03, fNow + step + 0.01));
         const tx = nx + s * f + c * l, tz = nz + c * f - s * l;
         const ox = r.x, oz = r.z;
         if (this.rocks!.move(r, tx, tz)) this.rocks!.roll(r, Math.hypot(tx - ox, tz - oz), s, c);

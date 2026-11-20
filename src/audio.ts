@@ -6,7 +6,7 @@
 // { "kid": ["horn", "win"], ... } and drop public/audio/kid/horn.mp3 next to it.
 
 export type Pack = 'kid' | 'small' | 'big';
-type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place' | 'reverse' | 'engine' | 'struggle';
+type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place' | 'reverse' | 'engine' | 'struggle' | 'rock' | 'grind';
 
 let ctx: BaseAudioContext | null = null;
 let master: GainNode;
@@ -14,6 +14,8 @@ let pack: Pack = 'kid';
 /** pitch shift for the kid pack's recordings (>1 = younger). Applied once at load, timing unchanged. */
 let voicePitch = 1.3;
 export function setVoicePitch(x: number) { voicePitch = x; }
+/** the shared audio context (null until the first gesture) — music.ts builds its own bus on it */
+export const audioCtx = () => ctx;
 const vp = () => 1;
 
 // big diesel
@@ -49,6 +51,8 @@ export function ensureAudio() {
 export function attachContext(c0: BaseAudioContext) {
   ctx = c0;
   kForm = [];
+  // nodes from a previous context can't be reused: drop every cached loop and bus
+  resetNodes();
   master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
   const c = ctx;
   const osc = (type: OscillatorType, f: number) => { const o = c.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
@@ -309,6 +313,43 @@ export function sand(rate: number, on: boolean) {
   sandGain!.gain.setTargetAtTime(sandLevel, t, 0.05);
 }
 
+// ───────── stone: impacts by energy, and a grinding bed while rocks are being shoved ─────────
+let grindSrc: AudioBufferSourceNode | null = null, grindGain: GainNode | null = null, grindPack: Pack | null = null, grindLevel = 0;
+/** a rock hit something: energy ~ mass x speed^2 */
+export function rockHit(energy: number) {
+  if (!ctx || energy < 0.002) return;
+  const now = ctx.currentTime;
+  if (now - (lastPlayed.rock ?? -9) < 0.07) return;
+  lastPlayed.rock = now;
+  const takes = overrides[pack]?.rock;
+  const buf = takes?.length ? takes[Math.floor(Math.random() * takes.length)] : null;
+  const vol = Math.min(1, Math.sqrt(energy / (pack === 'big' ? 0.25 : pack === 'small' ? 0.12 : 0.05)));
+  if (!buf) { noise(0.25, 160, vol, 'lowpass'); return; }
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  src.playbackRate.value = 0.9 + Math.random() * 0.2 - Math.min(0.15, energy * 0.2);   // bigger hits sound lower
+  const g = ctx.createGain(); g.gain.value = vol * (pack === 'kid' ? 0.6 : 0.95);
+  src.connect(g); g.connect(master); src.start();
+}
+/** call every frame with how hard rocks are being scraped along the ground */
+export function grind(level: number, on: boolean) {
+  if (!ctx) return;
+  if (grindPack !== pack) {
+    if (grindSrc) { try { grindSrc.stop(); } catch { /* */ } }
+    grindSrc = null; grindPack = pack;
+    const buf = overrides[pack]?.grind?.[0];
+    if (buf) {
+      grindSrc = ctx.createBufferSource(); grindSrc.buffer = buf; grindSrc.loop = true;
+      if (!grindGain) { grindGain = ctx.createGain(); grindGain.gain.value = 0; grindGain.connect(master); }
+      grindSrc.connect(grindGain); grindSrc.start();
+    }
+  }
+  if (!grindGain) return;
+  const want = on ? Math.min(pack === 'kid' ? 0.35 : 0.7, level * (pack === 'big' ? 2.2 : 3)) : 0;
+  grindLevel += (want - grindLevel) * (want > grindLevel ? 0.3 : 0.08);
+  grindGain.gain.setTargetAtTime(grindLevel, ctx.currentTime, 0.05);
+  if (grindSrc) grindSrc.playbackRate.setTargetAtTime(0.85 + Math.min(0.3, level), ctx.currentTime, 0.1);
+}
+
 // ───────── one-shots ─────────
 
 function env(g: GainNode, t: number, a: number, peak: number, hold: number, rel: number) {
@@ -374,6 +415,8 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     reverse: () => voice(330, 360, 0.16, 'i', 0.12),
     engine: () => {},
     struggle: () => {},
+    rock: () => noise(0.25, 160, 0.9, 'lowpass'),
+    grind: () => {},
     tip: () => voice(320, 560, 0.45, 'i', 0.18),                            // "wheee"
     place: () => voice(150, 100, 0.12, 'u', 0.25),                          // "dunk"
   },
@@ -390,6 +433,8 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     reverse: () => beep(2600, 0.25, 0.035, 'sine'),
     engine: () => {},
     struggle: () => {},
+    rock: () => noise(0.25, 160, 0.9, 'lowpass'),
+    grind: () => {},
   },
   big: {
     shift: () => { noise(0.12, 160, 0.9, 'lowpass'); noise(0.25, 5200, 0.12, 'highpass', 0.7, 0.05); }, // clunk + air "psst"
@@ -404,6 +449,8 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     reverse: () => beep(1000, 0.45, 0.07, 'square'),
     engine: () => {},
     struggle: () => {},
+    rock: () => noise(0.25, 160, 0.9, 'lowpass'),
+    grind: () => {},
   },
 };
 
@@ -471,6 +518,23 @@ function pitchShift(b: AudioBuffer, k: number): AudioBuffer {
   return out;
 }
 
+function levelRms(b: AudioBuffer, target: number): AudioBuffer {
+  const d = b.getChannelData(0);
+  let a = 0; for (let i = 0; i < d.length; i++) a += d[i] * d[i];
+  const rms = Math.sqrt(a / Math.max(1, d.length));
+  if (rms < 1e-5) return b;
+  const g = Math.min(6, target / rms);
+  for (let c = 0; c < b.numberOfChannels; c++) { const x = b.getChannelData(c); for (let i = 0; i < x.length; i++) x[i] = Math.max(-1, Math.min(1, x[i] * g)); }
+  return b;
+}
+
+function resetNodes() {
+  grains = []; nextGrain = 0; loopGain = null; loopPack = null;
+  sandSrc = null; sandGain = null; sandPack = null; sandLevel = 0;
+  grindSrc = null; grindGain = null; grindPack = null; grindLevel = 0;
+  revSrc = null; revGain = null; cur = null;
+}
+
 /** cut leading/trailing silence so voice clips land on the beat */
 function trim(b: AudioBuffer): AudioBuffer {
   if (!ctx) return b;
@@ -505,6 +569,8 @@ export async function loadManifest() {
         let buf = trim(await ctx.decodeAudioData(await res.arrayBuffer()));
         if (p === 'kid' && ev.endsWith('.m4a') && voicePitch !== 1) buf = pitchShift(buf, voicePitch);
         const key = ev.replace(/\.[a-z0-9]+$/, '').replace(/_\d+$/, '') as Ev;
+        // continuous beds are levelled by loudness (RMS), not peak, so every pack's engine sits at the same level
+        if (key === 'engine' || key === 'struggle' || key === 'grind' || key === 'slide') buf = levelRms(buf, key === 'slide' ? 0.12 : 0.2);
         ((overrides[p as Pack] ??= {})[key] ??= []).push(buf);
       }
     }
