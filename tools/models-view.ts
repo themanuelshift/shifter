@@ -84,7 +84,8 @@ renderer.setAnimationLoop(() => {
   }
   const a = spin ? t : 0.0;
   cam.position.set(Math.sin(a) * dist * 0.8, dist * 0.62, Math.cos(a) * dist);
-  cam.lookAt(0, only ? 0.3 : 0.35, 0);
+  const lk = (q.get('look') ?? '').split(',').map(Number);
+  if (lk.length === 3) { cam.position.add(new THREE.Vector3(...lk)); cam.lookAt(lk[0], lk[1], lk[2]); } else cam.lookAt(0, only ? 0.3 : 0.35, 0);
   renderer.render(scene, cam);
 });
 (window as any).__ready = true;

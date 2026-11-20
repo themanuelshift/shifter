@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bx, rbx, cyl, rod, prism, track, marker, cabEye, ram, part, mat, pm, seat, console_, joystick, lever, monitor } from './kit';
+import { bx, rbx, cyl, rod, prism, track, marker, cabEye, ram, part, mat, pm, hose, line, quickCoupler, seat, console_, joystick, lever, monitor } from './kit';
 import type { Parts, Dims, Tier } from './index';
 
 const AX = -0.05;   // the arm runs just right of centre (the cab sits on the left)
@@ -84,8 +84,18 @@ export function excavatorModel(tier: Tier, d: Dims['excavator']): Parts {
     ram(boom, [AX, 0.15, 0.42], marker(stick, 'ram_pin', AX, 0.1, -0.09), 0.018, 0.28);                  // stick ram
     for (const z of [0, L1]) cyl(boom, 0.035, 0.11, mat.steel, AX, 0, z, 'x', 8);
     prism(stick, stickProfile(L2, 0.07), 0.065, mat.yellow, AX);
-    ram(stick, [AX, 0.09, 0.05], marker(bkt, 'ram_pin', AX, 0.05, 0.08), 0.016, 0.32);                  // bucket ram
+    ram(stick, [AX, 0.09, 0.05], marker(bkt, 'ram_pin', AX, 0.045, 0.1), 0.016, 0.32);                  // bucket ram
     bucket(bkt, 0.26, mat.dark, mat.dark, mat.steel);
+    // hydraulics: steel lines along the boom and stick, flexible hoses that bend across each joint
+    for (const s of [1, -1]) {
+      const x = AX + s * 0.03, xs = AX + s * 0.04;
+      line(boom, [[x, 0.065, 0.12], [x, 0.165, 0.45], [x, 0.085, 0.86]]);
+      hose(house, [x, 0.17, 0.2], marker(boom, 'hose_pin', x, 0.065, 0.12), [0, 0.05, -0.03]);
+      hose(boom, [x, 0.085, 0.86], marker(stick, 'hose_pin', x, 0.12, -0.02), [0, 0.09, 0.05]);
+      line(stick, [[xs, 0.02, 0.05], [xs, 0.0, 0.72]]);
+      hose(stick, [xs, 0.0, 0.72], marker(bkt, 'hose_pin', AX + s * 0.070, 0.065, 0.02), [0, 0, 0.06]);
+    }
+    quickCoupler(bkt, AX, 0.16, mat.dark);
     return { body, house, boom, stick, bucket: bkt };
   }
 
@@ -132,10 +142,20 @@ export function excavatorModel(tier: Tier, d: Dims['excavator']): Parts {
   cyl(boom, 0.05, 0.17, mat.steel, AX, 0, 0, 'x', 10);
   cyl(boom, 0.05, 0.15, mat.steel, AX, 0, L1, 'x', 10);
   prism(stick, stickProfile(L2, 0.09), 0.085, mat.yellow, AX);
-  ram(stick, [AX, 0.11, 0.02], marker(bkt, 'ram_pin', AX, 0.07, 0.1), 0.02, 0.34);                   // bucket ram
+  ram(stick, [AX, 0.11, 0.02], marker(bkt, 'ram_pin', AX, 0.045, 0.1), 0.02, 0.34);                   // bucket ram
   cyl(stick, 0.04, 0.12, mat.steel, AX, 0, L2, 'x', 10);
   for (const s of [1, -1]) rod(bkt, 0.012, mat.dark, [AX + s * 0.05, 0.02, 0.02], [AX + s * 0.05, 0.08, 0.12]);  // H-link
   bucket(bkt, 0.3, mat.yellow, mat.yellow, mat.steel);
+  // hydraulics: steel lines along the boom and stick, flexible hoses that bend across each joint
+  for (const s of [1, -1]) {
+    const x = AX + s * 0.035, xs = AX + s * 0.05;
+    line(boom, [[x, 0.085, 0.12], [x, 0.22, 0.45], [x, 0.11, 0.86]]);
+    hose(house, [x, 0.15, 0.2], marker(boom, 'hose_pin', x, 0.085, 0.12), [0, 0.06, -0.03]);
+    hose(boom, [x, 0.11, 0.86], marker(stick, 'hose_pin', x, 0.12, -0.02), [0, 0.1, 0.06]);
+    line(stick, [[xs, 0.03, 0.05], [xs, 0.0, 0.72]]);
+    hose(stick, [xs, 0.0, 0.72], marker(bkt, 'hose_pin', AX + s * 0.090, 0.065, 0.02), [0, 0, 0.06]);
+  }
+  quickCoupler(bkt, AX, 0.2, mat.dark);
   bx(bkt, 0.3, 0.025, 0.04, mat.steel, AX, -0.14, -0.14);
   return { body, house, boom, stick, bucket: bkt };
 }

@@ -206,3 +206,59 @@ export function seat(p: P, x: number, y: number, z: number, s = 1) {
   rbx(p, 0.14 * s, 0.035 * s, 0.13 * s, 0.012 * s, pm.seat, x, y, z);
   rbx(p, 0.14 * s, 0.15 * s, 0.035 * s, 0.012 * s, pm.seat, x, y + 0.08 * s, z - 0.07 * s, -0.15);
 }
+
+/** Flexible hydraulic hose from `a` (in p's frame) to `b` (any object), sagging/bulging by `bulge` (p's frame).
+ *  Like Ram, it re-shapes whenever the scene graph updates, so it follows the joint it crosses. */
+export class Hose extends THREE.Group {
+  private segs: THREE.Mesh[] = [];
+  private A: THREE.Vector3; private bulge: THREE.Vector3;
+  private B = new THREE.Vector3(); private C = new THREE.Vector3();
+  private p0 = new THREE.Vector3(); private p1 = new THREE.Vector3(); private d = new THREE.Vector3();
+  private inv = new THREE.Matrix4();
+  private static Y = new THREE.Vector3(0, 1, 0);
+  constructor(a: [number, number, number], private b: THREE.Object3D, bulge: [number, number, number], r: number, m: THREE.Material, n = 5) {
+    super();
+    this.name = 'hose';
+    this.A = new THREE.Vector3(...a); this.bulge = new THREE.Vector3(...bulge);
+    const g = new THREE.CylinderGeometry(r, r, 1, 5);
+    for (let i = 0; i < n; i++) { const s = new THREE.Mesh(g, m); s.castShadow = true; this.segs.push(s); this.add(s); }
+  }
+  private at(t: number, out: THREE.Vector3) {
+    const u = 1 - t;
+    return out.copy(this.A).multiplyScalar(u * u).addScaledVector(this.C, 2 * u * t).addScaledVector(this.B, t * t);
+  }
+  updateMatrixWorld(force?: boolean) {
+    const p = this.parent;
+    if (p) {
+      this.b.getWorldPosition(this.B).applyMatrix4(this.inv.copy(p.matrixWorld).invert());
+      this.C.copy(this.A).add(this.B).multiplyScalar(0.5).add(this.bulge);
+      const n = this.segs.length;
+      for (let i = 0; i < n; i++) {
+        this.at(i / n, this.p0); this.at((i + 1) / n, this.p1);
+        const s = this.segs[i];
+        this.d.subVectors(this.p1, this.p0);
+        const len = this.d.length();
+        s.position.copy(this.p0).add(this.p1).multiplyScalar(0.5);
+        s.scale.set(1, len + 0.004, 1);
+        if (len > 1e-6) s.quaternion.setFromUnitVectors(Hose.Y, this.d.divideScalar(len));
+      }
+    }
+    super.updateMatrixWorld(force);
+  }
+}
+export function hose(p: P, a: [number, number, number], b: THREE.Object3D, bulge: [number, number, number], r = 0.008, m: THREE.Material = pm.rubber) {
+  const h = new Hose(a, b, bulge, r, m); p.add(h); return h;
+}
+
+/** rigid steel line through points (in p's frame) */
+export function line(p: P, pts: [number, number, number][], r = 0.007, m: THREE.Material = mat.steel) {
+  for (let i = 1; i < pts.length; i++) rod(p, r, m, pts[i - 1], pts[i], 5);
+}
+
+/** excavator quick-coupler: wedge frame on the bucket top with two pin bosses and a safety latch */
+export function quickCoupler(p: P, x: number, w: number, body: THREE.Material, latch: THREE.Material = pm.red) {
+  prism(p, [[-0.07, 0.03], [-0.06, 0.075], [0.09, 0.075], [0.1, 0.03], [0.07, 0.0], [-0.05, 0.0]], w, body, x);
+  for (const z of [0.0, 0.1]) cyl(p, 0.022, w + 0.03, mat.steel, x, z === 0 ? 0 : 0.04, z, 'x', 8);   // pins at the stick and link
+  bx(p, w * 0.5, 0.012, 0.03, latch, x, 0.075, -0.035);                                // latch
+  for (const s of [1, -1]) bx(p, 0.006, 0.05, 0.13, body, x + s * (w / 2 + 0.003), 0.04, 0.02);   // side cheeks
+}
