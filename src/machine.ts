@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
 import type { Rocks } from './rocks';
+import type { TierId } from './themes';
+import { mat } from './models/kit';
+import { buildModel, loadGlbParts, Dims, Parts, PartName } from './models';
+
+export { mat };
 
 export interface Gear { name: string; speed: number; climb: number; turn: number; desc: string }
 
@@ -61,6 +66,53 @@ export abstract class Tracked {
     this.mesh.add(this.body);
     this.body.add(this.realBits);
     this.realBits.visible = false;
+    this.body.add(this.stack);
+  }
+
+  // ---- per-tier visual model (see src/models) ----
+  tier: TierId | null = null;
+  /** spinning wheel nodes of the mounted model (`wheel_*`) */
+  protected wheels: THREE.Object3D[] = [];
+  /** gameplay pivots that model parts mount on */
+  protected pivots(): Partial<Record<PartName, THREE.Object3D>> { return { body: this.body }; }
+  /** gameplay dimensions the model must line up with */
+  protected abstract modelDims(): Dims[Tracked['kind']];
+  private mounted: THREE.Object3D[] = [];
+  private built = new Map<TierId, Parts>();
+
+  /** swap the visual model for a tier; gameplay state is untouched */
+  setTier(tier: TierId) {
+    if (this.tier === tier) return;
+    this.tier = tier;
+    let parts = this.built.get(tier);
+    if (!parts) { parts = buildModel(this.kind, tier, this.modelDims()); this.built.set(tier, parts); }
+    this.mount(parts);
+    loadGlbParts(this.kind, tier).then(glb => {
+      if (!glb) return;
+      this.built.set(tier, glb);
+      if (this.tier === tier) this.mount(glb);
+    });
+  }
+
+  private mount(parts: Parts) {
+    this.body.add(this.stack);
+    for (const o of this.mounted) o.removeFromParent();
+    this.mounted = [];
+    const piv = this.pivots();
+    for (const [name, pivot] of Object.entries(piv) as [PartName, THREE.Object3D][]) {
+      const o = parts[name];
+      if (!o) continue;
+      pivot.add(o);
+      this.mounted.push(o);
+    }
+    this.wheels = [];
+    let stack: THREE.Object3D | null = null;
+    for (const o of this.mounted) o.traverse(c => {
+      if (/^wheel/i.test(c.name)) this.wheels.push(c);
+      else if (c.name === 'stack' && !stack) stack = c;
+    });
+    if (stack) { (stack as THREE.Object3D).add(this.stack); this.stack.position.set(0, 0, 0); }
+    else this.stack.position.set(0, 0.5, 0);
   }
 
   place(x: number, z: number, heading: number) {
@@ -236,12 +288,6 @@ export abstract class Tracked {
   }
 }
 
-export const mat = {
-  yellow: new THREE.MeshStandardMaterial({ color: 0xf2b417, flatShading: true, roughness: 0.6 }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x2b2b2e, flatShading: true, roughness: 0.9 }),
-  glass: new THREE.MeshStandardMaterial({ color: 0x9fd3e6, flatShading: true, roughness: 0.2 }),
-  steel: new THREE.MeshStandardMaterial({ color: 0x8a8f96, flatShading: true, roughness: 0.4, metalness: 0.4 }),
-};
 export function box(w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) {
   const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
   b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true;

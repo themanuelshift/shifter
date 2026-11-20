@@ -42,3 +42,40 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 - `node tools/play.mjs <level> '<steps>'` — scripted keyboard/mouse play in headless Edge with screenshots.
 - `npx tsx tools/auto.ts <level> '<waypoints json>' v` — headless autopilot used for balancing.
 - `node tools/view.mjs <level> <name>` — renders the autopilot's final state to `tools/shots/` (needs the dev server running and Edge installed).
+
+## Machine models (per tier) and Blender overrides
+Each machine has a procedural low-poly model per tier in `src/models/` (Sandbox = toys, Backyard = compact
+rental gear, Job Site = heavy iron). `applyTheme()` calls `machine.setTier(tier)`, which swaps the look and
+leaves gameplay alone. Preview them all with the dev server running:
+`http://localhost:5181/tools/models.html?tier=Backyard` (add `&kind=excavator` for a close-up, `&tip=1` for a
+working pose), or `node tools/models-shot.mjs 5181` for screenshots in `tools/shots/`.
+
+To replace one with your own model, export a binary glTF to **`public/models/<kind>_<tier>.glb`**
+(`kind`: `dozer` `excavator` `skid` `truck` `wagon`; `tier`: `sandbox` `backyard` `jobsite`), e.g.
+`public/models/excavator_jobsite.glb`. If the file is there it's used; otherwise the built-in model is.
+`node tools/glb-test.mjs 5181` round-trips a test file to check the loader.
+
+**Scale and axes:** 1 Blender metre = 1 game unit (a dozer is about 1 m long, 0.7 m wide). Build the machine
+standing on the ground at the origin, facing Blender's **−Y** (the Front view looks at its nose). Use the
+default glTF export (+Y up). Apply rotation and scale (Ctrl+A) on the named objects.
+
+**Named objects.** Moving parts are found by object name. Each part's **origin must sit on its pivot pin**.
+The game places that pivot, so where the part sits in the file doesn't matter; model it in rest pose for
+convenience. Everything else in the file is treated as the static `body`.
+
+| Object name | Machines | Origin (pivot) | Game animates |
+|---|---|---|---|
+| `blade` | dozer | bottom of the blade's back face (game puts it 0.55 forward) | raises / lowers |
+| `house` | excavator | slew ring centre (0.2 above ground) | swings (yaw) |
+| `boom` | excavator | boom foot pin (house-local 0, 0.22, 0.2); stick pin must be 1.0 forward along the boom | pitches |
+| `stick` | excavator | boom-tip pin; bucket pin 0.85 forward along the stick | pitches |
+| `bucket` | excavator, skid | bucket pin | curls |
+| `arms` | skid | rear arm pin (0, 0.58, −0.28); the bucket pin is 0.74 forward, 0.42 down from it at rest | lifts |
+| `bed` | truck, wagon | rear hinge, floor running forward (truck: 0.94 long, ±0.33 wide, hinge 0.31 up at −0.72; wagon: 0.8 long, ±0.27, hinge 0.21 up at −0.42) | tips |
+| `wheel_*` (any number, e.g. `wheel_FL`) | any | axle centre, unrotated | spins about its X axis |
+| `stack` (an Empty) | any | exhaust tip | smoke / shift puffs come from here |
+
+Parent `wheel_*` and `stack` objects anywhere (usually inside the body; the excavator's `stack` goes on the
+`house`). Sand loads in buckets and beds are drawn by the game, so keep the bucket/bed interior roughly
+the size above. The exported model keeps its own materials (theme recolouring only applies to the built-in
+models).

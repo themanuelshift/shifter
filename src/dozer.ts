@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
-import { Tracked, Gear, Cam, box, mat } from './machine';
+import { Tracked, Gear, Cam } from './machine';
 import { Rock, rockMass } from './rocks';
 
 // "Easy realism": 1st crawls but never stalls; 3rd flies on empty runs but stalls if you shove a pile with it.
@@ -35,29 +35,13 @@ export class Dozer extends Tracked {
   constructor(t: Terrain) {
     super(t);
     this.footprint = [[0.5, 0.4], [0.5, -0.4], [-0.5, 0.35], [-0.5, -0.35], [0.7, 0.42], [0.7, -0.42], [0, 0.36], [0, -0.36]];
-    const b = this.body;
-    b.add(box(0.2, 0.16, LEN * 0.95, mat.dark, WID / 2 - 0.1, 0.08, -0.03));
-    b.add(box(0.2, 0.16, LEN * 0.95, mat.dark, -WID / 2 + 0.1, 0.08, -0.03));
-    b.add(box(WID * 0.72, 0.18, LEN * 0.8, mat.yellow, 0, 0.24, -0.05));
-    b.add(box(WID * 0.6, 0.12, 0.34, mat.yellow, 0, 0.38, 0.18));
-    b.add(box(0.44, 0.26, 0.36, mat.glass, 0, 0.46, -0.2));
-    b.add(box(0.5, 0.04, 0.42, mat.yellow, 0, 0.6, -0.2));
-    b.add(box(0.05, 0.22, 0.05, mat.dark, 0.15, 0.52, 0.22));
-    this.stack.position.set(0.15, 0.65, 0.22); b.add(this.stack);
-    this.bladeMesh.add(box(BLADE_W, 0.22, 0.06, mat.yellow, 0, 0.11, 0));
-    this.bladeMesh.add(box(BLADE_W, 0.03, 0.08, mat.steel, 0, 0.0, 0.02));
+    // visuals come from src/models; the blade pivot sits at the back of the blade, gameplay lifts it
     this.bladeMesh.position.set(0, 0, BLADE_F0 + 0.03);
-    b.add(this.bladeMesh);
-    b.add(box(0.05, 0.05, 0.36, mat.dark, WID / 2 - 0.08, 0.16, 0.36));
-    b.add(box(0.05, 0.05, 0.36, mat.dark, -WID / 2 + 0.08, 0.16, 0.36));
-    // full-size extras: blade lift rams, rear ripper, ROPS cage posts, beacon
-    const r = this.realBits;
-    for (const l of [0.16, -0.16]) { const ram = box(0.05, 0.05, 0.42, mat.steel, l, 0.36, 0.33); ram.rotation.x = 0.55; r.add(ram); }
-    r.add(box(0.08, 0.26, 0.06, mat.dark, 0, 0.12, -0.56));
-    r.add(box(0.36, 0.06, 0.12, mat.dark, 0, 0.26, -0.5));
-    for (const l of [0.2, -0.2]) for (const f of [-0.02, -0.38]) r.add(box(0.035, 0.32, 0.035, mat.dark, l, 0.48, f));
-    r.add(box(0.06, 0.06, 0.06, new THREE.MeshStandardMaterial({ color: 0xff8a00, emissive: 0xff6a00, emissiveIntensity: 0.6 }), 0.1, 0.66, -0.2));
+    this.body.add(this.bladeMesh);
   }
+
+  protected pivots() { return { body: this.body, blade: this.bladeMesh }; }
+  protected modelDims() { return { width: WID, length: LEN, bladeW: BLADE_W }; }
 
   protected onPlace() { this.lug = 0; this.load = 0; }
 
