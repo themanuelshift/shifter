@@ -62,7 +62,7 @@ const zone = (g: any, k: number) => { const i = k % GRID, j = (k / GRID) | 0, x 
 const err = (g: any) => {
   if (g.type === 'rocks') return rocks.list.filter(r => !r.held && r.x >= g.x0 && r.x <= g.x1 && r.z >= g.z0 && r.z <= g.z1).length;
   let e = 0;
-  for (let k = 0; k < t.h.length; k++) { if (t.solid[k] || !zone(g, k)) continue; e += g.type === 'fill' ? Math.max(0, g.target - t.h[k]) : Math.max(0, t.h[k] - g.target); }
+  for (let k = 0; k < t.h.length; k++) { if (t.solid[k] || !zone(g, k)) continue; e += g.type === 'fill' ? Math.max(0, g.target - 0.03 - t.h[k]) : Math.max(0, t.h[k] - g.target - 0.03); }
   return e;
 };
 const base = L.goals.map(err);

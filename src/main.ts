@@ -78,7 +78,7 @@ const ALL: Tracked[] = [dozer, excavator, truck, wagon, skid];
 let crew: Tracked[] = [dozer];
 for (const mc of ALL) mc.others = () => crew;
 let m: Tracked = dozer;
-const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: false, swap: false, view: false, cut: false, raise: false,
+const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: false, swap: false, view: false, orbit: 0, cut: false, raise: false,
   gearUp: false, gearDown: false, reset: false, pause: false, confirm: false, zoom: 0, usingPad: false,
   mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0 };
 const byKind = { dozer, excavator, truck, wagon, skid } as const;
@@ -204,7 +204,8 @@ function syncTerrain(level: Level | null) {
     if (z && level) {
       const g = level.goals[z - 1];
       const ok = g.type === 'rocks' ? goalProgress[z - 1] >= 0.999 : g.type === 'fill' ? h[k] >= g.target - 0.03 : h[k] <= g.target + 0.03;
-      tmp.lerp(ok ? C_OK : C_TODO, 0.45);
+      const nearly = !ok && goalProgress[z - 1] > 0.6 && g.type !== 'rocks';
+      tmp.lerp(ok ? C_OK : C_TODO, nearly ? 0.55 + 0.35 * Math.sin(performance.now() * 0.008) : 0.45);
     }
     colors[k * 3] = tmp.r; colors[k * 3 + 1] = tmp.g; colors[k * 3 + 2] = tmp.b;
   }
@@ -298,6 +299,7 @@ function startLevel(l: Level) {
   rocks.clear();
   for (const [x, z, r] of l.rocks ?? []) rocks.add(x, z, r);
   marks.fill(0); prevH.set(terrain.h); fx.clear(); shake = 0;
+  camYaw = camYawTarget = 0;
   sticks.reset(l.sticks ?? 0);
   zoneOf.fill(0);
   l.goals.forEach((g, gi) => {
@@ -331,6 +333,7 @@ function startLevel(l: Level) {
   syncTerrain(l);
 }
 
+const TOL = 0.03; // matches the per-cell green/orange tint
 // progress = share of the initial deficit (fill) or excess (clear) that has been fixed
 let goalBase: number[] = [];
 function goalError(gi: number) {
@@ -340,7 +343,7 @@ function goalError(gi: number) {
   for (let k = 0; k < zoneOf.length; k++) {
     if (zoneOf[k] !== gi + 1 || terrain.solid[k]) continue;
     const h = terrain.h[k];
-    e += g.type === 'fill' ? Math.max(0, g.target - h) : Math.max(0, h - g.target);
+    e += g.type === 'fill' ? Math.max(0, g.target - TOL - h) : Math.max(0, h - g.target - TOL);
   }
   return e;
 }
@@ -478,6 +481,7 @@ function openMenu() {
       <div><kbd>Q</kbd> <kbd>E</kbd> / LB RB — shift: work in 1st, travel in 3rd. 3rd stalls &amp; digs weak!</div>
       <div><b>Skid steer:</b> <kbd>Space</kbd>/<kbd>LMB</kbd>/RT bucket down (push &amp; scoop) · <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT lift, keep holding to dump</div>
       <div><b>Dump truck:</b> <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT tip the bed · <kbd>Space</kbd>/RT honk · <kbd>Tab</kbd>/View switch machine</div>
+      <div><kbd>Z</kbd> <kbd>X</kbd> / middle-drag / d-pad ◀▶ — rotate the camera</div>
       <div><kbd>C</kbd> / R3 — cab view: kid's-eye for toys, operator's seat for real machines</div>
       <div><kbd>F</kbd> / X — popsicle sticks: plant retaining walls (Q/E rotate, click to plant or pick up)</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
@@ -556,6 +560,7 @@ function juiceFor(m: Tracked, dt: number) {
 // ---------- main loop ----------
 const camFwd = new THREE.Vector2(-1, -1).normalize();
 const camRight = new THREE.Vector2(-camFwd.y, camFwd.x);
+let camYaw = 0, camYawTarget = 0;   // orbit around the machine; 0 = the default south-east view
 const cam = { fwd: camFwd, right: camRight };
 const gearEls = Array.from($('gearbox').children) as HTMLElement[];
 let last = performance.now();
@@ -583,6 +588,7 @@ function frame(now: number) {
     else {
       time += dt;
       if (inp.view) { camMode = camMode === 'iso' ? 'fpv' : 'iso'; sfx.shift(); }
+      if (inp.orbit) camYawTarget += inp.orbit;
       if (camMode === 'fpv' && !inp.tank) {
         // in the seat, screen-relative steering makes no sense: stick up/down = throttle, left/right = turn
         inp.tank = true; inp.throttle = inp.moveY; inp.turn = -inp.moveX;
@@ -708,6 +714,10 @@ function frame(now: number) {
   }
   camTarget.lerp(focus, Math.min(1, dt * (state === 'result' ? 1.5 : 4)));
   const off = atWork ? new THREE.Vector3(4.8, 7.0, 4.8).multiplyScalar(state === 'result' ? 0.75 : zoom) : new THREE.Vector3(9, 10, 9);
+  camYaw += (camYawTarget - camYaw) * Math.min(1, dt * 8);
+  if (atWork && state === 'play') off.applyAxisAngle(new THREE.Vector3(0, 1, 0), camYaw);
+  // screen-relative steering follows the orbit
+  camFwd.set(-off.x, -off.z).normalize(); camRight.set(-camFwd.y, camFwd.x);
   if (state === 'result') { resultSpin += dt * 0.25; off.applyAxisAngle(new THREE.Vector3(0, 1, 0), resultSpin); }
   else resultSpin = 0;
   if (state === 'menu') off.applyAxisAngle(new THREE.Vector3(0, 1, 0), now * 0.00005);

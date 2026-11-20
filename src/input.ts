@@ -8,6 +8,7 @@ export interface Frame {
   build: boolean; // toggle stick-placing mode (edge)
   swap: boolean;  // switch to the next machine on the job (edge)
   view: boolean;  // toggle first-person / cab camera (edge)
+  orbit: number;  // camera yaw change this frame (radians)
   cut: boolean; raise: boolean;
   gearUp: boolean; gearDown: boolean; // edge-triggered
   reset: boolean; pause: boolean; confirm: boolean;
@@ -24,6 +25,7 @@ const pressed = new Map<string, number>();
 const took = (c: string) => { const n = pressed.get(c) ?? 0; if (n > 1) pressed.set(c, n - 1); else pressed.delete(c); return n > 0; };
 let mouseL = false, mouseR = false, wheel = 0;
 let mx = 0, my = 0, mMoved = false;
+let mouseM = false, orbitAcc = 0;
 let lastPadButtons: boolean[] = [];
 export let usingPad = false;
 
@@ -36,21 +38,24 @@ export function initInput(canvas: HTMLElement) {
   });
   addEventListener('keyup', e => keys.delete(e.code));
   // focus can leave without a keyup ever arriving (alt-tab, clicking another panel) — drop everything held
-  const release = () => { keys.clear(); pressed.clear(); mouseL = mouseR = false; };
+  const release = () => { keys.clear(); pressed.clear(); mouseL = mouseR = mouseM = false; };
   addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   addEventListener('pagehide', release);
   canvas.addEventListener('mousedown', e => {
+    if (e.button === 1) { mouseM = true; e.preventDefault(); }
     if (e.button === 0) mouseL = true;
     if (e.button === 2) mouseR = true;
     usingPad = false;
   });
   addEventListener('mouseup', e => {
+    if (e.button === 1) mouseM = false;
     if (e.button === 0) mouseL = false;
     if (e.button === 2) mouseR = false;
   });
   addEventListener('mousemove', e => {
     mx = (e.clientX / innerWidth) * 2 - 1; my = -(e.clientY / innerHeight) * 2 + 1; mMoved = true; usingPad = false;
+    if (mouseM) orbitAcc -= e.movementX * 0.008;
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => { wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
@@ -79,6 +84,7 @@ export function poll(): Frame {
     build: took('KeyF'),
     swap: took('Tab'),
     view: took('KeyC'),
+    orbit: (took('KeyZ') ? Math.PI / 4 : 0) - (took('KeyX') ? Math.PI / 4 : 0) + orbitAcc,
     pause: took('Escape'),
     confirm: took('Enter'),
     zoom: wheel,
@@ -87,7 +93,8 @@ export function poll(): Frame {
     aimX: 0, aimY: 0,
   };
   mMoved = false;
-  for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'KeyF', 'Tab', 'KeyC', 'Escape', 'Enter'].includes(c)) pressed.delete(c);
+  orbitAcc = 0;
+  for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'KeyF', 'Tab', 'KeyC', 'KeyZ', 'KeyX', 'Escape', 'Enter'].includes(c)) pressed.delete(c);
   wheel = 0;
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -106,6 +113,8 @@ export function poll(): Frame {
     if (edge(2)) f.build = true;     // X
     if (edge(8)) f.swap = true;      // Back / View
     if (edge(11)) f.view = true;     // R3
+    if (edge(14)) f.orbit += Math.PI / 4; // d-pad left
+    if (edge(15)) f.orbit -= Math.PI / 4; // d-pad right
     if (edge(9)) f.pause = true;     // Start
     if (edge(0)) f.confirm = true;
     f.aimX = dz(p.axes[2] ?? 0); f.aimY = -dz(p.axes[3] ?? 0);
