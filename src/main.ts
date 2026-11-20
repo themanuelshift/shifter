@@ -17,6 +17,7 @@ import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setPack, sand, rockHit, grind } from './audio';
 import { musicTier, musicUpdate } from './music';
+import { initLook } from './look';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -57,6 +58,7 @@ geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 const sandMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
 sandMesh.receiveShadow = true; sandMesh.castShadow = true; sandMesh.frustumCulled = false;
 scene.add(sandMesh);
+const look = initLook(renderer, scene, camera, sun, lawn, sandMesh); // post-processing, sky, ground detail, scenery
 
 const levelGroup = new THREE.Group();
 scene.add(levelGroup);
@@ -183,6 +185,7 @@ function applyTheme(t: Theme) {
   scene.remove(decor); decor = buildDecor(t.id); decor.add(buildScaleProps(t.id)); scene.add(decor);
   $('scaleLabel').textContent = SCALE[t.id].label;
   $('scaleBar').title = SCALE[t.id].who;
+  look.setTier(t, decor);
 }
 const C_DRY = new THREE.Color(0xeccf95), C_WET = new THREE.Color(0xa77c4c), C_OK = new THREE.Color(0x7fcf6a), C_TODO = new THREE.Color(0xf0904a);
 const tmp = new THREE.Color();
@@ -520,7 +523,7 @@ function openMenu() {
       <div><kbd>Z</kbd> <kbd>X</kbd> / middle-drag / d-pad ◀▶ — rotate the camera</div>
       <div><kbd>C</kbd> / R3 — cab view: kid's-eye for toys, operator's seat for real machines</div>
       <div><kbd>F</kbd> / X — popsicle sticks: plant retaining walls (Q/E rotate, click to plant or pick up)</div>
-      <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
+      <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom · <kbd>P</kbd> — graphics quality</div>
       <div><kbd>M</kbd> / d-pad ▲ — music on/off</div>
     </div>`;
   $('menuPanel').insertAdjacentHTML('beforeend', save.unlockAll ? '' :
@@ -842,15 +845,16 @@ function frame(now: number) {
   sun.target.updateMatrixWorld();
 
   syncTerrain(level);
-  renderer.render(scene, camera);
+  look.render(dt, camTarget, fpv);
 }
 requestAnimationFrame(frame);
 
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
+  look.setSize();
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 });
 
 // debug hook for automated play-testing
-(window as any).__shifter = { terrain, dozer, excavator, aim, sticks, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };
+(window as any).__shifter = { look, terrain, dozer, excavator, aim, sticks, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };
