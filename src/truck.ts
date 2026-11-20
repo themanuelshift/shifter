@@ -12,16 +12,16 @@ export const TRUCK_GEARS: Gear[] = [
   { name: '3', speed: 3.4, climb: 0.38, turn: 1.4, desc: 'fast empty, lugs loaded' },
 ];
 
-export const BED_CAP = 0.15;
 const ROCK_VOL = 0.05;   // bed space one rock takes
-const BED_F0 = -0.72, BED_F1 = 0.22, BED_HW = 0.33, BED_Y = 0.36;
 const TIP_MAX = 0.95;
 
 export class Truck extends Tracked {
-  readonly kind = 'truck';
-  title = 'Toy Dump Truck';
-  readonly baseName = 'Dump Truck';
-  readonly icon = '🚚';
+  readonly kind: 'truck' | 'wagon';
+  title: string;
+  readonly baseName: string;
+  readonly icon: string;
+  // bed geometry (local): front/back, half width, floor height, capacity
+  readonly bf0: number; readonly bf1: number; readonly bhw: number; readonly by: number; readonly cap: number;
   readonly gears = TRUCK_GEARS;
   readonly meterLabel = 'BED';
   fill = 0;
@@ -32,15 +32,39 @@ export class Truck extends Tracked {
   private lug = 0;
   private hornCool = 0;
   private bed = new THREE.Group();
-  private load3d: THREE.Mesh;
+  private load3d!: THREE.Mesh;
   private wheels: THREE.Mesh[] = [];
 
-  constructor(t: Terrain) {
+  constructor(t: Terrain, variant: 'truck' | 'wagon' = 'truck') {
     super(t);
-    this.hull = 0.3;
-    this.footprint = [[0.76, 0.37], [0.76, -0.37], [-0.76, 0.37], [-0.76, -0.37], [0, 0.37], [0, -0.37], [0.4, 0], [-0.4, 0]];
+    this.kind = variant;
     const red = new THREE.MeshStandardMaterial({ color: 0xe0413a, flatShading: true, roughness: 0.55 });
     const b = this.body;
+    if (variant === 'wagon') {
+      // little red wagon: a tub on four fat wheels with a pull handle; tips out the back like a cart
+      this.baseName = 'Wagon'; this.title = 'Toy Wagon'; this.icon = '🛒';
+      this.bf0 = -0.42; this.bf1 = 0.38; this.bhw = 0.27; this.by = 0.26; this.cap = 0.08;
+      this.exhaust = false;
+      this.hull = 0.26;
+      this.hitR = 0.3;
+      this.footprint = [[0.5, 0.3], [0.5, -0.3], [-0.5, 0.3], [-0.5, -0.3], [0, 0.3], [0, -0.3]];
+      b.add(box(0.36, 0.05, 0.8, mat.dark, 0, 0.17, 0));
+      const wg = new THREE.CylinderGeometry(0.13, 0.13, 0.1, 12);
+      for (const f of [0.28, -0.3]) for (const l of [0.3, -0.3]) {
+        const w = new THREE.Mesh(wg, mat.dark); w.rotation.z = Math.PI / 2; w.position.set(l, 0.13, f); w.castShadow = true;
+        b.add(w); this.wheels.push(w);
+        b.add(box(0.11, 0.05, 0.05, mat.steel, l * 1.03, 0.13, f));
+      }
+      const handle = box(0.03, 0.03, 0.5, mat.dark, 0, 0.3, 0.62); handle.rotation.x = -0.5; b.add(handle);
+      b.add(box(0.18, 0.03, 0.03, mat.dark, 0, 0.42, 0.84));
+      this.stack.position.set(0, 0.3, 0); b.add(this.stack);
+      this.buildBed(red, 0.16, false);
+      return;
+    }
+    this.baseName = 'Dump Truck'; this.title = 'Toy Dump Truck'; this.icon = '🚚';
+    this.bf0 = -0.72; this.bf1 = 0.22; this.bhw = 0.33; this.by = 0.36; this.cap = 0.15;
+    this.hull = 0.3;
+    this.footprint = [[0.76, 0.37], [0.76, -0.37], [-0.76, 0.37], [-0.76, -0.37], [0, 0.37], [0, -0.37], [0.4, 0], [-0.4, 0]];
     b.add(box(0.5, 0.1, 1.45, mat.dark, 0, 0.2, 0));                 // chassis rails
     b.add(box(0.72, 0.18, 0.42, mat.yellow, 0, 0.32, 0.52));          // hood / cab base
     b.add(box(0.62, 0.26, 0.28, mat.glass, 0, 0.53, 0.42));           // cab glass
@@ -63,37 +87,44 @@ export class Truck extends Tracked {
     for (const l of [0.42, -0.42]) this.realBits.add(box(0.03, 0.12, 0.06, mat.dark, l, 0.58, 0.5));
     this.realBits.add(box(0.07, 0.06, 0.07, new THREE.MeshStandardMaterial({ color: 0xff8a00, emissive: 0xff6a00, emissiveIntensity: 0.6 }), 0, 0.74, 0.42));
     for (const l of [0.36, -0.36]) this.realBits.add(box(0.14, 0.14, 0.02, mat.dark, l, 0.12, -0.74));
-    // tipping bed, hinged at the back
-    this.bed.position.set(0, BED_Y - 0.05, BED_F0);
-    b.add(this.bed);
-    const L = BED_F1 - BED_F0;
-    this.bed.add(box(BED_HW * 2 + 0.08, 0.04, L, red, 0, 0.02, L / 2));                  // floor
-    this.bed.add(box(0.04, 0.24, L, red, BED_HW + 0.02, 0.14, L / 2));                    // sides
-    this.bed.add(box(0.04, 0.24, L, red, -BED_HW - 0.02, 0.14, L / 2));
-    this.bed.add(box(BED_HW * 2 + 0.08, 0.3, 0.04, red, 0, 0.17, L));                     // headboard
-    this.bed.add(box(BED_HW * 2 + 0.08, 0.04, 0.12, red, 0, 0.33, L + 0.04));             // cab guard
-    this.load3d = new THREE.Mesh(new THREE.BoxGeometry(BED_HW * 2 - 0.02, 0.22, L - 0.06), new THREE.MeshStandardMaterial({ color: 0xd8b67e, flatShading: true }));
-    this.load3d.position.set(0, 0.13, L / 2);
-    this.bed.add(this.load3d);
+    this.buildBed(red, 0.24, true);
   }
+
+  private buildBed(red: THREE.Material, wallH: number, guard: boolean) {
+    // tipping bed, hinged at the back
+    this.bed.position.set(0, this.by - 0.05, this.bf0);
+    this.body.add(this.bed);
+    const L = this.bf1 - this.bf0, HW = this.bhw;
+    this.bed.add(box(HW * 2 + 0.08, 0.04, L, red, 0, 0.02, L / 2));                       // floor
+    this.bed.add(box(0.04, wallH, L, red, HW + 0.02, wallH / 2 + 0.02, L / 2));           // sides
+    this.bed.add(box(0.04, wallH, L, red, -HW - 0.02, wallH / 2 + 0.02, L / 2));
+    this.bed.add(box(HW * 2 + 0.08, wallH + 0.06, 0.04, red, 0, wallH / 2 + 0.05, L));    // headboard
+    if (guard) this.bed.add(box(HW * 2 + 0.08, 0.04, 0.12, red, 0, 0.33, L + 0.04));      // cab guard
+    else this.bed.add(box(HW * 2 + 0.08, wallH, 0.04, red, 0, wallH / 2 + 0.02, 0));      // wagon tailboard
+    this.load3d = new THREE.Mesh(new THREE.BoxGeometry(HW * 2 - 0.02, wallH - 0.02, L - 0.06), new THREE.MeshStandardMaterial({ color: 0xd8b67e, flatShading: true }));
+    this.load3d.position.set(0, wallH / 2 + 0.02, L / 2);
+    this.bed.add(this.load3d);
+    this.loadH = wallH - 0.02;
+  }
+  private loadH = 0.22;
 
   protected onPlace() { this.fill = 0; this.tip = 0; this.lug = 0; this.dumped = 0; this.climbMul = 1; this.bedRocks = []; }
   /** bed load including rocks, 0..1 */
-  get loadFrac() { return Math.min(1, (this.fill + this.bedRocks.length * ROCK_VOL) / BED_CAP); }
+  get loadFrac() { return Math.min(1, (this.fill + this.bedRocks.length * ROCK_VOL) / this.cap); }
 
   /** height of the bed rim if (x,z) is over the bed, for the excavator's carry height */
   bedTop(x: number, z: number): number | null {
     const { f, l } = this.toLocal(x, z);
-    if (f < BED_F0 - 0.1 || f > BED_F1 + 0.1 || Math.abs(l) > BED_HW + 0.1) return null;
-    return this.groundY + BED_Y + 0.3;
+    if (f < this.bf0 - 0.1 || f > this.bf1 + 0.1 || Math.abs(l) > this.bhw + 0.1) return null;
+    return this.groundY + this.by + 0.3;
   }
 
   /** excavator dumping over us: take what fits */
   catchLoad(x: number, z: number, y: number, vol: number) {
     const { f, l } = this.toLocal(x, z);
-    if (f < BED_F0 || f > BED_F1 || Math.abs(l) > BED_HW || this.tip > 0.15) return 0;
-    if (y < this.groundY + BED_Y) return 0;
-    const take = Math.max(0, Math.min(vol, BED_CAP - this.fill - this.bedRocks.length * ROCK_VOL));
+    if (f < this.bf0 || f > this.bf1 || Math.abs(l) > this.bhw || this.tip > 0.15) return 0;
+    if (y < this.groundY + this.by) return 0;
+    const take = Math.max(0, Math.min(vol, this.cap - this.fill - this.bedRocks.length * ROCK_VOL));
     this.fill += take;
     return take;
   }
@@ -101,8 +132,8 @@ export class Truck extends Tracked {
   /** excavator swinging a rock over the bed */
   catchRock(x: number, z: number, y: number, rock: Rock) {
     const { f, l } = this.toLocal(x, z);
-    if (f < BED_F0 || f > BED_F1 || Math.abs(l) > BED_HW || this.tip > 0.15 || y < this.groundY + BED_Y) return false;
-    if (this.fill + (this.bedRocks.length + 1) * ROCK_VOL > BED_CAP + 1e-6) return false;
+    if (f < this.bf0 || f > this.bf1 || Math.abs(l) > this.bhw || this.tip > 0.15 || y < this.groundY + this.by) return false;
+    if (this.fill + (this.bedRocks.length + 1) * ROCK_VOL > this.cap + 1e-6) return false;
     this.bedRocks.push(rock);
     this.bed.attach(rock.mesh);
     const n = this.bedRocks.length - 1;
@@ -134,7 +165,7 @@ export class Truck extends Tracked {
     const wantTip = inp.raise && !swamped ? TIP_MAX : 0;
     this.tip += clamp(wantTip - this.tip, -1.6 * dt, 1.0 * dt);
     if (this.tip > 0.4 && this.fill > 0) {
-      const flow = Math.min(this.fill, BED_CAP * 0.9 * dt * (this.tip - 0.35));
+      const flow = Math.min(this.fill, this.cap * 0.9 * dt * (this.tip - 0.35));
       const back = this.local(-0.98, 0);
       if (this.spread(back.x, back.z, 0.3, flow)) {
         this.fill -= flow; this.dumped += flow;
@@ -169,8 +200,8 @@ export class Truck extends Tracked {
     this.poseMesh(dt, 0.7);
     this.bed.rotation.x = -this.tip;
     this.load3d.visible = this.fill > 1e-4;
-    this.load3d.scale.y = Math.max(0.05, this.fill / BED_CAP);
-    this.load3d.position.y = 0.02 + 0.11 * this.load3d.scale.y;
+    this.load3d.scale.y = Math.max(0.05, this.fill / this.cap);
+    this.load3d.position.y = 0.02 + this.loadH / 2 * this.load3d.scale.y;
     for (const w of this.wheels) w.rotation.x = this.odo / 0.17;
   }
 

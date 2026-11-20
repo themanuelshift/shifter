@@ -12,7 +12,9 @@ export interface FxEvent { type: 'cut' | 'shift' | 'stall' | 'dig' | 'dump' | 'h
 
 /** Shared tracked-vehicle behaviour: gears, tank/screen steering, terrain following, burial. */
 export abstract class Tracked {
-  abstract readonly kind: 'dozer' | 'excavator' | 'truck';
+  abstract readonly kind: 'dozer' | 'excavator' | 'truck' | 'wagon' | 'skid';
+  /** has an exhaust stack (the wagon doesn't) */
+  exhaust = true;
   abstract title: string;
   abstract readonly baseName: string;
   /** extra detail shown on full-size machines */
@@ -51,6 +53,8 @@ export abstract class Tracked {
   /** other machines on the job, for collisions */
   others: () => Tracked[] = () => [];
   rocks: Rocks | null = null;
+  /** radius of the two bump circles */
+  protected hitR = 0.42;
   protected footprint: number[][] = [[0.5, 0.4], [0.5, -0.4], [-0.5, 0.35], [-0.5, -0.35], [0, 0.36], [0, -0.36]];
 
   constructor(protected t: Terrain) {
@@ -97,7 +101,7 @@ export abstract class Tracked {
   /** rough body shape for machine-vs-machine bumps: two circles along the heading */
   hits(x: number, z: number) {
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
-    for (const f of [-0.33, 0.33]) if (Math.hypot(x - (this.pos.x + s * f), z - (this.pos.y + c * f)) < 0.42) return true;
+    for (const f of [-0.33, 0.33]) if (Math.hypot(x - (this.pos.x + s * f), z - (this.pos.y + c * f)) < this.hitR) return true;
     return false;
   }
 

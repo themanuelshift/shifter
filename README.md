@@ -23,6 +23,7 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 | Shift gear (push in 1st, run back in 3rd — 3rd stalls under load and can't climb much) | Q / E | LB / RB |
 | Excavator: aim arm | Mouse | Right stick |
 | Excavator: scoop / dump | LMB / RMB | RT / LT |
+| Skid steer: bucket down (push & scoop) / lift, hold to dump | Space, LMB / Shift, RMB | RT / LT |
 | Dump truck: tip bed / honk | Shift, RMB / Space | LT / RT |
 | Switch machine (multi-machine jobs) | Tab | View / Back |
 | Popsicle sticks: build mode (Q/E rotate, click plant / pick up) | F | X (LB/RB rotate, RT plant) |

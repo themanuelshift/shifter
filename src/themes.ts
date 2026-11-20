@@ -14,7 +14,7 @@ export interface Theme {
   wallName: string;            // what the player plants
   wallIcon: string;
   wallStyle: 'popsicle' | 'sleeper' | 'barrier';
-  machinePrefix: string;
+  names: Record<'dozer' | 'excavator' | 'truck' | 'wagon' | 'skid', string>;
   yellow: number; dark: number; steel: number; roughness: number;
   dust: number; clod: number;
   engine: number;              // pitch multiplier: toys whine, real diesels rumble
@@ -27,15 +27,15 @@ export const THEMES: Record<TierId, Theme> = {
     id: 'Sandbox', blurb: 'Plastic machines, a wooden sandbox, popsicle-stick walls.',
     sky: 0x8fc7e3, fogNear: 22, fogFar: 45, ground: 0x6fae4f,
     dry: 0xeccf95, wet: 0xa77c4c, frame: 0xb07a45,
-    wallName: 'popsicle sticks', wallIcon: '🪵', wallStyle: 'popsicle', machinePrefix: 'Toy ',
+    wallName: 'popsicle sticks', wallIcon: '🪵', wallStyle: 'popsicle', names: { dozer: 'Toy Dozer', excavator: 'Toy Excavator', truck: 'Toy Dump Truck', wagon: 'Toy Wagon', skid: 'Toy Skid Steer' },
     yellow: 0xf2b417, dark: 0x2b2b2e, steel: 0x8a8f96, roughness: 0.55,
     dust: 0xf3e3bf, clod: 0xd9b57a, engine: 1.45, realBits: false, sun: 0xfff1d6,
   },
   Backyard: {
-    id: 'Backyard', blurb: 'Hobby-grade RC rigs in the garden. Real dirt, real rocks.',
+    id: 'Backyard', blurb: 'Compact gear a homeowner rents: skid steer, mini excavator, garden wagon. Real dirt, real rocks.',
     sky: 0xa6d2ea, fogNear: 22, fogFar: 48, ground: 0x4f9440,
     dry: 0x9c7752, wet: 0x5a4130, frame: 0x9b4f3a,
-    wallName: 'garden sleepers', wallIcon: '🪵', wallStyle: 'sleeper', machinePrefix: 'RC ',
+    wallName: 'garden sleepers', wallIcon: '🪵', wallStyle: 'sleeper', names: { dozer: 'Compact Dozer', excavator: 'Mini Excavator', truck: 'Mini Dumper', wagon: 'Garden Wagon', skid: 'Skid Steer' },
     yellow: 0xff8a1e, dark: 0x232325, steel: 0x9aa0a6, roughness: 0.5,
     dust: 0xb8a07e, clod: 0x7d5f40, engine: 1.15, realBits: false, sun: 0xffe7c4,
   },
@@ -43,7 +43,7 @@ export const THEMES: Record<TierId, Theme> = {
     id: 'Job Site', blurb: 'Full-size iron. Clay, gravel, boulders and concrete barriers.',
     sky: 0xc4d3db, fogNear: 20, fogFar: 42, ground: 0x8f8b84,
     dry: 0xc48a52, wet: 0x7a4c2a, frame: 0xb5b2aa,
-    wallName: 'concrete barriers', wallIcon: '🧱', wallStyle: 'barrier', machinePrefix: '',
+    wallName: 'concrete barriers', wallIcon: '🧱', wallStyle: 'barrier', names: { dozer: 'Crawler Dozer', excavator: 'Excavator', truck: 'Dump Truck', wagon: 'Site Wagon', skid: 'Big Skid Steer' },
     yellow: 0xd9a21b, dark: 0x34322f, steel: 0x777b80, roughness: 0.85,
     dust: 0xd8bd98, clod: 0xa8703f, engine: 0.78, realBits: true, sun: 0xfff4e0,
   },

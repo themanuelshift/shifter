@@ -3,6 +3,7 @@ import { Terrain } from './terrain';
 import { Dozer } from './dozer';
 import { Excavator } from './excavator';
 import { Truck } from './truck';
+import { SkidSteer } from './skid';
 import { Tracked } from './machine';
 import { Particles } from './fx';
 import { Sticks } from './sticks';
@@ -63,17 +64,23 @@ function solidTop(x: number, z: number): number | null {
 }
 const dozer = new Dozer(terrain);
 const truck = new Truck(terrain);
-const excavator = new Excavator(terrain, (x, z) => solidTop(x, z) ?? (crew.includes(truck) ? truck.bedTop(x, z) : null));
-excavator.catcher = (x, z, y, vol) => (crew.includes(truck) ? truck.catchLoad(x, z, y, vol) : 0);
-scene.add(dozer.mesh, excavator.mesh, truck.mesh);
-const ALL: Tracked[] = [dozer, excavator, truck];
+const wagon = new Truck(terrain, 'wagon');
+const skid = new SkidSteer(terrain);
+const haulers = () => crew.filter((c): c is Truck => c instanceof Truck);
+const bedTopAt = (x: number, z: number) => { for (const h of haulers()) { const y = h.bedTop(x, z); if (y !== null) return y; } return null; };
+const catchLoad = (x: number, z: number, y: number, vol: number) => { for (const h of haulers()) { const got = h.catchLoad(x, z, y, vol); if (got > 0) return got; } return 0; };
+const excavator = new Excavator(terrain, (x, z) => solidTop(x, z) ?? bedTopAt(x, z));
+excavator.catcher = catchLoad;
+skid.catcher = catchLoad;
+scene.add(dozer.mesh, excavator.mesh, truck.mesh, wagon.mesh, skid.mesh);
+const ALL: Tracked[] = [dozer, excavator, truck, wagon, skid];
 let crew: Tracked[] = [dozer];
 for (const mc of ALL) mc.others = () => crew;
 let m: Tracked = dozer;
 const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: false, swap: false, cut: false, raise: false,
   gearUp: false, gearDown: false, reset: false, pause: false, confirm: false, zoom: 0, usingPad: false,
   mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0 };
-const byKind = { dozer, excavator, truck } as const;
+const byKind = { dozer, excavator, truck, wagon, skid } as const;
 function crewHud() {
   $('crew').innerHTML = crew.length > 1
     ? crew.map(c => `<span class="chip ${c === m ? 'on' : ''}">${c.icon} ${c.baseName}</span>`).join('') + `<span class="chip key">Tab / View ⇄</span>`
@@ -131,7 +138,8 @@ scene.add(sticks.group);
 const rocks = new Rocks(terrain, wallTop);
 scene.add(rocks.group);
 for (const mc of ALL) mc.rocks = rocks;
-excavator.rockCatcher = (x, z, y, r) => crew.includes(truck) && truck.catchRock(x, z, y, r);
+excavator.rockCatcher = (x, z, y, r) => haulers().some(h => h.catchRock(x, z, y, r));
+skid.rockCatcher = excavator.rockCatcher;
 let prevCut = false, prevRaise = false;
 function sticksHud() {
   const total = sticks.left + sticks.placed.length;
@@ -160,7 +168,7 @@ function applyTheme(t: Theme) {
   (wallMats.stick as THREE.MeshStandardMaterial).color.set(t.wallStyle === 'popsicle' ? 0xe9c98f : t.wallStyle === 'sleeper' ? 0x7a5a3c : 0xc9c6bd);
   mat.yellow.color.set(t.yellow); mat.yellow.roughness = t.roughness;
   mat.dark.color.set(t.dark); mat.steel.color.set(t.steel);
-  for (const mc of ALL) { mc.title = t.machinePrefix + mc.baseName; mc.realBits.visible = t.realBits; }
+  for (const mc of ALL) { mc.title = t.names[mc.kind]; mc.realBits.visible = t.realBits; }
   fx.dustColor = t.dust; fx.clodColor = t.clod;
   sticks.setStyle(t.wallStyle);
   setEngineTone(t.engine);
@@ -379,7 +387,8 @@ function win() {
   if (level.id === 'court') tryAward('over_wall');
   if (sticks.placed.length) tryAward('engineer');
   if (level.goals.some(g => g.type === 'rocks')) tryAward('rock_mover');
-  if (crew.includes(truck) && crew.includes(excavator) && truck.dumped > 0) tryAward('teamwork');
+  if (haulers().some(h => h.dumped > 0) && (crew.includes(excavator) || crew.includes(skid))) tryAward('teamwork');
+  if (skid.noseDives > 0 && crew.includes(skid)) tryAward('nose_dive');
   if (st === 3) tryAward('three_star');
   store(save);
   const idx = LEVELS.indexOf(level);
@@ -421,7 +430,9 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 const MACHINES = [
   { name: 'Toy Dozer', icon: '🚜', need: 0, note: 'Pushes. Blade cuts & grades.' },
   { name: 'Toy Excavator', icon: '🦾', need: 80, note: 'Digs deep, lifts over walls. Aim with the mouse / right stick.' },
-  { name: 'Toy Dump Truck', icon: '🚚', need: 180, note: 'Hauls what the excavator loads. Lift tips the bed; the action button honks.' },
+  { name: 'Toy Dump Truck', icon: '🚚', need: 160, note: 'Hauls what the excavator loads. Lift tips the bed; the action button honks.' },
+  { name: 'Skid Steer', icon: '🚧', need: 150, note: 'Pushes, scoops, lifts high to dump over walls. Carry heavy loads low or it noses over.' },
+  { name: 'Wagon', icon: '🛒', need: 150, note: 'Small, quick hauler. Fill it with the skid steer or excavator.' },
 ];
 
 function openMenu() {
@@ -430,7 +441,7 @@ function openMenu() {
   const card = (l: Level, i: number) => {
     const locked = !save.unlockAll && save.xp < l.needXp;
     const s = save.levels[l.id]?.stars ?? 0;
-    const crewIcons = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => ({ dozer: '🚜', excavator: '🦾', truck: '🚚' })[c.kind]).join('');
+    const crewIcons = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => ({ dozer: '🚜', excavator: '🦾', truck: '🚚', wagon: '🛒', skid: '🚧' })[c.kind]).join('');
     return `<button class="card ${locked ? 'locked' : ''}" data-i="${i}" ${locked ? 'disabled' : ''}>
       <div class="tier">job ${LEVELS.filter(x => x.tier === l.tier).indexOf(l) + 1} · ${crewIcons}${l.rocks ? ' 🪨' : ''}${l.sticks ? ' 🪵' : ''}</div>
       <div class="t">${locked ? '🔒 ' : ''}${l.title}</div>
@@ -462,6 +473,7 @@ function openMenu() {
       <div><b>Dozer:</b> <kbd>Space</kbd>/<kbd>LMB</kbd>/RT cut · <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT lift · nothing = grade flat</div>
       <div><b>Excavator:</b> aim with mouse / right stick · <kbd>LMB</kbd>/RT scoop · <kbd>RMB</kbd>/LT dump</div>
       <div><kbd>Q</kbd> <kbd>E</kbd> / LB RB — shift: work in 1st, travel in 3rd. 3rd stalls &amp; digs weak!</div>
+      <div><b>Skid steer:</b> <kbd>Space</kbd>/<kbd>LMB</kbd>/RT bucket down (push &amp; scoop) · <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT lift, keep holding to dump</div>
       <div><b>Dump truck:</b> <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT tip the bed · <kbd>Space</kbd>/RT honk · <kbd>Tab</kbd>/View switch machine</div>
       <div><kbd>F</kbd> / X — popsicle sticks: plant retaining walls (Q/E rotate, click to plant or pick up)</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
@@ -512,15 +524,17 @@ function juiceFor(m: Tracked, dt: number) {
   const load = m === dozer ? dozer.load : 0;
   const et = (exhaustT.get(m) ?? 0) + dt * (1.5 + m.rpm * 9 + load * 5);
   exhaustT.set(m, et > 1 ? 0 : et);
-  if (et > 1) { const p = m.stackWorld(); fx.smoke(p.x, p.y, p.z, load > 1 ? 0.6 : 0); }
+  if (et > 1 && m.exhaust) { const p = m.stackWorld(); fx.smoke(p.x, p.y, p.z, load > 1 ? 0.6 : 0); }
 
   // tracks: kick up a little dust and stamp tread marks into the sand
   const sp = Math.abs(m.v);
   if (sp > 0.02) {
     const s = Math.sin(m.heading), c = Math.cos(m.heading);
-    const wheeled = m === truck;
-    for (const l of wheeled ? [0.36, -0.36] : [0.27, -0.27]) {
-      for (const f of wheeled ? [0.5, -0.28, -0.58] : [-0.42, -0.21, 0, 0.21, 0.42]) for (const dl of wheeled ? [0] : [-0.06, 0.06]) {
+    const wheeled = m === truck || m === wagon || m === skid;
+    const lanes = m === truck ? [0.36, -0.36] : m === wagon || m === skid ? [0.3, -0.3] : [0.27, -0.27];
+    const spots = m === truck ? [0.5, -0.28, -0.58] : m === wagon ? [0.28, -0.3] : m === skid ? [0.2, -0.22] : [-0.42, -0.21, 0, 0.21, 0.42];
+    for (const l of lanes) {
+      for (const f of spots) for (const dl of wheeled ? [0] : [-0.06, 0.06]) {
         const x = m.pos.x + s * f + c * (l + dl), z = m.pos.y + c * f - s * (l + dl);
         const i = Math.round(terrain.gi(x)), j = Math.round(terrain.gi(z));
         if (terrain.inBounds(i, j)) { const k = terrain.idx(i, j); marks[k] = Math.min(1, marks[k] + dt * 6); }
@@ -649,10 +663,10 @@ function frame(now: number) {
     $('hudTimer').innerHTML = `${fmt(time)}<small>${st}${next ? ` until ${fmt(next)}` : ''}</small>`;
   }
   const ex = m === excavator;
-  const tk = m === truck;
+  const tk = m === truck || m === wagon, sk = m === skid;
   $('hudHint').innerHTML = (usingPad
-    ? (ex ? 'L-stick drive · R-stick aim · RT scoop · LT dump · LB/RB shift · Y restart' : tk ? 'L-stick drive · LT tip bed · RT honk · LB/RB shift · Y restart' : 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart')
-    : (ex ? 'W/S drive · A/D turn · mouse aim · LMB scoop · RMB dump · Q/E shift · R restart' : tk ? 'W/S drive · A/D turn · Shift/RMB tip bed · Space honk · Q/E shift · R restart' : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart'))
+    ? (ex ? 'L-stick drive · R-stick aim · RT scoop · LT dump · LB/RB shift · Y restart' : sk ? 'L-stick drive · RT bucket down · LT lift (hold to dump) · LB/RB shift' : tk ? 'L-stick drive · LT tip bed · RT honk · LB/RB shift · Y restart' : 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart')
+    : (ex ? 'W/S drive · A/D turn · mouse aim · LMB scoop · RMB dump · Q/E shift · R restart' : sk ? 'W/S drive · A/D turn · Space/LMB bucket down · Shift/RMB lift, hold to dump · Q/E shift' : tk ? 'W/S drive · A/D turn · Shift/RMB tip bed · Space honk · Q/E shift · R restart' : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart'))
     + `<br>gear ${g.name}: ${g.desc}`;
   if (sticks.building) $('hudHint').innerHTML = usingPad
     ? 'BUILDING · R-stick aim · RT plant / pick up · LB/RB rotate · LT or X done'

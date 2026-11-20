@@ -18,7 +18,7 @@ export interface Level {
   build: (t: Terrain) => void;
   machine?: 'dozer' | 'excavator';
   /** several machines on one job (Tab switches); overrides machine/spawn */
-  crew?: { kind: 'dozer' | 'excavator' | 'truck'; x: number; z: number; heading: number }[];
+  crew?: { kind: 'dozer' | 'excavator' | 'truck' | 'wagon' | 'skid'; x: number; z: number; heading: number }[];
   /** boulders: [x, z, radius] */
   rocks?: [number, number, number][];
   /** popsicle sticks you can plant as retaining walls */
@@ -186,11 +186,12 @@ export const LEVELS: Level[] = [
   {
     id: 'garden',
     title: 'New Garden Bed',
-    blurb: 'Dad wants a vegetable bed where the lumpy corner is. Shove the rocks out, knock the hump flat.',
+    blurb: 'Dad rented a skid steer! Clear the rocks out of the new vegetable bed (scoop the small ones, shove the big ones) and knock the hump flat.',
     tier: 'Backyard',
     needXp: 150,
     par: 120,
     spawn: { x: -4.4, z: 3.6, heading: Math.PI * 0.75 },
+    crew: [{ kind: 'skid', x: -4.4, z: 3.6, heading: Math.PI * 0.75 }],
     walls: frame(),
     rocks: [[-1.2, -0.6, 0.42], [0.9, 0.8, 0.4], [1.5, -0.9, 0.3], [-0.4, 1.0, 0.28], [0.2, -0.2, 0.33], [-1.7, 0.9, 0.24]],
     goals: [
@@ -202,7 +203,7 @@ export const LEVELS: Level[] = [
   {
     id: 'pond',
     title: 'Koi Pond',
-    blurb: 'Dig a pond for the fish and truck the dirt into the raised bed by the fence. Sleepers keep the pond walls from caving in.',
+    blurb: 'Dig a pond for the fish and wagon the dirt over to the raised bed by the fence. Sleepers keep the pond walls from caving in.',
     tier: 'Backyard',
     needXp: 190,
     par: 240,
@@ -210,7 +211,7 @@ export const LEVELS: Level[] = [
     spawn: { x: 0.2, z: 1.6, heading: Math.PI },
     crew: [
       { kind: 'excavator', x: 0.2, z: 1.6, heading: Math.PI },
-      { kind: 'truck', x: -1.4, z: 1.8, heading: -Math.PI / 2 },
+      { kind: 'wagon', x: -1.3, z: 1.8, heading: -Math.PI / 2 },
     ],
     walls: [...frame(),
       { x0: -4.6, z0: -4.6, x1: -2.9, z1: -4.45, h: 0.6, kind: 'stick' },
@@ -231,6 +232,7 @@ export const LEVELS: Level[] = [
     par: 170,
     sticks: 4,
     spawn: { x: -4.2, z: 3.4, heading: Math.PI * 0.6 },
+    crew: [{ kind: 'skid', x: -4.2, z: 3.4, heading: Math.PI * 0.6 }, { kind: 'dozer', x: -4.4, z: 1.0, heading: Math.PI / 2 }],
     walls: frame(),
     goals: [{ type: 'fill', x0: -1.8, z0: -1.0, x1: 1.8, z1: 0.2, target: 0.6, label: 'Build the terrace' }],
     build: t => t.shape((x, z) => 0.3 + Math.max(0, -z) * 0.27 + noise(x, z) + mound(x, z, -3.4, 1.8, 1.7, 0.9) + mound(x, z, 3.4, 2.2, 1.5, 0.7)),
