@@ -44,6 +44,8 @@ export class Dozer extends Tracked {
     b.add(box(0.5, 0.04, 0.42, mat.yellow, 0, 0.6, -0.2));
     b.add(box(0.05, 0.22, 0.05, mat.dark, 0.15, 0.52, 0.22));
     this.stack.position.set(0.15, 0.65, 0.22); b.add(this.stack);
+    this.eye.position.set(0, 0.6, 0.07); b.add(this.eye);
+    this.eyeLook.position.set(0, 0.25, 1.3); b.add(this.eyeLook);
     this.bladeMesh.add(box(BLADE_W, 0.22, 0.06, mat.yellow, 0, 0.11, 0));
     this.bladeMesh.add(box(BLADE_W, 0.03, 0.08, mat.steel, 0, 0.0, 0.02));
     this.bladeMesh.position.set(0, 0, BLADE_F0 + 0.03);

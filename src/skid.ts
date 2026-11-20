@@ -61,6 +61,8 @@ export class SkidSteer extends Tracked {
     b.add(box(0.46, 0.18, 0.12, mat.dark, 0, 0.32, -0.42));       // engine / counterweight
     b.add(box(0.04, 0.14, 0.04, mat.dark, 0.14, 0.48, -0.36));    // stack
     this.stack.position.set(0.14, 0.56, -0.36); b.add(this.stack);
+    this.eye.position.set(0, 0.62, 0.2); b.add(this.eye);
+    this.eyeLook.position.set(0, 0.2, 1.3); b.add(this.eyeLook);
     // loader arms pivot high at the back of the cab
     this.arms.position.set(0, 0.58, -0.28);
     b.add(this.arms);

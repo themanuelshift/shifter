@@ -10,6 +10,7 @@ import { Sticks } from './sticks';
 import { Rocks } from './rocks';
 import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
 import { mat } from './machine';
+import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
@@ -77,7 +78,7 @@ const ALL: Tracked[] = [dozer, excavator, truck, wagon, skid];
 let crew: Tracked[] = [dozer];
 for (const mc of ALL) mc.others = () => crew;
 let m: Tracked = dozer;
-const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: false, swap: false, cut: false, raise: false,
+const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: false, swap: false, view: false, cut: false, raise: false,
   gearUp: false, gearDown: false, reset: false, pause: false, confirm: false, zoom: 0, usingPad: false,
   mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0 };
 const byKind = { dozer, excavator, truck, wagon, skid } as const;
@@ -172,7 +173,9 @@ function applyTheme(t: Theme) {
   fx.dustColor = t.dust; fx.clodColor = t.clod;
   sticks.setStyle(t.wallStyle);
   setEngineTone(t.engine);
-  scene.remove(decor); decor = buildDecor(t.id); scene.add(decor);
+  scene.remove(decor); decor = buildDecor(t.id); decor.add(buildScaleProps(t.id)); scene.add(decor);
+  $('scaleLabel').textContent = SCALE[t.id].label;
+  $('scaleBar').title = SCALE[t.id].who;
 }
 const C_DRY = new THREE.Color(0xeccf95), C_WET = new THREE.Color(0xa77c4c), C_OK = new THREE.Color(0x7fcf6a), C_TODO = new THREE.Color(0xf0904a);
 const tmp = new THREE.Color();
@@ -475,6 +478,7 @@ function openMenu() {
       <div><kbd>Q</kbd> <kbd>E</kbd> / LB RB — shift: work in 1st, travel in 3rd. 3rd stalls &amp; digs weak!</div>
       <div><b>Skid steer:</b> <kbd>Space</kbd>/<kbd>LMB</kbd>/RT bucket down (push &amp; scoop) · <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT lift, keep holding to dump</div>
       <div><b>Dump truck:</b> <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT tip the bed · <kbd>Space</kbd>/RT honk · <kbd>Tab</kbd>/View switch machine</div>
+      <div><kbd>C</kbd> / R3 — cab view: kid's-eye for toys, operator's seat for real machines</div>
       <div><kbd>F</kbd> / X — popsicle sticks: plant retaining walls (Q/E rotate, click to plant or pick up)</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
     </div>`;
@@ -556,6 +560,8 @@ const cam = { fwd: camFwd, right: camRight };
 const gearEls = Array.from($('gearbox').children) as HTMLElement[];
 let last = performance.now();
 let lastGear = 0, slideAcc = 0, wasBlocked = false, resultSpin = 0;
+let camMode: 'iso' | 'fpv' = 'iso', fpvLive = false;
+const fpvPos = new THREE.Vector3(), fpvLook = new THREE.Vector3(), fpvCam = new THREE.Vector3(), fpvAt = new THREE.Vector3();
 
 // idle menu backdrop
 startLevel(LEVELS[0]); state = 'menu'; openMenu();
@@ -572,6 +578,11 @@ function frame(now: number) {
     else if (inp.reset) { resets++; startLevel(level); }
     else {
       time += dt;
+      if (inp.view) { camMode = camMode === 'iso' ? 'fpv' : 'iso'; sfx.shift(); }
+      if (camMode === 'fpv' && !inp.tank) {
+        // in the seat, screen-relative steering makes no sense: stick up/down = throttle, left/right = turn
+        inp.tank = true; inp.throttle = inp.moveY; inp.turn = -inp.moveX;
+      }
       if (inp.swap && crew.length > 1) {
         m = crew[(crew.indexOf(m) + 1) % crew.length];
         lastGear = m.gear; sfx.shift(); crewHud();
@@ -683,6 +694,7 @@ function frame(now: number) {
 
   // camera
   zoom = Math.min(1.8, Math.max(0.55, zoom + inp.zoom * 0.08));
+  const fpv = state === 'play' && camMode === 'fpv';
   // play: follow the machine. result: slow victory orbit around the job site. menu: wide orbit.
   const atWork = state !== 'menu' && level;
   const focus = atWork ? new THREE.Vector3(m.pos.x, m.groundY, m.pos.y) : new THREE.Vector3(0, 0, 0);
@@ -697,6 +709,40 @@ function frame(now: number) {
   if (state === 'menu') off.applyAxisAngle(new THREE.Vector3(0, 1, 0), now * 0.00005);
   camera.position.copy(camTarget).add(off);
   camera.lookAt(camTarget);
+  let wantFov = 38;
+  const cabless = theme.id === 'Sandbox' || m.kind === 'wagon';
+  if (fpv) {
+    m.mesh.updateMatrixWorld(true);
+    if (cabless) {
+      // kid's-eye: crouched right behind the toy, looking where it's working
+      const yaw = m === excavator ? excavator.houseYaw : m.heading;
+      const dx = Math.sin(yaw), dz = Math.cos(yaw);
+      fpvPos.set(m.pos.x - dx * 1.5, m.groundY + 0.75, m.pos.y - dz * 1.5);
+      fpvLook.set(m.pos.x + dx * 1.6, m.groundY + 0.15, m.pos.y + dz * 1.6);
+      wantFov = 55;
+    } else {
+      m.eye.getWorldPosition(fpvPos);
+      m.eyeLook.getWorldPosition(fpvLook);
+      wantFov = theme.id === 'Job Site' ? 74 : 70;
+    }
+    if (!fpvLive) { fpvCam.copy(fpvPos); fpvAt.copy(fpvLook); fpvLive = true; }
+    fpvCam.lerp(fpvPos, Math.min(1, dt * (cabless ? 6 : 25)));
+    fpvAt.lerp(fpvLook, Math.min(1, dt * (cabless ? 6 : 25)));
+    camera.position.copy(fpvCam);
+    camera.lookAt(fpvAt);
+  } else fpvLive = false;
+  if (Math.abs(camera.fov - wantFov) > 0.01) { camera.fov = wantFov; camera.near = fpv ? 0.03 : 0.1; camera.updateProjectionMatrix(); }
+  // cab frame overlay: full cab on the job site, open canopy on compact gear
+  const cf = $('cabFrame').classList;
+  cf.toggle('cab', fpv && !cabless && theme.id === 'Job Site');
+  cf.toggle('canopy', fpv && !cabless && theme.id !== 'Job Site');
+  // scale bar: how many pixels is the tier's reference length at the focus point?
+  $('scaleBar').style.display = state === 'play' && !fpv ? '' : 'none';
+  if (state === 'play' && !fpv) {
+    const half = SCALE[theme.id].bar / 2, r = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize();
+    const a = camTarget.clone().addScaledVector(r, -half).project(camera), b = camTarget.clone().addScaledVector(r, half).project(camera);
+    ($('scaleBar').firstElementChild as HTMLElement).style.width = Math.abs(b.x - a.x) * innerWidth / 2 + 'px';
+  }
   if (shake > 0.001) {
     camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
     shake *= Math.exp(-dt * 9);

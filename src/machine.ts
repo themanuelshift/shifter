@@ -127,6 +127,12 @@ export abstract class Tracked {
     return before !== this.gear;
   }
 
+  /** true when the operator's seat faces the tracks' rear (an excavator swung round) — W should still mean "where I'm looking" */
+  protected cabFacesBack() { return false; }
+  /** operator's eye, parented to the cab; FPV camera rides here */
+  readonly eye = new THREE.Object3D();
+  readonly eyeLook = new THREE.Object3D();
+
   /** steering input → throttle in [-1,1] (also turns the machine) */
   protected steer(dt: number, inp: Frame, cam: Cam, swamped: boolean) {
     const g = this.gears[this.gear];
@@ -136,7 +142,7 @@ export abstract class Tracked {
     if (inp.tank) {
       // keyboard tank controls: A/D slew the tracks, W/S throttle
       this.heading = wrap(this.heading + inp.turn * g.turn * dt);
-      return inp.throttle;
+      return inp.throttle * (this.cabFacesBack() ? -1 : 1);
     }
     const mag = Math.hypot(inp.moveX, inp.moveY);
     if (mag <= 0.1) return 0;

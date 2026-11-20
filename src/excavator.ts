@@ -66,6 +66,8 @@ export class Excavator extends Tracked {
     h.add(box(0.3, 0.04, 0.34, mat.yellow, 0.17, 0.52, 0.08));
     h.add(box(0.05, 0.2, 0.05, mat.dark, -0.2, 0.32, -0.2));
     this.stack.position.set(-0.2, 0.44, -0.2); h.add(this.stack);
+    this.eye.position.set(0.17, 0.46, 0.24); h.add(this.eye);
+    this.eyeLook.position.set(0.1, 0.18, 1.2); h.add(this.eyeLook);
     b.add(h);
     // arm
     this.boomPivot.position.copy(PIVOT).setY(PIVOT.y - 0.2);
@@ -90,6 +92,8 @@ export class Excavator extends Tracked {
     bk.add(this.load3d);
     this.bucketPivot.add(bk);
   }
+
+  protected cabFacesBack() { return Math.abs(wrap(this.houseYaw - this.heading)) > Math.PI / 2; }
 
   protected onPlace() {
     this.held = null;

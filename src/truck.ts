@@ -72,6 +72,8 @@ export class Truck extends Tracked {
     b.add(box(0.74, 0.08, 0.06, mat.steel, 0, 0.26, 0.76));           // bumper
     b.add(box(0.05, 0.2, 0.05, mat.dark, 0.3, 0.6, 0.27));            // stack
     this.stack.position.set(0.3, 0.72, 0.27); b.add(this.stack);
+    this.eye.position.set(0, 0.62, 0.58); b.add(this.eye);
+    this.eyeLook.position.set(0, 0.3, 1.8); b.add(this.eyeLook);
     // wheels
     const wg = new THREE.CylinderGeometry(0.17, 0.17, 0.14, 12);
     for (const f of [0.5, -0.28, -0.58]) for (const l of [0.36, -0.36]) {
