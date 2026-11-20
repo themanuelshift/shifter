@@ -383,7 +383,7 @@ const ALT_LEAD = [
 const ALT_ORGAN = rep(`${ALT_V.Em} - - - | ${ALT_V.Em} - - - | ${ALT_V.C} - - - | ${ALT_V.D} - - -`, 2) + ' | ' +
   rep('G3+B3+D4 - - - | F#3+A3+D4 - - - | E3+A3+C4 - - - | E3+G3+C4 - - -', 2);
 const ALT: TrackDef = {
-  name: 'teenage', level: 0.3, bpm: 104, bars: 16, parts: [
+  name: 'teenage', level: 0.24, bpm: 104, bars: 16, parts: [
     { inst: funkBass, group: 'core', div: 4, notes: rep(ALT_BASS_V, 2) + ' | ' + ALT_BASS_C },
     { inst: wahGtr(0.45), group: 'core', div: 4, notes: rep(ALT_VERSE_CH.map(wahBar).join(' | '), 2) + ' | ' + silent(8, 4) },
     { inst: guitar(true, 0.3, 9), group: 'core', div: 4, notes: silent(8, 4) + ' | ' + ALT_GTR_C },
