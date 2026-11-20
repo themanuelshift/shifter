@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bx, rbx, cyl, rod, prism, track, wheel, marker, cabEye, ram, part, mat, pm } from './kit';
+import { bx, rbx, cyl, rod, prism, track, wheel, marker, cabEye, ram, part, mat, pm, seat, joystick, monitor } from './kit';
 import type { Parts, Dims, Tier } from './index';
 
 // Arms pivot at body (0, 0.9, -0.12) on towers behind the cab; the bucket pin is at arms-local (0, -0.754, 0.609).
@@ -69,7 +69,9 @@ export function skidModel(tier: Tier, d: Dims['skid']): Parts {
       ram(body, [s * 0.32, 0.36, -0.3], marker(arms, 'ram_pin', s * 0.32, -0.08, 0.3), 0.022, 0.42);   // lift ram
       ram(arms, [s * 0.2, -0.16, 0.4], marker(bkt, 'ram_pin', s * 0.2, 0.1, -0.04), 0.016, 0.26);       // tilt ram
     }
-    bx(body, 0.16, 0.06, 0.12, pm.seat, 0, 0.44, -0.08);
+    seat(body, 0, 0.43, -0.08);
+    joystick(body, 0.1, 0.5, 0.1, 'drive', 'turn');                              // left: drive and steer
+    joystick(body, -0.1, 0.5, 0.1, 'lift', 'tilt');                              // right: arms (pull to lift) and bucket
     bx(body, 0.44, 0.24, 0.16, mat.yellow, 0, 0.36, -0.44);                     // engine
     bx(body, 0.34, 0.16, 0.01, mat.dark, 0, 0.36, -0.525);                       // rear door
     for (let i = 0; i < 3; i++) bx(body, 0.3, 0.01, 0.012, mat.steel, 0, 0.32 + i * 0.04, -0.53);
@@ -77,7 +79,7 @@ export function skidModel(tier: Tier, d: Dims['skid']): Parts {
     for (const x of [0.15, -0.15]) bx(body, 0.05, 0.03, 0.02, pm.lamp, x, 0.7, 0.2);
     cyl(body, 0.02, 0.12, mat.dark, 0.14, 0.53, -0.4, 'y', 6);
     marker(body, 'stack', 0.14, 0.6, -0.4);
-    cabEye(body, 0, 0.6, 0.02, 0, 0.24, 1.3);
+    cabEye(body, 0, 0.6, 0.0, 0, 0.24, 1.3);
     for (const s of [1, -1]) prism(arms, armProfile(0.07), 0.05, mat.yellow, s * 0.27);
     bx(arms, 0.56, 0.05, 0.05, mat.yellow, 0, -0.42, 0.5);
     towers(body, mat.yellow, 0.05);
@@ -110,7 +112,11 @@ export function skidModel(tier: Tier, d: Dims['skid']): Parts {
   for (const x of [0.19, -0.19]) bx(body, 0.05, 0.05, 0.01, pm.tail, x, 0.5, -0.55);
   cyl(body, 0.022, 0.14, mat.dark, 0.14, 0.6, -0.42, 'y', 6);
   marker(body, 'stack', 0.14, 0.68, -0.42);
-  cabEye(body, 0, 0.64, 0.02, 0, 0.24, 1.3);
+  cabEye(body, 0, 0.64, 0.0, 0, 0.24, 1.3);
+  seat(body, 0, 0.49, -0.08);
+  joystick(body, 0.1, 0.55, 0.1, 'drive', 'turn', 0.7);
+  joystick(body, -0.1, 0.55, 0.1, 'lift', 'tilt', 0.7);
+  monitor(body, 0.15, 0.66, 0.15, -0.5, 0.7);
   for (const s of [1, -1]) {
     prism(arms, armProfile(0.085), 0.055, mat.yellow, s * 0.27);
     ram(arms, [s * 0.2, -0.16, 0.4], marker(bkt, 'ram_pin', s * 0.2, 0.1, -0.04), 0.018, 0.26);       // tilt ram

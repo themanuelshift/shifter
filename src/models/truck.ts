@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bx, rbx, cyl, rod, prism, track, wheel, marker, cabEye, part, mat, pm } from './kit';
+import { bx, rbx, cyl, rod, prism, track, wheel, marker, cabEye, part, mat, pm, seat, lever, steeringWheel, monitor } from './kit';
 import type { Parts, Dims, Tier } from './index';
 
 /** open-backed tipper body. Bed-local: hinge at origin, floor runs forward to L, walls wallH tall. */
@@ -61,7 +61,8 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
     for (const x of [0.17, -0.17]) rod(body, 0.018, mat.dark, [x, 0.13, 0.71], [x, 0.55, 0.75]);  // control tower (waist height for a stand-on operator)
     rod(body, 0.02, mat.dark, [0.2, 0.55, 0.75], [-0.2, 0.55, 0.75]);
     bx(body, 0.2, 0.06, 0.06, mat.dark, 0, 0.5, 0.75);                            // control box
-    for (const x of [0.06, -0.06]) bx(body, 0.02, 0.05, 0.02, pm.red, x, 0.55, 0.75);
+    lever(body, 0.05, 0.53, 0.75, 'drive', 0.07, pm.red);                         // travel lever
+    lever(body, -0.05, 0.53, 0.75, 'tip', 0.07, pm.red);                          // skip tip lever
     rod(body, 0.02, mat.steel, [0, 0.27, 0.0], [0, 0.4, -0.25]);                  // tip ram
     cyl(body, 0.018, 0.12, mat.dark, 0.18, 0.52, 0.3, 'y', 6);
     marker(body, 'stack', 0.18, 0.58, 0.3);
@@ -101,7 +102,11 @@ export function truckModel(tier: Tier, d: Dims['truck']): Parts {
   bx(body, 0.2, 0.14, 0.2, mat.yellow, -0.22, 0.64, 0.5);                        // air cleaner / hood
   cyl(body, 0.026, 0.16, mat.dark, -0.3, 0.75, 0.44, 'y', 6);
   marker(body, 'stack', -0.3, 0.84, 0.44);
-  cabEye(body, 0.25, 0.71, 0.58, 0.2, 0.35, 1.8);
+  cabEye(body, 0.25, 0.72, 0.47, 0.2, 0.35, 1.8);
+  seat(body, 0.25, 0.6, 0.44);
+  steeringWheel(body, 0.25, 0.645, 0.55, 0.035);
+  bx(body, 0.26, 0.04, 0.04, mat.dark, 0.25, 0.62, 0.62);                         // dash
+  monitor(body, 0.35, 0.655, 0.615, -0.5, 0.6);
   for (const s of [1, -1]) rod(body, 0.03, mat.steel, [s * 0.16, 0.24, 0.12], [s * 0.18, 0.4, -0.2]);   // hoist rams
   // dump body: heavy plates, ribbed sides, rock-box floor and a canopy over the cab
   tipper(bed, L, HW, H, mat.yellow, { head: H + 0.12 });

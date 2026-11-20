@@ -31,6 +31,7 @@ export class Truck extends Tracked {
   private rockCool = 0;
   private lug = 0;
   private hornCool = 0;
+  private prevTip = 0;
   private bed = new THREE.Group();
   private load3d!: THREE.Mesh;
 
@@ -163,6 +164,7 @@ export class Truck extends Tracked {
 
     this.poseMesh(dt, 0.7);
     this.bed.rotation.x = -this.tip;
+    this.setCtl('tip', dt > 0 ? -(this.tip - this.prevTip) / dt : 0); this.prevTip = this.tip;   // pull back to raise
     this.load3d.visible = this.fill > 1e-4;
     this.load3d.scale.y = Math.max(0.05, this.fill / this.cap);
     this.load3d.position.y = 0.02 + this.loadH / 2 * this.load3d.scale.y;

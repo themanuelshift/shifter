@@ -154,3 +154,55 @@ export function ram(p: P, a: [number, number, number], b: THREE.Object3D, r: num
   const o = new Ram(b, r, barrelLen, barrelMat, rodMat);
   o.position.set(...a); p.add(o); return o;
 }
+
+// ---- operator controls (animated by the machine through ctl_* node names, see Tracked.setCtl) ----
+
+const screen = new THREE.MeshStandardMaterial({ color: 0x8fd6ff, emissive: 0x2c6c8c, emissiveIntensity: 0.9, roughness: 0.3, flatShading: true });
+
+/** joystick on a boot: tilts forward/back with channel `fb`, sideways with channel `lr` */
+export function joystick(p: P, x: number, y: number, z: number, fb: string | null, lr: string | null, s = 1, knob: THREE.Material = pm.seat) {
+  cyl(p, 0.012 * s, 0.012 * s, pm.rubber, x, y, z, 'y', 8, 0.008 * s);             // boot
+  const a = new THREE.Group(); a.name = fb ? `ctl_${fb}` : 'joystick'; a.position.set(x, y, z); p.add(a);
+  const b = new THREE.Group(); b.name = lr ? `ctl_${lr}_z` : 'joystick_tilt'; a.add(b);
+  cyl(b, 0.005 * s, 0.05 * s, mat.dark, 0, 0.025 * s, 0, 'y', 6);
+  rbx(b, 0.018 * s, 0.03 * s, 0.02 * s, 0.006 * s, knob, 0, 0.055 * s, 0.003 * s);
+  bx(b, 0.006 * s, 0.006 * s, 0.004 * s, pm.tail, 0, 0.065 * s, 0.013 * s);           // thumb button
+  return a;
+}
+
+/** a hand lever pivoting at its base about X with channel `ch` (travel levers, hand throttles) */
+export function lever(p: P, x: number, y: number, z: number, ch: string, len: number, knob: THREE.Material = pm.seat) {
+  const a = new THREE.Group(); a.name = `ctl_${ch}`; a.position.set(x, y, z); p.add(a);
+  cyl(a, 0.004, len, mat.dark, 0, len / 2, 0, 'y', 6);
+  cyl(a, 0.008, 0.02, knob, 0, len, 0, 'y', 8);
+  return a;
+}
+
+/** steering wheel on a column tilted back by `tilt`; spins with the `turn` channel */
+export function steeringWheel(p: P, x: number, y: number, z: number, r: number, tilt = 0.9) {
+  const col = new THREE.Group(); col.position.set(x, y, z); col.rotation.x = -tilt; p.add(col);
+  cyl(col, 0.006, 0.08, mat.dark, 0, -0.04, 0, 'y', 6);
+  const w = new THREE.Group(); w.name = 'ctl_turn_y'; col.add(w);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.12, 5, 14), pm.seat); ring.rotation.x = Math.PI / 2; w.add(ring);
+  for (const a of [0, 2.1, 4.2]) bx(w, r * 0.9, 0.005, 0.008, mat.dark, Math.cos(a) * r * 0.45, 0, Math.sin(a) * r * 0.45, 0, -a);
+  bx(w, 0.006, 0.006, 0.006, pm.tail, r, 0.004, 0);                                  // spinner knob, so turns read
+}
+
+/** armrest console under a joystick */
+export function console_(p: P, x: number, y: number, z: number, s = 1) {
+  bx(p, 0.04 * s, 0.05 * s, 0.13 * s, pm.seat, x, y - 0.025 * s, z - 0.03 * s);
+}
+
+/** little lit display */
+export function monitor(p: P, x: number, y: number, z: number, ry = 0, s = 1) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.set(-0.35, ry, 0); p.add(g);
+  bx(g, 0.06 * s, 0.042 * s, 0.012 * s, mat.dark, 0, 0, 0);
+  bx(g, 0.05 * s, 0.032 * s, 0.002 * s, screen, 0, 0, -0.007 * s);
+  cyl(p, 0.004 * s, 0.05 * s, mat.dark, x, y - 0.035 * s, z, 'y', 5);
+}
+
+/** operator seat facing +z */
+export function seat(p: P, x: number, y: number, z: number, s = 1) {
+  rbx(p, 0.14 * s, 0.035 * s, 0.13 * s, 0.012 * s, pm.seat, x, y, z);
+  rbx(p, 0.14 * s, 0.15 * s, 0.035 * s, 0.012 * s, pm.seat, x, y + 0.08 * s, z - 0.07 * s, -0.15);
+}

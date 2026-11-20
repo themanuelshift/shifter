@@ -1,4 +1,4 @@
-import { bx, rbx, cyl, rod, prism, track, marker, cabEye, part, mat, pm } from './kit';
+import { bx, rbx, cyl, rod, prism, track, marker, cabEye, part, mat, pm, seat, console_, joystick, monitor } from './kit';
 import type { Parts, Dims, Tier } from './index';
 
 /** concave moldboard profile [z, y]: cutting edge forward at the bottom, top curls forward */
@@ -56,7 +56,11 @@ export function dozerModel(tier: Tier, d: Dims['dozer']): Parts {
     for (const x of [0.13, -0.13]) bx(body, 0.05, 0.03, 0.02, pm.lamp, x, 0.63, 0.04);
     cyl(body, 0.022, 0.14, mat.dark, 0.14, 0.5, 0.26, 'y', 6);
     marker(body, 'stack', 0.14, 0.58, 0.26);
-    cabEye(body, 0, 0.6, -0.02, 0, 0.32, 1.4);
+    cabEye(body, 0, 0.58, -0.14, 0, 0.32, 1.4);
+    seat(body, 0, 0.4, -0.22);
+    for (const s of [1, -1]) console_(body, s * 0.085, 0.47, -0.06);
+    joystick(body, 0.085, 0.47, -0.06, 'drive', 'turn');                          // left: travel and steer
+    joystick(body, -0.085, 0.47, -0.06, 'blade', null);                           // right: blade (forward lowers)
     rod(body, 0.022, mat.steel, [0.12, 0.3, 0.38], [0.2, 0.18, 0.56]);           // tilt ram
     prism(blade, moldboard(0.22), W, mat.yellow);
     bx(blade, W, 0.03, 0.05, mat.steel, 0, 0.012, 0.04);
@@ -92,7 +96,13 @@ export function dozerModel(tier: Tier, d: Dims['dozer']): Parts {
   cyl(body, 0.026, 0.2, mat.dark, 0.12, 0.55, 0.24, 'y', 6);                     // stack
   bx(body, 0.06, 0.012, 0.06, mat.dark, 0.12, 0.66, 0.24, 0.3);                  // rain cap
   marker(body, 'stack', 0.12, 0.67, 0.24);
-  cabEye(body, 0, 0.66, -0.08, 0, 0.25, 1.3);
+  cabEye(body, 0, 0.66, -0.17, 0, 0.25, 1.3);
+  seat(body, 0, 0.49, -0.25);
+  for (const s of [1, -1]) console_(body, s * 0.09, 0.56, -0.08, 0.8);
+  joystick(body, 0.09, 0.56, -0.08, 'drive', 'turn', 0.7);
+  joystick(body, -0.09, 0.56, -0.08, 'blade', null, 0.7);
+  monitor(body, 0.16, 0.6, -0.06, -0.4, 0.7);
+  bx(body, 0.006, 0.16, 0.004, mat.dark, 0.05, 0.6, -0.043, 0, 0, 0.5);             // wiper
   cyl(body, 0.045, 0.1, mat.dark, -0.12, 0.51, 0.22, 'y', 8);                    // precleaner
   // ripper
   bx(body, 0.38, 0.06, 0.08, mat.dark, 0, 0.3, -0.54);
