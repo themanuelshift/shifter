@@ -366,6 +366,7 @@ const ALT_BASS_V = [
   'E2 - . E2! . E2 G2 . A2 . B2! . D3 . B2 A2', 'E2 - . E2! . E2 G2 . A2 . B2 . E3! D3 B2 G2',
   'C2 - . C2! . C2 E2 . G2 . C3! . B2 . G2 E2', 'D2 - . D2! . D2 F#2 . A2 . D3 . C3 B2 A2 F#2',
 ].join(' | ');
+const ALT_LOW_V = ['E2', 'E2', 'C3', 'D3'].map(r => `${r} - - - . . . ${r}! . . ${r} - - . ${r}! .`).join(' | '); // played tr -12
 const ALT_BASS_C = [
   'G2 - G2 - G2 - D3 - G2 - G2 - B2 - D3 -', 'D2 - D2 - D2 - A2 - D2 - D2 - F#2 - A2 -',
   'A2 - A2 - A2 - E3 - A2 - A2 - C3 - E3 -', 'C3 - C3 - C3 - G2 - C3 - B2 - A2 - G2 -',
@@ -384,9 +385,11 @@ const ALT_ORGAN = rep(`${ALT_V.Em} - - - | ${ALT_V.Em} - - - | ${ALT_V.C} - - - 
   rep('G3+B3+D4 - - - | F#3+A3+D4 - - - | E3+A3+C4 - - - | E3+G3+C4 - - -', 2);
 const ALT: TrackDef = {
   name: 'teenage', level: 0.24, bpm: 104, bars: 16, parts: [
-    { inst: funkBass, group: 'core', div: 4, notes: rep(ALT_BASS_V, 2) + ' | ' + ALT_BASS_C },
-    { inst: wahGtr(0.45), group: 'core', div: 4, notes: rep(ALT_VERSE_CH.map(wahBar).join(' | '), 2) + ' | ' + silent(8, 4) },
-    { inst: guitar(true, 0.3, 9), group: 'core', div: 4, notes: silent(8, 4) + ' | ' + ALT_GTR_C },
+    // verse riff on a crunchy electric guitar, an octave up; a real low bass underneath, locked to the kick
+    { inst: guitar(false, 0.5, 8), group: 'core', div: 4, notes: rep(ALT_BASS_V, 2) + ' | ' + silent(8, 4), tr: 12 },
+    { inst: funkBass, group: 'core', div: 4, notes: rep(ALT_LOW_V, 2) + ' | ' + ALT_BASS_C.replace(/(\S)!/g, '$1'), tr: -12 },
+    { inst: wahGtr(0.35), group: 'core', div: 4, notes: rep(ALT_VERSE_CH.map(wahBar).join(' | '), 2) + ' | ' + silent(8, 4), tr: 12 },
+    { inst: guitar(true, 0.3, 11), group: 'core', div: 4, notes: silent(8, 4) + ' | ' + ALT_GTR_C, tr: 12 },
     { inst: guitar(false, 0.22, 5), group: 'core', div: 2, notes: ALT_LEAD },
     { inst: organ, group: 'hype', div: 1, notes: ALT_ORGAN },
     { inst: kick({ f0: 150, f1: 48, d: 0.22, lvl: 1.2, click: 0.25 }), group: 'drums', div: 4,
