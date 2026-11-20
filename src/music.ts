@@ -424,15 +424,29 @@ const LICK = [
   'E5 G5 A5 G5 E5 G5 A5 B5 D6 E6 D6 B5 D6 - E6 -', 'E6 - - - D6 B5 A5 G5 A5 G5 E5 D5 E5 - - -',
 ].join(' | ');
 const SOLO = silent(12, 4) + ' | ' + LICK;
+const MET_KICK = rep('X . . . . . X . X . . . . . . .', 8) + ' | ' + rep('X . . . X . . . X . . . X . . .', 4) + ' | ' + rep('X . . . . . X . X . . . . . . .', 4);
+/** a bass line that plays on the kick's hits, taking the note the riff is on at that moment, held until just before the next hit */
+function lockTo(kickStr: string, riffStr: string) {
+  const tk = (x: string) => x.split(/\s+/).filter(t => t && t !== '|');
+  const k = tk(kickStr), r = tk(riffStr), out: string[] = [];
+  let note = 'E2';
+  for (let i = 0; i < k.length; i++) {
+    if (r[i] !== '.' && r[i] !== '-') note = r[i].replace('!', '');
+    if (k[i] !== '.') out.push(note);
+    else out.push(k[i + 1] && k[i + 1] !== '.' ? '.' : out.length && out[out.length - 1] !== '.' ? '-' : '.');
+  }
+  return out.join(' ');
+}
 const MET: TrackDef = {
   name: 'adult', level: 0.15, bpm: 120, bars: 16, parts: [
-    { inst: guitar(true, 0.42), group: 'core', div: 4, notes: GTR, tr: TUNE },
-    { inst: metalBass, group: 'core', div: 4, notes: GTR, tr: TUNE - 12, vol: 0.8 },
+    // riff an octave up in electric-guitar range; a low bass (B1) hits with the kick on the riff's roots
+    { inst: guitar(true, 0.42), group: 'core', div: 4, notes: GTR, tr: TUNE + 12 },
+    { inst: metalBass, group: 'core', div: 4, notes: lockTo(MET_KICK, GTR), tr: TUNE, vol: 1.5 },
     { inst: guitar(false, 0.24), group: 'core', div: 4, notes: SOLO, tr: TUNE },
     { inst: guitar(false, 0.13), group: 'hype', div: 4, notes: SOLO, tr: TUNE - 5 }, // parallel fourths below
     // headbang groove: kick on 1 and the "and" of 2, stomp in the big section
     { inst: kick({ f0: 160, f1: 45, d: 0.22, lvl: 1.6, click: 0.45 }), group: 'drums', div: 4,
-      notes: rep('X . . . . . X . X . . . . . . .', 8) + ' | ' + rep('X . . . X . . . X . . . X . . .', 4) + ' | ' + rep('X . . . . . X . X . . . . . . .', 4) },
+      notes: MET_KICK },
     { inst: kick({ f0: 160, f1: 45, d: 0.13, lvl: 0.55, click: 0.3 }), group: 'hype', div: 4, notes: rep('x x x x x x x x x x x x x x x x', 16) },
     { inst: snare(2.2, 0.34), group: 'drums', div: 4,
       notes: rep('. . . . X . . . . . . . X . . .', 7) + ' | . . . . X . . . . . . . X . X X | ' + rep('. . . . X . . . . . . . X . . .', 3) + ' | . . . . X . . . X . X . X X X X | ' + rep('. . . . X . . . . . . . X . . .', 4) },
