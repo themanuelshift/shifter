@@ -14,7 +14,7 @@ import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
-import { ensureAudio, engine, sfx, setPack } from './audio';
+import { ensureAudio, engine, sfx, setPack, sand } from './audio';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -497,12 +497,13 @@ function openMenu() {
 
 // ---------- juice ----------
 const exhaustT = new Map<Tracked, number>();
-let tipSoundAt = 0;
+let tipSoundAt = 0, bladeMoved = 0;
 function juice(dt: number) {
   for (const mc of crew) juiceFor(mc, dt);
 }
 function juiceFor(m: Tracked, dt: number) {
   for (const e of m.fx) {
+    if (e.type === 'cut' || e.type === 'dig' || e.type === 'dump' || e.type === 'tip') bladeMoved += Math.abs(e.a) * (e.type === 'cut' ? 1 : 400);
     if (e.type === 'cut') {
       if (Math.random() < e.a * 25) fx.clods(e.x, e.y, e.z, 1, e.dx, e.dz, 0.9);
       if (Math.random() < e.a * 12) fx.dust(e.x, e.y, e.z, 1, 0.5);
@@ -566,7 +567,7 @@ let camYaw = 0, camYawTarget = 0;   // orbit around the machine; 0 = the default
 const cam = { fwd: camFwd, right: camRight };
 const gearEls = Array.from($('gearbox').children) as HTMLElement[];
 let last = performance.now();
-let lastGear = 0, slideAcc = 0, wasBlocked = false, resultSpin = 0;
+let lastGear = 0, wasBlocked = false, resultSpin = 0, sandRate = 0;
 let camMode: 'iso' | 'fpv' = 'iso', fpvLive = false;
 const fpvPos = new THREE.Vector3(), fpvLook = new THREE.Vector3(), fpvCam = new THREE.Vector3(), fpvAt = new THREE.Vector3();
 
@@ -651,8 +652,9 @@ function frame(now: number) {
       let moved = 0;
       if (crew.includes(dozer)) dozer.markBlade(terrain.block); else terrain.block.fill(0);
       for (let i = 0; i < 3; i++) moved += terrain.relax();
-      slideAcc += moved;
-      if (slideAcc > 0.6) { sfx.slide(slideAcc); slideAcc = 0; }
+      // sand you can hear: slumping plus whatever the blades and buckets are moving, per second
+      sandRate = (moved + bladeMoved) / Math.max(dt, 1e-3);
+      bladeMoved = 0;
       measureGoals();
 
       const br = Math.max(...crew.map(c => c.buriedRatio));
@@ -702,6 +704,7 @@ function frame(now: number) {
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) showMsg(''); }
   if (toastQ.length && toastT <= 0) { const t = $('toast'); t.textContent = toastQ.shift()!; t.style.opacity = '1'; toastT = 2.5; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = '0'; }
+  sand(state === 'play' ? sandRate : 0, state === 'play' && focused);
   engine(m.rpm, m === dozer ? dozer.load : m === skid ? skid.load : 0, state === 'play' && focused, m.v < -0.05);
 
   // camera

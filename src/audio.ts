@@ -165,7 +165,7 @@ export function engine(rpm: number, load: number, on: boolean, reversing = false
   if (lg) {
     loopRate = pack === 'kid' ? 0.94 + rpm * 0.16 + L * 0.04 : pack === 'small' ? 0.8 + rpm * 0.6 - L * 0.08 : 0.75 + rpm * 0.5 - L * 0.1;
     for (const g of grains) set(g.src.playbackRate, loopRate * vp(), 0.08);
-    const kidQuiet = pack === 'kid' && rpm < 0.2;   // kids only make the noise while it's moving
+    const kidQuiet = pack === 'kid' && (rpm < 0.2 || voiceBusy(t));   // moving only — and one sound per mouth
     set(lg.gain, on && !kidQuiet ? (pack === 'kid' ? 0.45 + rpm * 0.4 : 0.35 + rpm * 0.45 + L * 0.1) : 0, 0.08);
   }
   if (recorded) on = false;
@@ -207,8 +207,11 @@ export function engine(rpm: number, load: number, on: boolean, reversing = false
   const vw = L > 0.8 ? VOWEL.e : rpm > 0.75 ? VOWEL.o : VOWEL.u;   // "nnngh" when it's working hard
   kForm.forEach((bp, i) => set(bp.frequency, vw[i], 0.08));
 
-  // ── reverse alarm
-  if ((on || recorded) && reversing && t > nextBeep) {
+  // ── reverse alarm (the kid's "beep… beep…" is a voice action: see the voice bus)
+  if (pack === 'kid' && overrides.kid?.reverse) {
+    if (reversing && on !== undefined && (recorded || on)) voiceAction('reverse', true);
+    else if (!reversing) voiceRelease('reverse');
+  } else if ((on || recorded) && reversing && t > nextBeep) {
     nextBeep = t + (pack === 'kid' ? 1.1 : 0.9);
     if (overrides[pack]?.reverse) {
       if (!revSrc) {
@@ -229,6 +232,82 @@ export function engine(rpm: number, load: number, on: boolean, reversing = false
   }
 }
 let revSrc: AudioBufferSourceNode | null = null, revGain: GainNode | null = null;
+
+// ───────── kid voice bus: one mouth, one sound at a time ─────────
+// The engine "brrr" is the bed. Any action takes the mouth over (the engine ducks out) and is guaranteed
+// a minimum hold; after that, something at least as important can cut in. Lower-priority actions that
+// arrive while a higher one is still holding are simply not said.
+const VOICE_EVS = new Set<Ev>(['shift', 'clunk', 'stall', 'horn', 'tip', 'place', 'win', 'reverse']);
+const PRIO: Partial<Record<Ev, number>> = { win: 9, stall: 6, clunk: 4, reverse: 3, place: 3, horn: 2, shift: 2, tip: 2 };
+const HOLD: Partial<Record<Ev, number>> = { reverse: 1.7, win: 99, stall: 99 };
+let cur: { ev: Ev; src: AudioBufferSourceNode; g: GainNode; minEnd: number; end: number; releasing: boolean } | null = null;
+
+function voiceBusy(t: number) { return !!cur && t < cur.end; }
+
+function voiceStop(t: number) {
+  if (!cur) return;
+  const c = cur; cur = null;
+  c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(c.g.gain.value, t); c.g.gain.linearRampToValueAtTime(0, t + 0.06);
+  try { c.src.stop(t + 0.08); } catch { /* */ }
+}
+
+/** returns true if the action got the mouth */
+function voiceAction(ev: Ev, loop = false): boolean {
+  if (!ctx) return false;
+  const t = ctx.currentTime;
+  if (cur && t >= cur.end) cur = null;
+  if (cur && cur.ev === ev && loop) { cur.releasing = false; return true; }   // still beeping
+  if (cur && t < cur.minEnd && (PRIO[ev] ?? 1) <= (PRIO[cur.ev] ?? 1)) return false;
+  const takes = overrides[pack]?.[ev];
+  const buf = takes?.length ? takes[Math.floor(Math.random() * takes.length)] : null;
+  if (!buf) return false;
+  voiceStop(t);
+  const src = ctx.createBufferSource(); src.buffer = buf; src.loop = loop;
+  const g = ctx.createGain(); g.gain.value = ev === 'reverse' ? 0.75 : 0.9;
+  src.connect(g); g.connect(master); src.start(t);
+  const hold = Math.min(buf.duration, HOLD[ev] ?? 0.7);
+  cur = { ev, src, g, minEnd: t + hold, end: loop ? Infinity : t + buf.duration, releasing: false };
+  src.onended = () => { if (cur && cur.src === src) cur = null; };
+  return true;
+}
+
+/** a held action (reversing) let go: stop now, or once its minimum hold is up */
+function voiceRelease(ev: Ev) {
+  if (!ctx || !cur || cur.ev !== ev) return;
+  const t = ctx.currentTime;
+  if (t >= cur.minEnd) voiceStop(t);
+  else if (!cur.releasing) {
+    cur.releasing = true;
+    const c = cur, at = cur.minEnd;
+    c.g.gain.setValueAtTime(c.g.gain.value, at); c.g.gain.linearRampToValueAtTime(0, at + 0.08);
+    try { c.src.stop(at + 0.1); } catch { /* */ }
+    c.end = at + 0.1;
+  }
+}
+
+// ───────── sand: a quiet, continuous texture that follows how much sand is moving ─────────
+let sandSrc: AudioBufferSourceNode | null = null, sandGain: GainNode | null = null, sandPack: Pack | null = null, sandLevel = 0;
+/** call every frame with the amount of sand moved per second (terrain units) */
+export function sand(rate: number, on: boolean) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (sandPack !== pack) {
+    if (sandSrc) { try { sandSrc.stop(); } catch { /* */ } }
+    sandSrc = null; sandPack = pack;
+    let buf = overrides[pack]?.slide?.[0] ?? null;
+    if (!buf) {   // synth fallback: soft filtered noise
+      const n = ctx.sampleRate * 2; buf = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = buf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    }
+    sandSrc = ctx.createBufferSource(); sandSrc.buffer = buf; sandSrc.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = pack === 'big' ? 700 : 2500; f.Q.value = 0.6;
+    if (!sandGain) { sandGain = ctx.createGain(); sandGain.gain.value = 0; sandGain.connect(master); }
+    sandSrc.connect(f); f.connect(sandGain); sandSrc.start();
+  }
+  const want = on ? (pack === 'big' ? 0.3 : pack === 'small' ? 0.22 : 0.14) * (1 - Math.exp(-rate / 300)) : 0;
+  sandLevel += (want - sandLevel) * (want > sandLevel ? 0.25 : 0.06);   // quick in, slow tail
+  sandGain!.gain.setTargetAtTime(sandLevel, t, 0.05);
+}
 
 // ───────── one-shots ─────────
 
@@ -337,6 +416,7 @@ const MIN_GAP: Partial<Record<Ev, number>> = { slide: 1.4, plop: 0.35, tip: 1.2,
 function play(ev: Ev, a?: number) {
   if (!ctx) return;
   const now = ctx.currentTime;
+  if (pack === 'kid' && VOICE_EVS.has(ev) && overrides.kid?.[ev]?.length) { voiceAction(ev); return; }
   if (now - (lastPlayed[ev] ?? -9) < (MIN_GAP[ev] ?? 0)) return;
   lastPlayed[ev] = now;
   const takes = overrides[pack]?.[ev];
@@ -346,7 +426,7 @@ function play(ev: Ev, a?: number) {
     if (ev === 'clunk' || ev === 'place' || ev === 'stall' || ev === 'win') lastPlayed[ev] = now + buf.duration * 0.8 / vp() - (MIN_GAP[ev] ?? 0);
     const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = vp();
     const g = ctx.createGain();
-    g.gain.value = (ev === 'slide' || ev === 'plop' ? Math.min(1, (a ?? 0.5) * 2) : 1) * (ev === 'reverse' ? 0.5 : ev === 'slide' ? 0.6 : 0.9);
+    g.gain.value = (ev === 'slide' || ev === 'plop' ? Math.min(1, (a ?? 0.5) * 2) : 1) * (ev === 'reverse' ? 0.5 : ev === 'slide' ? 0.6 : ev === 'plop' && pack === 'kid' ? 0.35 : 0.9);
     s.connect(g); g.connect(master); s.start();
     return;
   }
