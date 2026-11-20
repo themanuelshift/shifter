@@ -6,7 +6,7 @@
 // { "kid": ["horn", "win"], ... } and drop public/audio/kid/horn.mp3 next to it.
 
 export type Pack = 'kid' | 'small' | 'big';
-type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place' | 'reverse' | 'engine' | 'struggle';
+type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place' | 'reverse' | 'engine' | 'struggle' | 'rock' | 'grind';
 
 let ctx: BaseAudioContext | null = null;
 let master: GainNode;
@@ -309,6 +309,43 @@ export function sand(rate: number, on: boolean) {
   sandGain!.gain.setTargetAtTime(sandLevel, t, 0.05);
 }
 
+// ───────── stone: impacts by energy, and a grinding bed while rocks are being shoved ─────────
+let grindSrc: AudioBufferSourceNode | null = null, grindGain: GainNode | null = null, grindPack: Pack | null = null, grindLevel = 0;
+/** a rock hit something: energy ~ mass x speed^2 */
+export function rockHit(energy: number) {
+  if (!ctx || energy < 0.002) return;
+  const now = ctx.currentTime;
+  if (now - (lastPlayed.rock ?? -9) < 0.07) return;
+  lastPlayed.rock = now;
+  const takes = overrides[pack]?.rock;
+  const buf = takes?.length ? takes[Math.floor(Math.random() * takes.length)] : null;
+  const vol = Math.min(1, Math.sqrt(energy / (pack === 'big' ? 0.25 : pack === 'small' ? 0.12 : 0.05)));
+  if (!buf) { noise(0.25, 160, vol, 'lowpass'); return; }
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  src.playbackRate.value = 0.9 + Math.random() * 0.2 - Math.min(0.15, energy * 0.2);   // bigger hits sound lower
+  const g = ctx.createGain(); g.gain.value = vol * (pack === 'kid' ? 0.6 : 0.95);
+  src.connect(g); g.connect(master); src.start();
+}
+/** call every frame with how hard rocks are being scraped along the ground */
+export function grind(level: number, on: boolean) {
+  if (!ctx) return;
+  if (grindPack !== pack) {
+    if (grindSrc) { try { grindSrc.stop(); } catch { /* */ } }
+    grindSrc = null; grindPack = pack;
+    const buf = overrides[pack]?.grind?.[0];
+    if (buf) {
+      grindSrc = ctx.createBufferSource(); grindSrc.buffer = buf; grindSrc.loop = true;
+      if (!grindGain) { grindGain = ctx.createGain(); grindGain.gain.value = 0; grindGain.connect(master); }
+      grindSrc.connect(grindGain); grindSrc.start();
+    }
+  }
+  if (!grindGain) return;
+  const want = on ? Math.min(pack === 'kid' ? 0.35 : 0.7, level * (pack === 'big' ? 2.2 : 3)) : 0;
+  grindLevel += (want - grindLevel) * (want > grindLevel ? 0.3 : 0.08);
+  grindGain.gain.setTargetAtTime(grindLevel, ctx.currentTime, 0.05);
+  if (grindSrc) grindSrc.playbackRate.setTargetAtTime(0.85 + Math.min(0.3, level), ctx.currentTime, 0.1);
+}
+
 // ───────── one-shots ─────────
 
 function env(g: GainNode, t: number, a: number, peak: number, hold: number, rel: number) {
@@ -374,6 +411,8 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     reverse: () => voice(330, 360, 0.16, 'i', 0.12),
     engine: () => {},
     struggle: () => {},
+    rock: () => noise(0.25, 160, 0.9, 'lowpass'),
+    grind: () => {},
     tip: () => voice(320, 560, 0.45, 'i', 0.18),                            // "wheee"
     place: () => voice(150, 100, 0.12, 'u', 0.25),                          // "dunk"
   },
@@ -390,6 +429,8 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     reverse: () => beep(2600, 0.25, 0.035, 'sine'),
     engine: () => {},
     struggle: () => {},
+    rock: () => noise(0.25, 160, 0.9, 'lowpass'),
+    grind: () => {},
   },
   big: {
     shift: () => { noise(0.12, 160, 0.9, 'lowpass'); noise(0.25, 5200, 0.12, 'highpass', 0.7, 0.05); }, // clunk + air "psst"
@@ -404,6 +445,8 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     reverse: () => beep(1000, 0.45, 0.07, 'square'),
     engine: () => {},
     struggle: () => {},
+    rock: () => noise(0.25, 160, 0.9, 'lowpass'),
+    grind: () => {},
   },
 };
 

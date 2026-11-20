@@ -65,6 +65,12 @@ export class SkidSteer extends Tracked {
 
   protected onPlace() { this.fill = 0; this.held = null; this.lift = 0.15; this.curl = 0.4; this.tipped = 0; this.noseDives = 0; this.risk = 0; this.load = 0; }
 
+  /** short wheelbase, and a raised load makes it tippy sideways too */
+  protected tipLimits() {
+    const top = this.lift * ((this.held ? 1 : this.fill / CAP) * 0.18 + 0.04);
+    return { roll: 0.55 - top, pitch: 0.62 - top };
+  }
+
   /** world position of the bucket lip and its height above our ground */
   bucketWorld() {
     const f = 0.55 + this.lift * 0.2;

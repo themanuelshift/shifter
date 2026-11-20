@@ -76,6 +76,12 @@ export class Truck extends Tracked {
   /** bed load including rocks, 0..1 */
   get loadFrac() { return Math.min(1, (this.fill + this.bedRocks.length * ROCK_VOL) / this.cap); }
 
+  /** a loaded or tipped-up bed is top-heavy */
+  protected tipLimits() {
+    const top = this.loadFrac * 0.12 + this.tip * 0.25;
+    return { roll: 0.52 - top, pitch: 0.66 - top * 0.6 };
+  }
+
   /** height of the bed rim if (x,z) is over the bed, for the excavator's carry height */
   bedTop(x: number, z: number): number | null {
     const { f, l } = this.toLocal(x, z);
@@ -90,8 +96,20 @@ export class Truck extends Tracked {
     if (y < this.groundY + this.by) return 0;
     const take = Math.max(0, Math.min(vol, this.cap - this.fill - this.bedRocks.length * ROCK_VOL));
     this.fill += take;
-    return take;
+    // heaped full: the rest rolls off the load and spills over the side boards
+    const over = vol - take;
+    if (over > 1e-7) {
+      const side = l >= 0 ? 1 : -1;
+      const fc = Math.max(this.bf0 + 0.1, Math.min(this.bf1 - 0.1, f));
+      const a = this.local(fc, side * (this.bhw + 0.22)), b = this.local(fc, -side * (this.bhw + 0.22));
+      const okA = this.spread(a.x, a.z, 0.2, over * 0.7), okB = this.spread(b.x, b.z, 0.2, over * 0.3);
+      if (okA || okB) this.emitAt('tip', { x: a.x, y: this.groundY + this.by + 0.2, z: a.z }, over);
+      this.spilled += over;
+    }
+    return vol;
   }
+  /** sand that's gone over the side because the bed was full */
+  spilled = 0;
 
   /** excavator swinging a rock over the bed */
   catchRock(x: number, z: number, y: number, rock: Rock) {
