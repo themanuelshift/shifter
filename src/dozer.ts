@@ -13,11 +13,14 @@ export const DOZER_GEARS: DozerGear[] = [
 
 const WID = 0.7, LEN = 1.0;
 const BLADE_F0 = 0.52, BLADE_F1 = 0.68, DEPOSIT_F1 = 0.9, BLADE_W = 0.86;
+const PILE_MAX = 0.34; // tallest the windrow in front of the blade gets before it spills round the ends
 
 export type BladeMode = 'float' | 'cut' | 'raise';
 
 export class Dozer extends Tracked {
   readonly kind = 'dozer';
+  readonly title = 'Toy Dozer';
+  readonly icon = '🚜';
   readonly gears = DOZER_GEARS;
   readonly meterLabel = 'LOAD';
   blade: BladeMode = 'float';
@@ -118,8 +121,31 @@ export class Dozer extends Tracked {
     this.emitAt('cut', { x: lip.x, y: bottom + 0.12, z: lip.z }, carry);
     this.forCells(BLADE_F0 - 0.1, BLADE_F1 + 0.05, -BLADE_W / 2 - 0.2, -BLADE_W / 2, k => sides.push(k));
     this.forCells(BLADE_F0 - 0.1, BLADE_F1 + 0.05, BLADE_W / 2, BLADE_W / 2 + 0.2, k => sides.push(k));
+    // The pile in front of the blade can only get so tall before it rolls off the ends.
+    // Pour into the cells ahead up to that height, overflow round the blade ends, and whatever
+    // still won't fit stays on the blade — which shows up as load and stalls you against a wall.
+    let tallest = 0;
+    for (const k of ahead) tallest = Math.max(tallest, h[k]);
+    const top = Math.max(bottom + PILE_MAX, tallest);
     const sp = sides.length ? Math.min(0.6, spill) : 0;
-    for (const k of ahead) h[k] += (carry * (1 - sp)) / ahead.length;
-    for (const k of sides) h[k] += (carry * sp) / sides.length;
+    let rest = pour(h, ahead, carry * (1 - sp), top);
+    rest = pour(h, sides, carry * sp + rest, top + 0.05);
+    if (rest > 1e-6) {
+      const strip: number[] = [];
+      this.forCells(BLADE_F0, BLADE_F1, -BLADE_W / 2, BLADE_W / 2, k => strip.push(k));
+      if (strip.length) for (const k of strip) h[k] += rest / strip.length;
+      else for (const k of ahead) h[k] += rest / ahead.length;
+    }
   }
+}
+
+/** fill cells toward a ceiling, evenly by available room; returns what didn't fit */
+function pour(h: Float32Array, cells: number[], amt: number, ceiling: number) {
+  if (amt <= 0 || !cells.length) return amt;
+  let room = 0;
+  for (const k of cells) room += Math.max(0, ceiling - h[k]);
+  if (room <= 1e-6) return amt;
+  const f = Math.min(1, amt / room);
+  for (const k of cells) h[k] += Math.max(0, ceiling - h[k]) * f;
+  return amt - room * f;
 }

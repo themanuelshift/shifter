@@ -7,11 +7,13 @@ export interface Gear { name: string; speed: number; climb: number; turn: number
 export interface Cam { fwd: THREE.Vector2; right: THREE.Vector2 }
 
 /** things that happened this frame, for particles / sound / shake (drained by main) */
-export interface FxEvent { type: 'cut' | 'shift' | 'stall' | 'dig' | 'dump'; x: number; y: number; z: number; a: number; dx: number; dz: number }
+export interface FxEvent { type: 'cut' | 'shift' | 'stall' | 'dig' | 'dump' | 'horn' | 'tip'; x: number; y: number; z: number; a: number; dx: number; dz: number }
 
 /** Shared tracked-vehicle behaviour: gears, tank/screen steering, terrain following, burial. */
 export abstract class Tracked {
-  abstract readonly kind: 'dozer' | 'excavator';
+  abstract readonly kind: 'dozer' | 'excavator' | 'truck';
+  abstract readonly title: string;
+  abstract readonly icon: string;
   abstract readonly gears: Gear[];
   abstract readonly meterLabel: string;
   pos = new THREE.Vector2();
@@ -40,6 +42,10 @@ export abstract class Tracked {
   readonly mesh = new THREE.Group();
   protected body = new THREE.Group();
   protected hull = 0.32;
+  /** multiplies the gear's climb limit (a loaded truck climbs worse) */
+  protected climbMul = 1;
+  /** other machines on the job, for collisions */
+  others: () => Tracked[] = () => [];
   protected footprint: number[][] = [[0.5, 0.4], [0.5, -0.4], [-0.5, 0.35], [-0.5, -0.35], [0, 0.36], [0, -0.36]];
 
   constructor(protected t: Terrain) {
@@ -81,10 +87,18 @@ export abstract class Tracked {
     return { mid: (F + R) / 2, slope: clamp((F - R) / 0.5, -1.2, 1.2) };
   }
 
+  /** rough body shape for machine-vs-machine bumps: two circles along the heading */
+  hits(x: number, z: number) {
+    const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    for (const f of [-0.33, 0.33]) if (Math.hypot(x - (this.pos.x + s * f), z - (this.pos.y + c * f)) < 0.42) return true;
+    return false;
+  }
+
   protected footprintClear(x: number, z: number, h: number) {
     for (const [f, l] of this.footprint) {
       const p = this.local(f, l, x, z, h);
       if (this.t.isSolidAt(p.x, p.z)) return false;
+      for (const o of this.others()) if (o !== this && o.hits(p.x, p.z)) return false;
     }
     return true;
   }
@@ -140,7 +154,7 @@ export abstract class Tracked {
       const front = this.local(Math.sign(step) * 0.5, 0, nx, nz);
       const back = this.local(-Math.sign(step) * 0.5, 0, nx, nz);
       const rise = this.t.heightAt(front.x, front.z) - this.t.heightAt(back.x, back.z);
-      if (!this.footprintClear(nx, nz, this.heading) || rise > g.climb) {
+      if (!this.footprintClear(nx, nz, this.heading) || rise > g.climb * this.climbMul) {
         this.blocked = true;
         this.v *= -0.15;
         this.squash = Math.max(this.squash, 0.6);

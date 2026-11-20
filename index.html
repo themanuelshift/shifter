@@ -31,6 +31,10 @@
   #hudHint { bottom: 16px; right: 16px; text-align: right; font-size: 13px; font-weight: 800; color: var(--paper); text-shadow: 1px 1px 0 var(--ink); line-height: 1.5; }
   #hudMsg { top: 38%; left: 50%; transform: translate(-50%, -50%); font-family: 'Bungee'; font-size: 44px; color: var(--hv); text-shadow: 4px 4px 0 var(--ink); text-align: center; opacity: 0; transition: opacity .2s; white-space: nowrap; }
   #hudMsg small { display: block; font-family: 'Nunito'; font-size: 18px; color: var(--paper); text-shadow: 2px 2px 0 var(--ink); }
+  #crew { top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+  #crew .chip { background: rgba(255,246,227,.85); border: 3px solid var(--ink); border-radius: 20px; padding: 4px 12px; font-weight: 800; font-size: 14px; opacity: .6; }
+  #crew .chip.on { background: var(--hv); opacity: 1; box-shadow: 3px 3px 0 var(--ink); }
+  #crew .chip.key { opacity: .9; background: var(--ink); color: var(--paper); border-color: var(--ink); font-size: 12px; }
   #toast { top: 80px; left: 50%; transform: translateX(-50%); background: var(--hv); border: 3px solid var(--ink); border-radius: 10px; padding: 8px 16px; font-weight: 800; box-shadow: 4px 4px 0 var(--ink); opacity: 0; transition: opacity .3s; }
   .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(35,28,18,.55); backdrop-filter: blur(3px); }
   .overlay.show { display: flex; }
@@ -60,6 +64,7 @@
 <body>
   <div id="hudTop" class="hud"><h2 id="lvlName"></h2><div id="goals"></div><div id="sticksHud" class="goal"></div></div>
   <div id="hudTimer" class="hud">0:00</div>
+  <div id="crew" class="hud"></div>
   <div id="hudGear" class="hud">
     <div><div class="gearbox" id="gearbox"><b>1</b><b>2</b><b>3</b></div><div class="gearlabel">TORQUE ◀ SHIFT ▶ SPEED</div></div>
     <div class="meters">

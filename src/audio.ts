@@ -49,6 +49,16 @@ export const sfx = {
   clunk: () => noiseBurst(0.15, 300, 0.8),
   stall: () => { noiseBurst(0.4, 120, 1.0); noiseBurst(0.2, 900, 0.3); },
   plop: (v = 0.3) => noiseBurst(0.12, 700, v),
+  horn: () => {
+    if (!ctx) return;
+    [0, 0.16].forEach(dt => {
+      const o = ctx!.createOscillator(), g = ctx!.createGain(), f = ctx!.createBiquadFilter();
+      o.type = 'square'; o.frequency.value = 520; f.type = 'lowpass'; f.frequency.value = 1400;
+      const t = ctx!.currentTime + dt;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.09, t + 0.01); g.gain.setValueAtTime(0.09, t + 0.11); g.gain.linearRampToValueAtTime(0, t + 0.13);
+      o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 0.15);
+    });
+  },
   slide: (amt: number) => noiseBurst(0.25, 500, Math.min(0.25, amt * 0.4)),
   win: () => {
     if (!ctx) return;

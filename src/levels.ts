@@ -16,6 +16,8 @@ export interface Level {
   goals: Goal[];
   build: (t: Terrain) => void;
   machine?: 'dozer' | 'excavator';
+  /** several machines on one job (Tab switches); overrides machine/spawn */
+  crew?: { kind: 'dozer' | 'excavator' | 'truck'; x: number; z: number; heading: number }[];
   /** popsicle sticks you can plant as retaining walls */
   sticks?: number;
   /** buried toys revealed by digging */
@@ -49,7 +51,7 @@ export const LEVELS: Level[] = [
     blurb: "Little brother dug a ditch right across the toy car road. Push the big pile in and bridge it.",
     tier: 'Sandbox',
     needXp: 0,
-    par: 85,
+    par: 95,
     spawn: { x: -4.6, z: 1.4, heading: Math.PI / 2 },
     walls: frame(),
     goals: [{ type: 'fill', x0: -0.5, z0: -1.1, x1: 0.5, z1: 1.1, target: 0.42, label: 'Fill the ditch' }],
@@ -137,6 +139,31 @@ export const LEVELS: Level[] = [
       t.shape((x, z) => {
         if (Math.abs(x) < 0.7 && Math.abs(z) < 0.7) return 0.3 + noise(x, z) * 0.5;
         return 0.45 + noise(x, z) + mound(x, z, -2.6, 1.4, 1.8, 0.9) + mound(x, z, 2.4, 2.4, 1.4, 0.6);
+      }),
+  },
+  {
+    id: 'haul',
+    title: 'Haul Day',
+    blurb: "Mom wants the sand pile moved to the planter across the yard. Too far to carry in a bucket — load the truck, drive it over and tip it in. Tab swaps machines.",
+    tier: 'Sandbox',
+    needXp: 180,
+    par: 170,
+    spawn: { x: -2.6, z: -1.2, heading: Math.PI * 1.2 },
+    crew: [
+      { kind: 'excavator', x: -2.6, z: -1.2, heading: Math.PI * 1.2 },
+      { kind: 'truck', x: -1.3, z: -2.6, heading: Math.PI * 0.5 },
+    ],
+    walls: [...frame(),
+      { x0: 2.5, z0: 2.5, x1: 4.3, z1: 2.6, h: 0.5, kind: 'stick' },
+      { x0: 2.5, z0: 4.2, x1: 4.3, z1: 4.3, h: 0.5, kind: 'stick' },
+      { x0: 4.2, z0: 2.5, x1: 4.3, z1: 4.3, h: 0.5, kind: 'stick' },
+      { x0: 2.5, z0: 2.5, x1: 2.6, z1: 2.85, h: 0.5, kind: 'stick' },
+      { x0: 2.5, z0: 3.95, x1: 2.6, z1: 4.3, h: 0.5, kind: 'stick' }],
+    goals: [{ type: 'fill', x0: 2.7, z0: 2.7, x1: 4.1, z1: 4.1, target: 0.44, label: 'Fill the planter' }],
+    build: t =>
+      t.shape((x, z) => {
+        if (x > 2.55 && x < 4.25 && z > 2.55 && z < 4.25) return 0.22 + noise(x, z) * 0.4;
+        return 0.4 + noise(x, z) + mound(x, z, -3.9, -3.3, 2.2, 1.0);
       }),
   },
 ];

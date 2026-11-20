@@ -6,6 +6,7 @@ export interface Frame {
   moveX: number; moveY: number;   // screen space, y up (gamepad: screen-relative steering)
   tank: boolean; throttle: number; turn: number; // keyboard: W/S throttle, A/D turn
   build: boolean; // toggle stick-placing mode (edge)
+  swap: boolean;  // switch to the next machine on the job (edge)
   cut: boolean; raise: boolean;
   gearUp: boolean; gearDown: boolean; // edge-triggered
   reset: boolean; pause: boolean; confirm: boolean;
@@ -66,6 +67,7 @@ export function poll(): Frame {
     gearDown: took('KeyQ'),
     reset: took('KeyR'),
     build: took('KeyF'),
+    swap: took('Tab'),
     pause: took('Escape'),
     confirm: took('Enter'),
     zoom: wheel,
@@ -74,7 +76,7 @@ export function poll(): Frame {
     aimX: 0, aimY: 0,
   };
   mMoved = false;
-  for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'KeyF', 'Escape', 'Enter'].includes(c)) pressed.delete(c);
+  for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'KeyF', 'Tab', 'Escape', 'Enter'].includes(c)) pressed.delete(c);
   wheel = 0;
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -91,6 +93,7 @@ export function poll(): Frame {
     if (edge(4)) f.gearDown = true;  // LB
     if (edge(3)) f.reset = true;     // Y
     if (edge(2)) f.build = true;     // X
+    if (edge(8)) f.swap = true;      // Back / View
     if (edge(9)) f.pause = true;     // Start
     if (edge(0)) f.confirm = true;
     f.aimX = dz(p.axes[2] ?? 0); f.aimY = -dz(p.axes[3] ?? 0);

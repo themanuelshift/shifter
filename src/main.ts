@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Dozer } from './dozer';
 import { Excavator } from './excavator';
+import { Truck } from './truck';
 import { Tracked } from './machine';
 import { Particles } from './fx';
 import { Sticks } from './sticks';
@@ -58,9 +59,23 @@ function solidTop(x: number, z: number): number | null {
   return terrain.solid[k] ? wallTop[k] : null;
 }
 const dozer = new Dozer(terrain);
-const excavator = new Excavator(terrain, solidTop);
-scene.add(dozer.mesh, excavator.mesh);
+const truck = new Truck(terrain);
+const excavator = new Excavator(terrain, (x, z) => solidTop(x, z) ?? (crew.includes(truck) ? truck.bedTop(x, z) : null));
+excavator.catcher = (x, z, y, vol) => (crew.includes(truck) ? truck.catchLoad(x, z, y, vol) : 0);
+scene.add(dozer.mesh, excavator.mesh, truck.mesh);
+const ALL: Tracked[] = [dozer, excavator, truck];
+let crew: Tracked[] = [dozer];
+for (const mc of ALL) mc.others = () => crew;
 let m: Tracked = dozer;
+const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: false, swap: false, cut: false, raise: false,
+  gearUp: false, gearDown: false, reset: false, pause: false, confirm: false, zoom: 0, usingPad: false,
+  mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0 };
+const byKind = { dozer, excavator, truck } as const;
+function crewHud() {
+  $('crew').innerHTML = crew.length > 1
+    ? crew.map(c => `<span class="chip ${c === m ? 'on' : ''}">${c.icon} ${c.title.replace('Toy ', '')}</span>`).join('') + `<span class="chip key">Tab / View ⇄</span>`
+    : '';
+}
 
 // excavator aim reticle
 const reticle = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.22, 24), new THREE.MeshBasicMaterial({ color: 0x47c4ff, transparent: true, opacity: 0.85, depthTest: false }));
@@ -251,9 +266,12 @@ function startLevel(l: Level) {
     }
   });
   buildLevelVisuals(l);
-  m = l.machine === 'excavator' ? excavator : dozer;
-  dozer.mesh.visible = m === dozer; excavator.mesh.visible = m === excavator;
-  m.place(l.spawn.x, l.spawn.z, l.spawn.heading);
+  const spec = l.crew ?? [{ kind: l.machine ?? 'dozer', ...l.spawn }];
+  crew = spec.map(c => byKind[c.kind]);
+  for (const mc of ALL) mc.mesh.visible = crew.includes(mc);
+  spec.forEach((c, i) => crew[i].place(c.x, c.z, c.heading));
+  m = crew[0];
+  crewHud();
   aimOffset.set(Math.sin(l.spawn.heading) * 1.2, Math.cos(l.spawn.heading) * 1.2);
   aim.set(l.spawn.x + aimOffset.x, 0, l.spawn.z + aimOffset.y);
   $('meterLabel').textContent = m.meterLabel;
@@ -326,6 +344,7 @@ function win() {
   if (level.id === 'dino') tryAward('paleontologist');
   if (level.id === 'court') tryAward('over_wall');
   if (sticks.placed.length) tryAward('engineer');
+  if (crew.includes(truck) && crew.includes(excavator) && truck.dumped > 0) tryAward('teamwork');
   if (st === 3) tryAward('three_star');
   store(save);
   const idx = LEVELS.indexOf(level);
@@ -367,7 +386,7 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 const MACHINES = [
   { name: 'Toy Dozer', icon: '🚜', need: 0, note: 'Pushes. Blade cuts & grades.' },
   { name: 'Toy Excavator', icon: '🦾', need: 80, note: 'Digs deep, lifts over walls. Aim with the mouse / right stick.' },
-  { name: 'Toy Dump Truck', icon: '🚚', need: 250, note: 'Hauls a load across the box. Coming soon.' },
+  { name: 'Toy Dump Truck', icon: '🚚', need: 180, note: 'Hauls what the excavator loads. Lift tips the bed; the action button honks.' },
 ];
 
 function openMenu() {
@@ -400,6 +419,7 @@ function openMenu() {
       <div><b>Dozer:</b> <kbd>Space</kbd>/<kbd>LMB</kbd>/RT cut · <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT lift · nothing = grade flat</div>
       <div><b>Excavator:</b> aim with mouse / right stick · <kbd>LMB</kbd>/RT scoop · <kbd>RMB</kbd>/LT dump</div>
       <div><kbd>Q</kbd> <kbd>E</kbd> / LB RB — shift: work in 1st, travel in 3rd. 3rd stalls &amp; digs weak!</div>
+      <div><b>Dump truck:</b> <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT tip the bed · <kbd>Space</kbd>/RT honk · <kbd>Tab</kbd>/View switch machine</div>
       <div><kbd>F</kbd> / X — popsicle sticks: plant retaining walls (Q/E rotate, click to plant or pick up)</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
     </div>`;
@@ -410,8 +430,11 @@ function openMenu() {
 }
 
 // ---------- juice ----------
-let exhaustT = 0;
+const exhaustT = new Map<Tracked, number>();
 function juice(dt: number) {
+  for (const mc of crew) juiceFor(mc, dt);
+}
+function juiceFor(m: Tracked, dt: number) {
   for (const e of m.fx) {
     if (e.type === 'cut') {
       if (Math.random() < e.a * 25) fx.clods(e.x, e.y, e.z, 1, e.dx, e.dz, 0.9);
@@ -430,21 +453,28 @@ function juice(dt: number) {
         vx: (Math.random() - 0.5) * 0.3, vy: -0.4, vz: (Math.random() - 0.5) * 0.3, size: 0.03 + Math.random() * 0.03,
         life: 1.2, gravity: 5, drag: 0.2, grow: 0, ground: true, color: 0xd9b57a });
       if (Math.random() < 0.15) { const gy = terrain.heightAt(e.x, e.z); fx.dust(e.x, gy, e.z, 2, 0.6); sfx.plop(0.15); }
+    } else if (e.type === 'tip') {
+      fx.clods(e.x, e.y, e.z, 1, -e.dx, -e.dz, 0.5);
+      if (Math.random() < 0.25) { const gy = terrain.heightAt(e.x, e.z); fx.dust(e.x, gy, e.z, 2, 0.7); sfx.plop(0.2); }
+    } else if (e.type === 'horn') {
+      sfx.horn();
     }
   }
   m.fx.length = 0;
 
   // exhaust: steady puffs that thicken with revs and load
   const load = m === dozer ? dozer.load : 0;
-  exhaustT += dt * (1.5 + m.rpm * 9 + load * 5);
-  if (exhaustT > 1) { exhaustT = 0; const p = m.stackWorld(); fx.smoke(p.x, p.y, p.z, load > 1 ? 0.6 : 0); }
+  const et = (exhaustT.get(m) ?? 0) + dt * (1.5 + m.rpm * 9 + load * 5);
+  exhaustT.set(m, et > 1 ? 0 : et);
+  if (et > 1) { const p = m.stackWorld(); fx.smoke(p.x, p.y, p.z, load > 1 ? 0.6 : 0); }
 
   // tracks: kick up a little dust and stamp tread marks into the sand
   const sp = Math.abs(m.v);
   if (sp > 0.02) {
     const s = Math.sin(m.heading), c = Math.cos(m.heading);
-    for (const l of [0.27, -0.27]) {
-      for (const f of [-0.42, -0.21, 0, 0.21, 0.42]) for (const dl of [-0.06, 0.06]) {
+    const wheeled = m === truck;
+    for (const l of wheeled ? [0.36, -0.36] : [0.27, -0.27]) {
+      for (const f of wheeled ? [0.5, -0.28, -0.58] : [-0.42, -0.21, 0, 0.21, 0.42]) for (const dl of wheeled ? [0] : [-0.06, 0.06]) {
         const x = m.pos.x + s * f + c * (l + dl), z = m.pos.y + c * f - s * (l + dl);
         const i = Math.round(terrain.gi(x)), j = Math.round(terrain.gi(z));
         if (terrain.inBounds(i, j)) { const k = terrain.idx(i, j); marks[k] = Math.min(1, marks[k] + dt * 6); }
@@ -482,6 +512,11 @@ function frame(now: number) {
     else if (inp.reset) { resets++; startLevel(level); }
     else {
       time += dt;
+      if (inp.swap && crew.length > 1) {
+        m = crew[(crew.indexOf(m) + 1) % crew.length];
+        lastGear = m.gear; sfx.shift(); crewHud();
+        sticks.building = false; sticksHud();
+      }
       // build mode: Q/E (LB/RB) rotate the ghost stick instead of shifting; click/RT plants; RMB/LT cancels
       if (inp.build && sticks.left + sticks.placed.length > 0) { sticks.building = !sticks.building; sticksHud(); sfx.shift(); }
       const cutEdge = inp.cut && !prevCut, raiseEdge = inp.raise && !prevRaise;
@@ -524,19 +559,20 @@ function frame(now: number) {
         else sfx.clunk();
         sticksHud();
       }
+      for (const mc of crew) if (mc !== m) mc.update(dt, IDLE, cam, swamped, null);
       m.update(dt, inp, cam, swamped, m === excavator ? aim : null);
       if (m.gear !== lastGear) { sfx.shift(); lastGear = m.gear; }
       if (m.blocked && !wasBlocked) { sfx.clunk(); shake = Math.max(shake, 0.05); rumble(0.5, 0.2, 120); }
       wasBlocked = m.blocked;
       juice(dt);
       let moved = 0;
-      m.markBlade(terrain.block);
+      if (crew.includes(dozer)) dozer.markBlade(terrain.block); else terrain.block.fill(0);
       for (let i = 0; i < 3; i++) moved += terrain.relax();
       slideAcc += moved;
       if (slideAcc > 0.6) { sfx.slide(slideAcc); slideAcc = 0; }
       measureGoals();
 
-      const br = m.buriedRatio;
+      const br = Math.max(...crew.map(c => c.buriedRatio));
       if (br > 0.5) halfBuried = true;
       if (halfBuried && br < 0.05 && award(save, 'dug_out')) { store(save); toast(`${PATCHES.dug_out.icon} Patch: ${PATCHES.dug_out.name}`); }
       if (br >= 1) { swamped = true; lose(); }
@@ -553,7 +589,8 @@ function frame(now: number) {
   const g = m.gears[m.gear];
   gearEls.forEach((el, i) => el.classList.toggle('on', i === m.gear));
   ($('loadBar').firstElementChild as HTMLElement).style.width = Math.min(100, m.meter * 100) + '%';
-  ($('buryBar').firstElementChild as HTMLElement).style.width = Math.min(100, m.buriedRatio * 100) + '%';
+  ($('buryBar').firstElementChild as HTMLElement).style.width = Math.min(100, Math.max(...crew.map(c => c.buriedRatio)) * 100) + '%';
+  $('meterLabel').textContent = m.meterLabel;
   reticle.visible = state === 'play' && m === excavator && !sticks.building;
   sticks.update(dt);
   if (reticle.visible) {
@@ -566,9 +603,10 @@ function frame(now: number) {
     $('hudTimer').innerHTML = `${fmt(time)}<small>${st}${next ? ` until ${fmt(next)}` : ''}</small>`;
   }
   const ex = m === excavator;
+  const tk = m === truck;
   $('hudHint').innerHTML = (usingPad
-    ? (ex ? 'L-stick drive · R-stick aim · RT scoop · LT dump · LB/RB shift · Y restart' : 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart')
-    : (ex ? 'W/S drive · A/D turn · mouse aim · LMB scoop · RMB dump · Q/E shift · R restart' : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart'))
+    ? (ex ? 'L-stick drive · R-stick aim · RT scoop · LT dump · LB/RB shift · Y restart' : tk ? 'L-stick drive · LT tip bed · RT honk · LB/RB shift · Y restart' : 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart')
+    : (ex ? 'W/S drive · A/D turn · mouse aim · LMB scoop · RMB dump · Q/E shift · R restart' : tk ? 'W/S drive · A/D turn · Shift/RMB tip bed · Space honk · Q/E shift · R restart' : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart'))
     + `<br>gear ${g.name}: ${g.desc}`;
   if (sticks.building) $('hudHint').innerHTML = usingPad
     ? 'BUILDING · R-stick aim · RT plant / pick up · LB/RB rotate · LT or X done'

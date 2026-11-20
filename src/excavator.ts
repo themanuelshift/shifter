@@ -14,16 +14,22 @@ export const EX_GEARS: ExGear[] = [
 
 const CAP = 0.03;               // bucket volume
 const R_MIN = 0.6, R_MAX = 1.9; // reach from machine centre
-const SLEW = 2.2;               // rad/s
+const SLEW = 1.35;              // rad/s
 const DIG_R = 0.2;              // bucket footprint radius
 const PIVOT = new THREE.Vector3(0, 0.42, 0.2);
 const L1 = 1.0, L2 = 0.85;
 
 export class Excavator extends Tracked {
   readonly kind = 'excavator';
+  readonly title = 'Toy Excavator';
+  readonly icon = '🦾';
   readonly gears = EX_GEARS;
   readonly meterLabel = 'BUCKET';
   houseYaw = 0;     // world yaw of the upper house
+  private slewV = 0;
+  /** something that can catch a dump (a truck bed): returns volume accepted */
+  catcher: ((x: number, z: number, y: number, vol: number) => number) | null = null;
+  spilled = 0;
   reach = 1.0;
   bucket = new THREE.Vector3();  // world position of the bucket
   fill = 0;
@@ -101,11 +107,14 @@ export class Excavator extends Tracked {
       const dx = aim.x - this.pos.x, dz = aim.z - this.pos.y;
       const want = Math.atan2(dx, dz);
       const diff = wrap(want - this.houseYaw);
-      this.houseYaw = wrap(this.houseYaw + clamp(diff, -SLEW * dt, SLEW * dt));
+      // heavy house: ramps up to swing speed and eases in, rather than snapping
+      const wantV = clamp(diff * 3, -SLEW, SLEW);
+      this.slewV += clamp(wantV - this.slewV, -4 * dt, 4 * dt);
+      this.houseYaw = wrap(this.houseYaw + this.slewV * dt);
       const dist = Math.hypot(dx, dz);
       this.inReach = dist >= R_MIN - 0.05 && dist <= R_MAX + 0.05;
       const r = clamp(dist, R_MIN, R_MAX);
-      this.reach += clamp(r - this.reach, -2.5 * dt, 2.5 * dt);
+      this.reach += clamp(r - this.reach, -1.3 * dt, 1.3 * dt);
     }
     const bx = this.pos.x + Math.sin(this.houseYaw) * this.reach;
     const bz = this.pos.y + Math.cos(this.houseYaw) * this.reach;
@@ -116,7 +125,7 @@ export class Excavator extends Tracked {
     this.dumping = inp.raise && !swamped && this.fill > 0;
     const carryY = Math.max(surf + 0.35, this.groundY + 0.55);
     const wantY = this.digging ? surf - 0.03 : carryY;
-    const by = this.bucket.y + clamp(wantY - this.bucket.y, -1.6 * dt, 1.6 * dt);
+    const by = this.bucket.y + clamp(wantY - this.bucket.y, -1.0 * dt, 1.0 * dt);
     this.bucket.set(bx, by, bz);
 
     // dig: scoop sand from under the bucket while it's down in the dirt
@@ -130,8 +139,15 @@ export class Excavator extends Tracked {
     }
     if (this.dumping) {
       const amt = Math.min(this.fill, 0.09 * dt);
-      if (this.drop(bx, bz, amt)) { this.fill -= amt; this.emitAt('dump', { x: bx, y: by, z: bz }, amt); }
+      const caught = this.catcher ? this.catcher(bx, bz, by, amt) : 0;
+      if (caught > 0) { this.fill -= caught; this.emitAt('dump', { x: bx, y: by, z: bz }, -caught); }
+      else if (this.drop(bx, bz, amt)) { this.fill -= amt; this.emitAt('dump', { x: bx, y: by, z: bz }, amt); }
       if (this.fill < 1e-5) this.fill = 0;
+    }
+    if (this.fill > 0 && Math.abs(this.v) > 0.7 && !this.dumping) {
+      const slop = Math.min(this.fill, (Math.abs(this.v) - 0.7) * 0.02 * dt);
+      if (this.drop(bx, bz, slop)) { this.fill -= slop; this.spilled += slop; if (Math.random() < 0.3) this.emitAt('dump', { x: bx, y: by, z: bz }, slop); }
+      this.hint = 'Sand is slopping out of the bucket — slow down, or load a truck';
     }
     if (inp.cut && this.fill >= CAP) this.hint = 'Bucket full — swing and dump (Shift / RMB / LT)';
     if (inp.cut && overWall) this.hint = "Can't dig through a wall";
