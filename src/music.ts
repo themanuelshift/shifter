@@ -219,6 +219,41 @@ const guitar = (power: boolean, lvl: number, drive = power ? 22 : 10): Inst => (
     }
   };
 };
+/** 90s alt-rock instruments */
+const funkBass: Inst = (c, out) => {
+  const drive = shaper(c, 2, gain(c, out, 0.45));
+  return (t, ev, spb) => {
+    for (const m of ev.midi) {
+      const f = hz(m), len = ev.dur * spb;
+      const g = gain(c, drive);
+      const end = ev.mute ? ad(g, t, 0.35 * ev.vel, 0.002, 0.07) : ar(g, t, 0.5 * ev.vel, 0.003, t + len * 0.9, 0.05);
+      const lp = filt(c, 'lowpass', 2600, 3, g); lp.frequency.setValueAtTime(2600, t); lp.frequency.exponentialRampToValueAtTime(500, t + 0.18);
+      osc(c, 'sawtooth', f, t, end, lp); osc(c, 'square', f, t, end, gain(c, lp, 0.35)); osc(c, 'sine', f, t, end, gain(c, g, 0.7));
+    }
+  };
+};
+/** choppy funk/wah guitar: light crunch, a bandpass that sweeps open on every stroke */
+const wahGtr = (lvl: number): Inst => (c, out) => {
+  const amp = shaper(c, 5, filt(c, 'lowpass', 4500, 0.7, gain(c, out, lvl)));
+  return (t, ev, spb) => {
+    const len = ev.dur * spb;
+    const bp = filt(c, 'bandpass', 450, 3.5, amp);
+    bp.frequency.setValueAtTime(450, t); bp.frequency.exponentialRampToValueAtTime(1900, t + Math.min(0.18, len));
+    const g = gain(c, bp);
+    const end = ev.mute ? ad(g, t, 0.7 * ev.vel, 0.001, 0.06) : ar(g, t, 0.6 * ev.vel, 0.003, t + len * 0.9, 0.05);
+    for (const m of ev.midi) { osc(c, 'sawtooth', hz(m), t, end, g, -4); osc(c, 'sawtooth', hz(m), t, end, g, 5); }
+  };
+};
+/** drawbar organ with a leslie-ish wobble */
+const organ: Inst = (c, out) => {
+  const trem = gain(c, out, 0.75);
+  osc(c, 'sine', 5.8, c.currentTime, c.currentTime + 3600, gain(c, trem.gain, 0.25));
+  return (t, ev, spb) => {
+    const g = gain(c, filt(c, 'lowpass', 3500, 0.7, trem));
+    const end = ar(g, t, 0.12 * ev.vel, 0.02, t + ev.dur * spb * 0.97, 0.1);
+    for (const m of ev.midi) for (const [h, a] of [[1, 1], [2, 0.7], [3, 0.5], [4, 0.35], [6, 0.2]]) osc(c, 'sine', hz(m) * h, t, end, gain(c, g, a / ev.midi.length ** 0.5));
+  };
+};
 const metalBass: Inst = (c, out) => {
   const drive = shaper(c, 3, filt(c, 'lowpass', 750, 0.7, gain(c, out, 0.5)));
   return (t, ev, spb) => {
@@ -322,6 +357,52 @@ const PUNK: TrackDef = {
   ],
 };
 
+// teenage, take 3: mid-90s alt-rock in E dorian / G, 104 bpm. Quiet tense verse (busy funk bass, choppy wah,
+// ghost-note drums), loud crunchy chorus (power chords, angsty lead, organ when working hard).
+const ALT_V = { Em: 'E3+B3+D4+G4', C: 'C3+G3+B3+E4', D: 'D3+A3+D4+F#4' };
+const wahBar = (ch: string) => `. . ${ch}! . ${ch} - . ${ch}! . . ${ch}! . ${ch} - . ${ch}!`;
+const ALT_VERSE_CH = [ALT_V.Em, ALT_V.Em, ALT_V.C, ALT_V.D];
+const ALT_BASS_V = [
+  'E2 - . E2! . E2 G2 . A2 . B2! . D3 . B2 A2', 'E2 - . E2! . E2 G2 . A2 . B2 . E3! D3 B2 G2',
+  'C2 - . C2! . C2 E2 . G2 . C3! . B2 . G2 E2', 'D2 - . D2! . D2 F#2 . A2 . D3 . C3 B2 A2 F#2',
+].join(' | ');
+const ALT_BASS_C = [
+  'G2 - G2 - G2 - D3 - G2 - G2 - B2 - D3 -', 'D2 - D2 - D2 - A2 - D2 - D2 - F#2 - A2 -',
+  'A2 - A2 - A2 - E3 - A2 - A2 - C3 - E3 -', 'C3 - C3 - C3 - G2 - C3 - B2 - A2 - G2 -',
+  'G2 - G2 - G2 - D3 - G2 - G2 - B2 - D3 -', 'D2 - D2 - D2 - A2 - D2 - D2 - F#2 - A2 -',
+  'A2 - A2 - A2 - E3 - A2 - A2 - C3 - E3 -', 'C3 - C3 - C3 - G2 - D3 - - - D2 - D2 -',
+].join(' | ');
+const ALT_CH_C = ['G2', 'D3', 'A2', 'C3'];
+const ALT_GTR_C = [...ALT_CH_C, ...ALT_CH_C].map((r, i) => i === 7 ? `C3 - - - - - ${r} - D3 - - - D3 - D3 -` : `${r} - - - - - ${r} - - - ${r} - ${r} - - -`).join(' | ');
+const ALT_LEAD = [
+  '. . E4 G4 A4 - G4 E4', 'D4 - E4 - - - . .', '. . E4 G4 A4 - B4 A4', 'G4 - E4 - - - . .',
+  '. . E4 G4 A4 - G4 E4', 'D4 - E4 - - - . .', '. . G4 A4 B4 - D5 B4', 'A4 - - - B4 - - -',
+  'B4 - D5 - E5 D5 B4 -', 'A4 - - - F#4 A4 B4 A4', 'C5 - - - B4 A4 G4 A4', 'G4 - - - E4 - - -',
+  'B4 - D5 - E5 D5 G5 -', 'F#5 - E5 D5 - - A4 B4', 'C5 - E5 - D5 C5 B4 A4', 'G4 - - - A4 - B4 -',
+].join(' | ');
+const ALT_ORGAN = rep(`${ALT_V.Em} - - - | ${ALT_V.Em} - - - | ${ALT_V.C} - - - | ${ALT_V.D} - - -`, 2) + ' | ' +
+  rep('G3+B3+D4 - - - | F#3+A3+D4 - - - | E3+A3+C4 - - - | E3+G3+C4 - - -', 2);
+const ALT: TrackDef = {
+  name: 'teenage', level: 0.3, bpm: 104, bars: 16, parts: [
+    { inst: funkBass, group: 'core', div: 4, notes: rep(ALT_BASS_V, 2) + ' | ' + ALT_BASS_C },
+    { inst: wahGtr(0.45), group: 'core', div: 4, notes: rep(ALT_VERSE_CH.map(wahBar).join(' | '), 2) + ' | ' + silent(8, 4) },
+    { inst: guitar(true, 0.3, 9), group: 'core', div: 4, notes: silent(8, 4) + ' | ' + ALT_GTR_C },
+    { inst: guitar(false, 0.22, 5), group: 'core', div: 2, notes: ALT_LEAD },
+    { inst: organ, group: 'hype', div: 1, notes: ALT_ORGAN },
+    { inst: kick({ f0: 150, f1: 48, d: 0.22, lvl: 1.2, click: 0.25 }), group: 'drums', div: 4,
+      notes: rep('X . . . . . . x . . X . . . . .', 8) + ' | ' + rep('X . . . . . X . X . X . . . . .', 8) },
+    { inst: snare(1.4), group: 'drums', div: 4,
+      notes: rep('. . . . X . . o . o . . X . . o', 7) + ' | . . . . X . . o . o . . X X X X | ' + rep('. . . . X . . . . . . . X . . .', 7) + ' | . . . . X . . . X . X . X X X X' },
+    { inst: hit({ type: 'highpass', f: 8000, q: 0.7, d: 0.04, lvl: 0.9 }), group: 'drums', div: 4,
+      notes: rep('x o x o x o x o x o x o x o x o', 8) + ' | ' + rep('. . . . . . . . . . . . . . . .', 8) },
+    { inst: hit({ type: 'highpass', f: 6000, q: 0.6, d: 0.35, lvl: 0.4 }), group: 'drums', div: 2,
+      notes: rep('. . . . . . . .', 8) + ' | ' + rep('x x x x x x x x', 8) },
+    { inst: hit({ type: 'highpass', f: 4500, q: 0.5, d: 1.5, lvl: 0.32 }), group: 'drums', div: 1,
+      notes: 'X . . . | ' + rep('. . . .', 7) + ' | ' + rep('X . . . | . . . .', 4) },
+    { inst: hit({ type: 'highpass', f: 7000, q: 0.7, d: 0.22, lvl: 0.3 }), group: 'hype', div: 4, notes: rep('. . . . . . x . . . . . . . x .', 16) },
+  ],
+};
+
 // adult: headbanger metal in drop-B (written in E, played tr -5), 120 bpm — big riff, huge backbeat, guitar up front.
 const TUNE = -5;
 const RA = [
@@ -359,10 +440,10 @@ const MET: TrackDef = {
 };
 
 /** for offline balance checks: render only part #solo of each track */
-export const musicDebug = { solo: -1, teen: 'punk' as 'punk' | '80s' };
+export const musicDebug = { solo: -1, teen: 'alt' as 'alt' | 'punk' | '80s' };
 
-/** Backyard: pop-punk by default; the 80s synth-pop take (POP) is kept as an alternative */
-const trackFor = (id: TierId) => id === 'Sandbox' ? KID : id === 'Backyard' ? (musicDebug.teen === '80s' ? POP : PUNK) : MET;
+/** Backyard: 90s alt-rock by default; the pop-punk (PUNK) and 80s synth-pop (POP) takes are kept as alternatives */
+const trackFor = (id: TierId) => id === 'Sandbox' ? KID : id === 'Backyard' ? { alt: ALT, punk: PUNK, '80s': POP }[musicDebug.teen] : MET;
 
 // ---------- engine ----------
 const LOOKAHEAD = 0.3, FADE = 1.5;
