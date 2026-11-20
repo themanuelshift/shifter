@@ -46,5 +46,12 @@
   "rock",
   "rock_2",
   "grind"
+ ],
+ "wagon": [
+  "engine",
+  "clunk",
+  "tip",
+  "horn",
+  "load"
  ]
 }

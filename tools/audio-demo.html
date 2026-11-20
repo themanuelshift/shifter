@@ -5,7 +5,7 @@ window.AUDIO_BASE = '/audio/';
 window.renderPack = async (pack) => {
   const SR = 44100, LEN = 9;
   const oc = new OfflineAudioContext(1, SR * LEN, SR);
-  A.attachContext(oc); A.setPack(pack); A.setVoicePitch(window.voicePitch ?? 1);
+  A.attachContext(oc); A.setPack(pack); A.setVoicePitch(window.voicePitch ?? 1); A.setVehicle(window.vehicle ?? 'engine');
   if (window.recorded) await A.loadManifest();
   const fired = new Set();
   const once = (k, t, now, f) => { if (now >= t && !fired.has(k)) { fired.add(k); f(); } };
@@ -24,6 +24,7 @@ window.renderPack = async (pack) => {
       once('shift', 3.0, t, () => A.sfx.shift());
       once('clunk', 4.5, t, () => A.sfx.clunk());
       once('horn', 5.0, t, () => A.sfx.horn());
+      once('load', 1.5, t, () => A.sfx.load(window.vehicle === 'wagon'));
       once('stall', 7.15, t, () => A.sfx.stall());
       once('win', 8.0, t, () => A.sfx.win());
       oc.resume();

@@ -16,7 +16,7 @@ import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
 import { LEVELS, Level, GRID, CELL, Wall, GRADE_LIFT } from './levels';
 import { load, store, award, PATCHES } from './progress';
-import { ensureAudio, engine, sfx, setPack, sand, rockHit, grind } from './audio';
+import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind } from './audio';
 import { musicTier, musicUpdate } from './music';
 import { initLook } from './look';
 
@@ -567,7 +567,7 @@ function openMenu() {
 
 // ---------- juice ----------
 const exhaustT = new Map<Tracked, number>();
-let tipSoundAt = 0, bladeMoved = 0;
+let tipSoundAt = 0, loadSoundAt = 0, bladeMoved = 0;
 function juice(dt: number) {
   for (const mc of crew) juiceFor(mc, dt);
 }
@@ -588,6 +588,8 @@ function juiceFor(m: Tracked, dt: number) {
       if (Math.random() < e.a * 2500) fx.clods(e.x, e.y + 0.05, e.z, 1, 0, 0, 0.3);
       if (Math.random() < e.a * 1200) fx.dust(e.x, e.y, e.z, 1, 0.4);
     } else if (e.type === 'dump') {
+      // into a hauler: the cart's steel tub rings, a truck bed thuds
+      if (e.a < 0 && time > loadSoundAt) { sfx.load(crew.includes(wagon) && !crew.includes(truck)); loadSoundAt = time + 0.45; }
       if (Math.random() < 0.7) fx.spawn({ x: e.x + (Math.random() - 0.5) * 0.15, y: e.y - 0.1, z: e.z + (Math.random() - 0.5) * 0.15,
         vx: (Math.random() - 0.5) * 0.3, vy: -0.4, vz: (Math.random() - 0.5) * 0.3, size: 0.03 + Math.random() * 0.03,
         life: 1.2, gravity: 5, drag: 0.2, grow: 0, ground: true, color: 0xd9b57a });
@@ -807,6 +809,7 @@ function frame(now: number) {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = '0'; }
   sand(state === 'play' ? sandRate : 0, state === 'play' && focused);
   grind(state === 'play' ? rocks.scrape : 0, state === 'play' && focused);
+  setVehicle(m === wagon ? 'wagon' : 'engine');
   engine(m.rpm, m === dozer ? dozer.load : m === skid ? skid.load : 0, state === 'play' && focused, m.v < -0.05);
   musicUpdate(state === 'play' && focused ? 'play' : 'menu', Math.max(m === dozer ? dozer.load : m === skid ? skid.load : 0, sandRate / 300), dt);
 

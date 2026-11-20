@@ -5,8 +5,8 @@
 // Any one-shot can be replaced by a recorded file: list it in public/audio/manifest.json as
 // { "kid": ["horn", "win"], ... } and drop public/audio/kid/horn.mp3 next to it.
 
-export type Pack = 'kid' | 'small' | 'big';
-type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place' | 'reverse' | 'engine' | 'struggle' | 'rock' | 'grind';
+export type Pack = 'kid' | 'small' | 'big' | 'wagon';
+type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip' | 'place' | 'reverse' | 'engine' | 'struggle' | 'rock' | 'grind' | 'load';
 
 let ctx: BaseAudioContext | null = null;
 let master: GainNode;
@@ -92,6 +92,13 @@ export function setPack(p: Pack) {
   breathAt = 0;
 }
 
+/** which machine is being driven: a wagon has no engine, gears or beeper, just wheels and metal */
+let vehicle: 'engine' | 'wagon' = 'engine';
+export function setVehicle(v: 'engine' | 'wagon') { vehicle = v; }
+const WAGON_EVS = new Set<Ev>(['shift', 'clunk', 'stall', 'horn', 'tip', 'reverse']);
+/** the pack whose sound an event uses right now */
+const packFor = (ev: Ev): Pack => (vehicle === 'wagon' && WAGON_EVS.has(ev) ? 'wagon' : pack);
+
 // Recorded engine: overlapping, crossfaded "grains" drawn from the steady part of the clip.
 // A spoken "brrrrrm" has an attack and a breath at the end, so a plain loop stutters; grains
 // started at random spots in the sustain and faded into each other give one long unbroken noise.
@@ -119,11 +126,12 @@ function sustainOf(b: AudioBuffer): [number, number] {
 
 function engineLoop(): GainNode | null {
   if (!ctx) return null;
-  const strain = lastLoad > 0.9 && overrides[pack]?.struggle?.length;
-  const buf = (strain ? overrides[pack]!.struggle![0] : overrides[pack]?.engine?.[0]) ?? null;
-  if (loopPack !== pack) {
+  const lp: Pack = vehicle === 'wagon' ? 'wagon' : pack;
+  const strain = lastLoad > 0.9 && overrides[lp]?.struggle?.length;
+  const buf = (strain ? overrides[lp]!.struggle![0] : overrides[lp]?.engine?.[0]) ?? null;
+  if (loopPack !== lp) {
     for (const g of grains) { try { g.src.stop(); } catch { /* done */ } }
-    grains = []; nextGrain = 0; loopPack = pack;
+    grains = []; nextGrain = 0; loopPack = lp;
     if (loopGain) loopGain.disconnect();
     loopGain = null;
   }
@@ -133,7 +141,7 @@ function engineLoop(): GainNode | null {
   grains = grains.filter(g => g.end > t);
   // a recorded voice should be one voice: the kid pack plays the whole take straight through and only
   // overlaps briefly at the seam; switching between "engine" and "struggle" crossfades right away
-  const solo = pack === 'kid';
+  const solo = lp === 'kid';
   const live = grains[grains.length - 1];
   if (solo && live && live.buf !== buf && t < live.end - 0.3) {
     live.g.gain.cancelScheduledValues(t); live.g.gain.setValueAtTime(live.g.gain.value, t); live.g.gain.linearRampToValueAtTime(0, t + 0.25);
@@ -166,13 +174,20 @@ export function engine(rpm: number, load: number, on: boolean, reversing = false
   // a recorded loop, when there is one, replaces the synth engine for this pack
   const lg = engineLoop();
   const recorded = !!lg;
-  if (lg) {
+  if (lg && vehicle === 'wagon') {
+    // wheels: silent at a standstill, rattling louder and quicker the faster it's pulled
+    const sp = Math.max(0, (rpm - 0.2) / 0.8);
+    loopRate = 0.8 + sp * 0.45;
+    for (const g of grains) set(g.src.playbackRate, loopRate, 0.08);
+    set(lg.gain, on ? Math.min(0.9, sp * 1.1) : 0, sp > 0.02 ? 0.08 : 0.15);
+  } else if (lg) {
     loopRate = pack === 'kid' ? 0.94 + rpm * 0.16 + L * 0.04 : pack === 'small' ? 0.8 + rpm * 0.6 - L * 0.08 : 0.75 + rpm * 0.5 - L * 0.1;
     for (const g of grains) set(g.src.playbackRate, loopRate * vp(), 0.08);
     const kidQuiet = pack === 'kid' && (rpm < 0.2 || voiceBusy(t));   // moving only — and one sound per mouth
     set(lg.gain, on && !kidQuiet ? (pack === 'kid' ? 0.45 + rpm * 0.4 : 0.35 + rpm * 0.45 + L * 0.1) : 0, 0.08);
   }
-  if (recorded) on = false;
+  if (recorded || vehicle === 'wagon') on = false;
+  if (vehicle === 'wagon') reversing = false;   // no beeper on a cart
 
   // ── big diesel
   const big = on && pack === 'big';
@@ -212,7 +227,8 @@ export function engine(rpm: number, load: number, on: boolean, reversing = false
   kForm.forEach((bp, i) => set(bp.frequency, vw[i], 0.08));
 
   // ── reverse alarm (the kid's "beep… beep…" is a voice action: see the voice bus)
-  if (pack === 'kid' && overrides.kid?.reverse) {
+  if (vehicle === 'wagon') { /* a cart has no reversing beeper */ }
+  else if (pack === 'kid' && overrides.kid?.reverse) {
     if (reversing && on !== undefined && (recorded || on)) voiceAction('reverse', true);
     else if (!reversing) voiceRelease('reverse');
   } else if ((on || recorded) && reversing && t > nextBeep) {
@@ -404,6 +420,16 @@ function chord(freqs: number[], dur: number, vol: number, type: OscillatorType, 
 }
 
 const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
+  // a hand-pulled cart: no motor, no gearbox, no beeper — just metal and wheels
+  wagon: {
+    shift: () => {}, stall: () => noise(0.12, 900, 0.3), plop: (v = 0.3) => noise(0.12, 700, v),
+    clunk: () => { noise(0.1, 1400, 0.6); noise(0.2, 600, 0.4, 'bandpass', 4, 0.02); },
+    horn: () => { beep(2100, 0.25, 0.05, 'sine'); beep(2100, 0.25, 0.05, 'sine', 0.18); },
+    slide: (a = 0.5) => noise(0.25, 500, Math.min(0.25, a * 0.4)), win: () => jingle(0.6),
+    tip: () => noise(0.6, 1800, 0.2, 'bandpass', 3), place: () => noise(0.12, 260, 0.7),
+    reverse: () => {}, engine: () => {}, struggle: () => {}, rock: () => noise(0.25, 160, 0.9, 'lowpass'), grind: () => {},
+    load: () => { noise(0.15, 300, 0.7, 'lowpass'); noise(0.3, 1500, 0.2, 'bandpass', 2, 0.03); },
+  },
   kid: {
     shift: () => voice(220, 420, 0.22, 'ae', 0.22),                          // "nyeow!"
     clunk: () => voice(170, 110, 0.14, 'o', 0.25),                           // "bonk"
@@ -417,6 +443,7 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     struggle: () => {},
     rock: () => noise(0.25, 160, 0.9, 'lowpass'),
     grind: () => {},
+    load: () => noise(0.15, 500, 0.5),
     tip: () => voice(320, 560, 0.45, 'i', 0.18),                            // "wheee"
     place: () => voice(150, 100, 0.12, 'u', 0.25),                          // "dunk"
   },
@@ -435,6 +462,7 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     struggle: () => {},
     rock: () => noise(0.25, 160, 0.9, 'lowpass'),
     grind: () => {},
+    load: () => noise(0.15, 500, 0.5),
   },
   big: {
     shift: () => { noise(0.12, 160, 0.9, 'lowpass'); noise(0.25, 5200, 0.12, 'highpass', 0.7, 0.05); }, // clunk + air "psst"
@@ -451,6 +479,7 @@ const SYNTH: Record<Pack, Record<Ev, (a?: number) => void>> = {
     struggle: () => {},
     rock: () => noise(0.25, 160, 0.9, 'lowpass'),
     grind: () => {},
+    load: () => noise(0.15, 500, 0.5),
   },
 };
 
@@ -463,10 +492,11 @@ const MIN_GAP: Partial<Record<Ev, number>> = { slide: 1.4, plop: 0.35, tip: 1.2,
 function play(ev: Ev, a?: number) {
   if (!ctx) return;
   const now = ctx.currentTime;
-  if (pack === 'kid' && VOICE_EVS.has(ev) && overrides.kid?.[ev]?.length) { voiceAction(ev); return; }
+  if (pack === 'kid' && vehicle !== 'wagon' && VOICE_EVS.has(ev) && overrides.kid?.[ev]?.length) { voiceAction(ev); return; }
   if (now - (lastPlayed[ev] ?? -9) < (MIN_GAP[ev] ?? 0)) return;
   lastPlayed[ev] = now;
-  const takes = overrides[pack]?.[ev];
+  const pk = packFor(ev);
+  const takes = overrides[pk]?.[ev];
   const buf = takes?.length ? takes[Math.floor(Math.random() * takes.length)] : null;
   if (buf) {
     // long recorded clips shouldn't stack up on top of themselves
@@ -477,7 +507,7 @@ function play(ev: Ev, a?: number) {
     s.connect(g); g.connect(master); s.start();
     return;
   }
-  SYNTH[pack][ev](a);
+  SYNTH[pk][ev](a);
 }
 
 /**
@@ -578,6 +608,8 @@ export async function loadManifest() {
 }
 
 export const sfx = {
+  /** a bucketful landing in a hauler: the cart's tub rings, a truck bed thuds */
+  load: (wagon: boolean) => { if (!ctx) return; const b = wagon ? overrides.wagon?.load?.[0] : null; if (b) { const s0 = ctx.createBufferSource(); s0.buffer = b; const g = ctx.createGain(); g.gain.value = 0.7; s0.connect(g); g.connect(master); s0.start(); } else SYNTH[wagon ? 'wagon' : pack].load(); },
   shift: () => play('shift'),
   clunk: () => play('clunk'),
   stall: () => play('stall'),

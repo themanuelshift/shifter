@@ -47,3 +47,12 @@ No TTS remains in the kid pack.
 | reverse | 0.6 | Single beep of a heavy construction vehicle backup alarm |
 
 `win` for small/big is the synthesized chime (no recording).
+
+## wagon — any tier, while you're pulling the cart (no engine, gears or beeper)
+| file | dur | prompt |
+|---|---|---|
+| engine (wheels) | 4, loop | Metal garden cart with rubber wheels being pulled across a lawn and dirt, wheels rumbling, steel tub rattling and squeaking axle, steady, seamless loop |
+| clunk | 0.8 | Empty steel garden cart bumping into a wooden edge, hollow metallic clank and rattle |
+| tip | 1.5 | Tipping a metal garden cart tub over, hinge creak and steel scrape as soil slides out |
+| horn | 0.8 | Classic bicycle bell, two quick rings |
+| load | 0.8 | Shovel load of soil landing in an empty steel cart tub, metallic thud and gritty pour |
