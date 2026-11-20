@@ -130,6 +130,15 @@ const hit = (h: HitOpt): Inst => (c, out, kit) => (t, ev) => {
     const o = osc(c, 'triangle', h.tone, t, end, tg); o.frequency.exponentialRampToValueAtTime(h.tone * 0.8, end);
   }
 };
+/** a big rock snare: drum body (two tones), wire buzz, and a bright crack */
+const snare = (lvl: number, d = 0.28): Inst => (c, out, kit) => (t, ev) => {
+  const v = lvl * ev.vel;
+  const body = gain(c, out); const e1 = ad(body, t, 0.5 * v, 0.001, 0.12);
+  const o1 = osc(c, 'triangle', 190, t, e1, body); o1.frequency.exponentialRampToValueAtTime(150, t + 0.1);
+  osc(c, 'sine', 330, t, e1, gain(c, body, 0.4));
+  const wires = gain(c, filt(c, 'lowpass', 9000, 0.7, filt(c, 'bandpass', 2800, 0.5, out))); noise(c, kit, t, ad(wires, t, 0.9 * v, 0.001, d), wires);
+  const crack = gain(c, filt(c, 'highpass', 5000, 0.7, out)); noise(c, kit, t, ad(crack, t, 0.6 * v, 0.001, 0.04), crack);
+};
 const clap: Inst = (c, out, kit) => (t, ev) => {
   const bp = filt(c, 'bandpass', 1500, 1.2, out);
   for (const [dt, l, d] of [[0, 0.9, 0.01], [0.011, 0.9, 0.01], [0.022, 1.1, 0.14]]) {
@@ -176,13 +185,13 @@ const synthBass: Inst = (c, out) => (t, ev, spb) => {
 // metal
 /** a distorted guitar rig shared by every note of the part, so chords intermodulate like the real thing.
  *  Rhythm parts are double-tracked: two rigs, slightly different tuning and a few ms apart, for width and weight. */
-const guitar = (power: boolean, lvl: number): Inst => (c, out) => {
+const guitar = (power: boolean, lvl: number, drive = power ? 22 : 10): Inst => (c, out) => {
   const rig = () => {
     const post = gain(c, out, lvl);
     // cab: tight lows, a mid push (not the hollow scoop), presence, fizz rolled off
     const cab = filt(c, 'lowshelf', 120, 0.7, filt(c, 'peaking', 900, 0.9, filt(c, 'peaking', 2600, 1.2,
       filt(c, 'lowpass', power ? 4600 : 5200, 0.7, filt(c, 'highpass', 55, 0.7, post)), 3), power ? 2 : 1), power ? 6 : 0);
-    const amp = shaper(c, power ? 22 : 10, cab);
+    const amp = shaper(c, drive, cab);
     return filt(c, 'highpass', power ? 75 : 250, 0.7, amp); // tighten before the gain stage
   };
   const rigs = power ? [{ pre: rig(), dt: 0, det: [-6, 5] }, { pre: rig(), dt: 0.008, det: [-3, 9] }] : [{ pre: rig(), dt: 0, det: [-5, 5] }];
@@ -280,47 +289,80 @@ const POP: TrackDef = {
   ],
 };
 
-// adult: groove metal in drop-B (written in E, played tr -5), 160 bpm. Chug riff x2, gallop, breakdown, riff + lead lick.
-// The kick is locked to the guitar's onsets, like a real tight metal band.
+// teenage, take 2: 2000s pop-punk in C, 168 bpm, I–V–vi–IV. Intro, palm-muted verse, open-chord chorus, stop-hit outro.
+const PP_CH = ['C3', 'G2', 'A2', 'F2'];
+const ppBar = (f: (r: string) => string, n: number) => Array(n).fill(0).flatMap(() => PP_CH.map(f)).join(' | ');
+const PP_GTR = [
+  ppBar(r => `${r} ${r} ${r} ${r} ${r} ${r} ${r} ${r}`, 1),
+  ppBar(r => `${r}! ${r}! ${r}! ${r}! ${r}! ${r}! ${r}! ${r}!`, 2),
+  ppBar(r => `${r} ${r} ${r} ${r} ${r} ${r} ${r} ${r}`, 2),
+  'C3 - - . . . C3 . | G2 - - . . . G2 . | A2 - - . . . A2 . | F2 - - - G2 - G2 G2',
+].join(' | ');
+const PP_LEAD = silent(4, 2) + ' | ' + [
+  'E5 . E5 . D5 C5 D5 .', 'D5 . D5 . C5 B4 D5 .', 'C5 . C5 . B4 A4 C5 .', 'A4 - - - . . . .',
+  'E5 . E5 . D5 C5 D5 E5', 'G5 . G5 . F5 E5 D5 .', 'E5 . E5 . D5 C5 D5 .', 'C5 - - - D5 - - -',
+  'G5 - - - E5 - G5 -', 'G5 - A5 G5 - - D5 -', 'A5 - G5 A5 - - C6 -', 'C6 - - - A5 - G5 -',
+  'G5 - - - E5 - G5 -', 'G5 - A5 G5 - - D5 -', 'E5 - D5 C5 - - E5 -', 'D5 - - - C5 - - -',
+].join(' | ') + ' | ' + silent(4, 2);
+const PP_BASS = PP_GTR.replace(/!/g, '');
+const PUNK: TrackDef = {
+  name: 'teenage', level: 0.2, bpm: 168, bars: 24, parts: [
+    { inst: guitar(true, 0.3, 12), group: 'core', div: 2, notes: PP_GTR },
+    { inst: metalBass, group: 'core', div: 2, notes: PP_BASS, tr: -12, vol: 0.5 },
+    { inst: guitar(false, 0.25, 7), group: 'core', div: 2, notes: PP_LEAD },
+    { inst: pluck(0.15, 0.15, false), group: 'hype', div: 2, notes: PP_LEAD, tr: 12 },
+    { inst: kick({ f0: 160, f1: 48, d: 0.2, lvl: 1.3, click: 0.35 }), group: 'drums', div: 2,
+      notes: rep('X . . x X . . .', 3) + ' | X . . . X . . . | ' + rep('X . . x X . . .', 8) + ' | ' + rep('X . x . x . x .', 8) + ' | X . . . . . X . | X . . . . . X . | X . . . . . X . | X . . . X . X X' },
+    { inst: snare(1.6), group: 'drums', div: 2,
+      notes: rep('. . X . . . X .', 3) + ' | . . X . X X X X | ' + rep('. . X . . . X .', 8) + ' | ' + rep('. x . x . x . x', 8) + ' | ' + rep('. . . . . . X .', 3) + ' | . . . . . . X X' },
+    { inst: hit({ type: 'highpass', f: 8000, q: 0.7, d: 0.05, lvl: 0.5 }), group: 'drums', div: 2, notes: rep('x x x x x x x x', 12) + ' | ' + rep('. . . . . . . .', 12) },
+    { inst: hit({ type: 'highpass', f: 4500, q: 0.5, d: 1.4, lvl: 0.3 }), group: 'drums', div: 1,
+      notes: 'X . . . | . . . . | . . . . | . . . . | ' + rep('. . . .', 8) + ' | ' + rep('X . X . | X . X .', 4) + ' | X . . . | X . . . | X . . . | X . . .' },
+    { inst: hit({ type: 'highpass', f: 7000, q: 0.7, d: 0.25, lvl: 0.12 }), group: 'hype', div: 2, notes: rep('. x . x . x . x', 24) },
+  ],
+};
+
+// adult: headbanger metal in drop-B (written in E, played tr -5), 120 bpm — big riff, huge backbeat, guitar up front.
 const TUNE = -5;
 const RA = [
-  'E2! E2! E2! . E2! E2! G2 - E2! E2! E2! . E2! E2! A2 -',
-  'E2! E2! E2! . E2! E2! G2 - E2! E2! . E2! F2 - - -',
-  'E2! E2! E2! . E2! E2! G2 - E2! E2! E2! . E2! E2! A2 -',
-  'E2! E2! E2! . E2! E2! G2 - E2! E2! E2! E2! D3 - C3 -',
+  'E2 - - E2! E2! . E2! E2! G2 - - E2! E2! . F2 -',
+  'E2 - - E2! E2! . E2! E2! A2 - - G2 - - F2 -',
+  'E2 - - E2! E2! . E2! E2! G2 - - E2! E2! . F2 -',
+  'E2 - - E2! E2! . E2! E2! G2 - - E2! Bb2 - A2 -',
 ].join(' | ');
-const GAL = (r: string) => `${r}! . ${r}! ${r}! ${r}! . ${r}! ${r}! ${r}! . ${r}! ${r}! ${r}! . ${r}! ${r}!`;
-const RB = [GAL('E2'), GAL('C3'), GAL('D3'), 'F2 - - - - - - - E2! E2! E2! E2! E2! E2! E2! E2!'].join(' | ');
-const BRK = [
-  'E2 - - . E2! E2! . E2! . . E2! E2! . E2! F2 -', 'E2 - - . E2! E2! . E2! . . E2! E2! . G2 F2 -',
-  'E2 - - . E2! E2! . E2! . . E2! E2! . E2! F2 -', 'E2! E2! E2! E2! E2! E2! E2! E2! E2! E2! E2! E2! F2 - G2 -',
+const RB = [
+  'E2 - - - - - - - G2 - - - - - E2! E2!', 'C3 - - - - - - - D3 - - - - - - -',
+  'E2 - - - - - - - G2 - - - - - E2! E2!', 'A2 - - - - - G2 - F2 - - - E2! E2! E2! E2!',
 ].join(' | ');
-const GTR = [RA, RA, RB, BRK, RA].join(' | ');
-const onsets = (s: string, acc: boolean) => s.split(/\s+/).filter(x => x && x !== '|').map(x => x === '.' || x === '-' ? '.' : acc && !x.endsWith('!') ? 'X' : 'x').join(' ');
+const GTR = [RA, RA, RB, RA].join(' | ');
 const LICK = [
   'E5 G5 A5 G5 E5 G5 A5 B5 D6 B5 A5 G5 A5 - - -', 'E5 G5 A5 Bb5 A5 G5 E5 D5 E5 - - - G5 - E5 -',
   'E5 G5 A5 G5 E5 G5 A5 B5 D6 E6 D6 B5 D6 - E6 -', 'E6 - - - D6 B5 A5 G5 A5 G5 E5 D5 E5 - - -',
 ].join(' | ');
-const SOLO = silent(16, 4) + ' | ' + LICK;
+const SOLO = silent(12, 4) + ' | ' + LICK;
 const MET: TrackDef = {
-  name: 'adult', level: 0.22, bpm: 160, bars: 20, parts: [
-    { inst: guitar(true, 0.3), group: 'core', div: 4, notes: GTR, tr: TUNE },
-    { inst: metalBass, group: 'core', div: 4, notes: GTR, tr: TUNE - 12 },
-    { inst: guitar(false, 0.2), group: 'core', div: 4, notes: SOLO, tr: TUNE },
-    { inst: guitar(false, 0.12), group: 'hype', div: 4, notes: SOLO, tr: TUNE - 5 }, // parallel fourths below
-    { inst: kick({ f0: 170, f1: 45, d: 0.17, lvl: 1.3, click: 0.45 }), group: 'drums', div: 4, notes: onsets(GTR, true) },
-    { inst: kick({ f0: 170, f1: 45, d: 0.13, lvl: 0.6, click: 0.3 }), group: 'hype', div: 4, notes: rep('x x x x x x x x x x x x x x x x', 20) },
-    { inst: hit({ type: 'bandpass', f: 1700, q: 0.7, d: 0.22, lvl: 1.6, tone: 200, toneLvl: 0.8 }), group: 'drums', div: 4,
-      notes: rep('. . . . X . . . . . . . X . . .', 12) + ' | ' + rep('. . . . . . . . X . . . . . . .', 3) + ' | ' + 'X . X . X . X . X X X X X X X X' + ' | ' + rep('. . . . X . . . . . . . X . . .', 4) },
-    { inst: hit({ type: 'highpass', f: 4500, q: 0.5, d: 1.6, lvl: 0.32 }), group: 'drums', div: 1, notes: rep('X . . . | . . . .', 10) },
-    { inst: hit({ type: 'highpass', f: 9000, q: 0.7, d: 0.035, lvl: 0.25 }), group: 'drums', div: 2, notes: rep('x x x x x x x x', 20) },
+  name: 'adult', level: 0.15, bpm: 120, bars: 16, parts: [
+    { inst: guitar(true, 0.42), group: 'core', div: 4, notes: GTR, tr: TUNE },
+    { inst: metalBass, group: 'core', div: 4, notes: GTR, tr: TUNE - 12, vol: 0.8 },
+    { inst: guitar(false, 0.24), group: 'core', div: 4, notes: SOLO, tr: TUNE },
+    { inst: guitar(false, 0.13), group: 'hype', div: 4, notes: SOLO, tr: TUNE - 5 }, // parallel fourths below
+    // headbang groove: kick on 1 and the "and" of 2, stomp in the big section
+    { inst: kick({ f0: 160, f1: 45, d: 0.22, lvl: 1.6, click: 0.45 }), group: 'drums', div: 4,
+      notes: rep('X . . . . . X . X . . . . . . .', 8) + ' | ' + rep('X . . . X . . . X . . . X . . .', 4) + ' | ' + rep('X . . . . . X . X . . . . . . .', 4) },
+    { inst: kick({ f0: 160, f1: 45, d: 0.13, lvl: 0.55, click: 0.3 }), group: 'hype', div: 4, notes: rep('x x x x x x x x x x x x x x x x', 16) },
+    { inst: snare(2.2, 0.34), group: 'drums', div: 4,
+      notes: rep('. . . . X . . . . . . . X . . .', 7) + ' | . . . . X . . . . . . . X . X X | ' + rep('. . . . X . . . . . . . X . . .', 3) + ' | . . . . X . . . X . X . X X X X | ' + rep('. . . . X . . . . . . . X . . .', 4) },
+    { inst: hit({ type: 'highpass', f: 4500, q: 0.5, d: 1.6, lvl: 0.32 }), group: 'drums', div: 1,
+      notes: rep('X . . . | . . . .', 4) + ' | ' + rep('X . . .', 4) + ' | ' + rep('X . . . | . . . .', 2) },
+    { inst: hit({ type: 'highpass', f: 8500, q: 0.7, d: 0.06, lvl: 0.5 }), group: 'drums', div: 2, notes: rep('x x x x x x x x', 16) },
   ],
 };
 
 /** for offline balance checks: render only part #solo of each track */
-export const musicDebug = { solo: -1 };
+export const musicDebug = { solo: -1, teen: 'punk' as 'punk' | '80s' };
 
-const TRACKS: Record<TierId, TrackDef> = { Sandbox: KID, Backyard: POP, 'Job Site': MET };
+/** Backyard: pop-punk by default; the 80s synth-pop take (POP) is kept as an alternative */
+const trackFor = (id: TierId) => id === 'Sandbox' ? KID : id === 'Backyard' ? (musicDebug.teen === '80s' ? POP : PUNK) : MET;
 
 // ---------- engine ----------
 const LOOKAHEAD = 0.3, FADE = 1.5;
@@ -349,7 +391,7 @@ function attach(cx: BaseAudioContext) {
 }
 
 function startTrack(id: TierId, fadeIn: number) {
-  const cx = c!, def = TRACKS[id], spb = 60 / def.bpm;
+  const cx = c!, def = trackFor(id), spb = 60 / def.bpm;
   const g = cx.createGain(); g.connect(bus);
   const now = cx.currentTime;
   g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(def.level, now + fadeIn);

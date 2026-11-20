@@ -2,11 +2,11 @@
 <script type="module">
 import * as A from '/src/audio.ts';
 import * as M from '/src/music.ts';
-const TIER = { kid: 'Sandbox', teenage: 'Backyard', adult: 'Job Site' };
+const TIER = { kid: 'Sandbox', teenage: 'Backyard', teenage80: 'Backyard', adult: 'Job Site' };
 // stage: kid | teenage | adult | switch. play from 0, machine works hard from `hypeAt`; 'switch' walks kid→teenage→adult
 window.renderTrack = async (stage, opts = {}) => {
   const SR = 44100, LEN = opts.len ?? 20, hypeAt = opts.hypeAt ?? 10;
-  M.musicDebug.solo = opts.solo ?? -1;
+  M.musicDebug.solo = opts.solo ?? -1; M.musicDebug.teen = stage === 'teenage80' ? '80s' : 'punk';
   const oc = new OfflineAudioContext(1, SR * LEN, SR);
   A.attachContext(oc);
   M.musicTier(stage === 'switch' ? 'Sandbox' : TIER[stage]);
