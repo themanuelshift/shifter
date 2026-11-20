@@ -4,10 +4,13 @@ import { Terrain } from '../src/terrain';
 import { Dozer } from '../src/dozer';
 import { LEVELS, GRID, CELL } from '../src/levels';
 import * as THREE from 'three';
+import { Sticks } from '../src/sticks';
 const L = LEVELS[+process.argv[2]];
 const t = new Terrain(GRID, CELL);
 L.build(t); for (const w of L.walls) t.markSolidRect(w.x0, w.z0, w.x1, w.z1);
 for (let i = 0; i < 400; i++) if (t.relax() < 1e-3) break;
+const stickPlan = JSON.parse(process.argv[5] ?? '[]') as [number, number, number][];
+if (stickPlan.length) { const st = new Sticks(t, new Float32Array(GRID * GRID)); st.reset(stickPlan.length); for (const [sx, sz, sa] of stickPlan) { st.building = true; st.ang = sa; st.aimAt(sx, sz, 0, L.spawn.x, L.spawn.z); st.act(); } }
 const d = new Dozer(t); d.place(L.spawn.x, L.spawn.z, L.spawn.heading);
 const camFwd = new THREE.Vector2(-1, -1).normalize(), camRight = new THREE.Vector2(-camFwd.y, camFwd.x);
 const pts = JSON.parse(process.argv[3]) as [number, number, string, number, number][];

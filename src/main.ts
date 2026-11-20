@@ -4,6 +4,7 @@ import { Dozer } from './dozer';
 import { Excavator } from './excavator';
 import { Tracked } from './machine';
 import { Particles } from './fx';
+import { Sticks } from './sticks';
 import { initInput, poll, usingPad, rumble } from './input';
 import { LEVELS, Level, GRID, CELL, Wall } from './levels';
 import { load, store, award, PATCHES } from './progress';
@@ -107,6 +108,13 @@ function makeDino() {
 
 const fx = new Particles((x, z) => terrain.heightAt(x, z));
 scene.add(fx.mesh);
+const sticks = new Sticks(terrain, wallTop);
+scene.add(sticks.group);
+let prevCut = false, prevRaise = false;
+function sticksHud() {
+  const total = sticks.left + sticks.placed.length;
+  $('sticksHud').innerHTML = total ? `🪵 sticks: <b>${sticks.left}</b> left · <kbd>F</kbd>/X ${sticks.building ? 'stop building' : 'build'}` : '';
+}
 // tread marks: per-vertex darkening, wiped wherever the sand moves
 const marks = new Float32Array(GRID * GRID);
 const prevH = new Float32Array(GRID * GRID);
@@ -122,7 +130,17 @@ function syncTerrain(level: Level | null) {
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const h = terrain.h;
   for (let k = 0; k < h.length; k++) {
-    pos.setY(k, terrain.solid[k] ? 0.02 : h[k]);
+    if (terrain.solid[k]) {
+      // under a wall: draw the sand continuous with its neighbours so walls look planted, not trenched
+      const i = k % GRID, j = (k / GRID) | 0;
+      let sum = 0, n = 0;
+      for (const q of [k - 1, k + 1, k - GRID, k + GRID]) {
+        if (q < 0 || q >= h.length || terrain.solid[q] || Math.abs((q % GRID) - i) > 1) continue;
+        sum += h[q]; n++;
+      }
+      void j;
+      pos.setY(k, n ? Math.min(sum / n, wallTop[k] - 0.02) : Math.min(pos.getY(k), wallTop[k]));
+    } else pos.setY(k, h[k]);
     if (marks[k] > 0 && Math.abs(h[k] - prevH[k]) > 0.012) marks[k] *= 0.3;
     prevH[k] = h[k];
     const t = Math.min(1, Math.max(0, (h[k] - 0.05) / 0.55));
@@ -224,6 +242,7 @@ function startLevel(l: Level) {
   }
   for (let i = 0; i < 400; i++) if (terrain.relax() < 1e-3) break; // settle the initial shapes
   marks.fill(0); prevH.set(terrain.h); fx.clear(); shake = 0;
+  sticks.reset(l.sticks ?? 0);
   zoneOf.fill(0);
   l.goals.forEach((g, gi) => {
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
@@ -245,6 +264,7 @@ function startLevel(l: Level) {
   $('lvlName').textContent = l.title;
   $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('');
   showMsg('');
+  sticksHud();
   state = 'play';
   $('menu').classList.remove('show');
   $('result').classList.remove('show');
@@ -257,7 +277,7 @@ function goalError(gi: number) {
   const g = level!.goals[gi];
   let e = 0;
   for (let k = 0; k < zoneOf.length; k++) {
-    if (zoneOf[k] !== gi + 1) continue;
+    if (zoneOf[k] !== gi + 1 || terrain.solid[k]) continue;
     const h = terrain.h[k];
     e += g.type === 'fill' ? Math.max(0, g.target - h) : Math.max(0, h - g.target);
   }
@@ -305,6 +325,7 @@ function win() {
   if (m.gearsUsed.size === 3) tryAward('gear_jammer');
   if (level.id === 'dino') tryAward('paleontologist');
   if (level.id === 'court') tryAward('over_wall');
+  if (sticks.placed.length) tryAward('engineer');
   if (st === 3) tryAward('three_star');
   store(save);
   const idx = LEVELS.indexOf(level);
@@ -379,6 +400,7 @@ function openMenu() {
       <div><b>Dozer:</b> <kbd>Space</kbd>/<kbd>LMB</kbd>/RT cut · <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT lift · nothing = grade flat</div>
       <div><b>Excavator:</b> aim with mouse / right stick · <kbd>LMB</kbd>/RT scoop · <kbd>RMB</kbd>/LT dump</div>
       <div><kbd>Q</kbd> <kbd>E</kbd> / LB RB — shift: work in 1st, travel in 3rd. 3rd stalls &amp; digs weak!</div>
+      <div><kbd>F</kbd> / X — popsicle sticks: plant retaining walls (Q/E rotate, click to plant or pick up)</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom</div>
     </div>`;
   $('menu').classList.add('show');
@@ -460,8 +482,19 @@ function frame(now: number) {
     else if (inp.reset) { resets++; startLevel(level); }
     else {
       time += dt;
+      // build mode: Q/E (LB/RB) rotate the ghost stick instead of shifting; click/RT plants; RMB/LT cancels
+      if (inp.build && sticks.left + sticks.placed.length > 0) { sticks.building = !sticks.building; sticksHud(); sfx.shift(); }
+      const cutEdge = inp.cut && !prevCut, raiseEdge = inp.raise && !prevRaise;
+      prevCut = inp.cut; prevRaise = inp.raise;
+      if (sticks.building) {
+        if (inp.gearUp) sticks.ang += Math.PI / 8;
+        if (inp.gearDown) sticks.ang -= Math.PI / 8;
+        inp.gearUp = inp.gearDown = false;
+        if (raiseEdge) { sticks.building = false; sticksHud(); }
+        inp.cut = inp.raise = false;
+      }
       // aim: mouse ray onto the sand, or right stick around the machine
-      if (m === excavator) {
+      if (m === excavator || sticks.building) {
         if (usingPad) {
           const mag = Math.hypot(inp.aimX, inp.aimY);
           if (mag > 0.2) {
@@ -475,7 +508,23 @@ function frame(now: number) {
         }
         aim.y = surfaceAt(aim.x, aim.z);
       }
-      m.update(dt, inp, cam, swamped, aim);
+      sticks.aimAt(aim.x, aim.z, aim.y, m.pos.x, m.pos.y);
+      if (sticks.building && cutEdge) {
+        const ev = sticks.act();
+        if (ev?.type === 'place') {
+          sfx.clunk(); shake = Math.max(shake, 0.06); rumble(0.6, 0.3, 150);
+          setTimeout(() => {
+            for (const s of [-0.5, -0.25, 0, 0.25, 0.5]) {
+              const x = ev.x + Math.sin(sticks.ang) * s, z = ev.z + Math.cos(sticks.ang) * s;
+              fx.dust(x, terrain.heightAt(x, z), z, 3, 0.7);
+            }
+          }, 200);
+          if (!sticks.left) sticks.building = false;
+        } else if (ev?.type === 'pickup') sfx.plop(0.5);
+        else sfx.clunk();
+        sticksHud();
+      }
+      m.update(dt, inp, cam, swamped, m === excavator ? aim : null);
       if (m.gear !== lastGear) { sfx.shift(); lastGear = m.gear; }
       if (m.blocked && !wasBlocked) { sfx.clunk(); shake = Math.max(shake, 0.05); rumble(0.5, 0.2, 120); }
       wasBlocked = m.blocked;
@@ -505,7 +554,8 @@ function frame(now: number) {
   gearEls.forEach((el, i) => el.classList.toggle('on', i === m.gear));
   ($('loadBar').firstElementChild as HTMLElement).style.width = Math.min(100, m.meter * 100) + '%';
   ($('buryBar').firstElementChild as HTMLElement).style.width = Math.min(100, m.buriedRatio * 100) + '%';
-  reticle.visible = state === 'play' && m === excavator;
+  reticle.visible = state === 'play' && m === excavator && !sticks.building;
+  sticks.update(dt);
   if (reticle.visible) {
     reticle.position.set(aim.x, aim.y + 0.03, aim.z);
     (reticle.material as THREE.MeshBasicMaterial).color.set(!excavator.inReach ? 0xff6a3d : excavator.meter >= 0.999 ? 0xf2b417 : 0x47c4ff);
@@ -520,6 +570,9 @@ function frame(now: number) {
     ? (ex ? 'L-stick drive · R-stick aim · RT scoop · LT dump · LB/RB shift · Y restart' : 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart')
     : (ex ? 'W/S drive · A/D turn · mouse aim · LMB scoop · RMB dump · Q/E shift · R restart' : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart'))
     + `<br>gear ${g.name}: ${g.desc}`;
+  if (sticks.building) $('hudHint').innerHTML = usingPad
+    ? 'BUILDING · R-stick aim · RT plant / pick up · LB/RB rotate · LT or X done'
+    : 'BUILDING · mouse aim · LMB plant / pick up · Q/E rotate · RMB or F done';
   if (state === 'play') {
     if (m.hint.startsWith('STALLED')) showMsg('STALLED!<small>' + m.hint.slice(9) + '</small>', 0.2);
     else if (m.buriedRatio > 0.45) showMsg('<small>Sand is coming down on you — move!</small>', 0.2);
@@ -566,4 +619,4 @@ addEventListener('resize', () => {
 });
 
 // debug hook for automated play-testing
-(window as any).__shifter = { terrain, dozer, excavator, aim, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };
+(window as any).__shifter = { terrain, dozer, excavator, aim, sticks, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };

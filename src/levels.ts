@@ -16,6 +16,8 @@ export interface Level {
   goals: Goal[];
   build: (t: Terrain) => void;
   machine?: 'dozer' | 'excavator';
+  /** popsicle sticks you can plant as retaining walls */
+  sticks?: number;
   /** buried toys revealed by digging */
   props?: { kind: 'dino'; x: number; z: number; heading: number }[];
 }
@@ -62,27 +64,29 @@ export const LEVELS: Level[] = [
   {
     id: 'pool',
     title: 'Dig the Pool',
-    blurb: "The action figures want a swimming pool. Dig it out — but that sand mountain will cave in where the popsicle-stick wall ends.",
+    blurb: "The action figures want a swimming pool. Dig it out — but that sand mountain will cave in where the popsicle-stick wall ends. You've got 2 spare sticks — plant them first (F).",
     tier: 'Sandbox',
     needXp: 40,
-    par: 180,
+    par: 200,
+    sticks: 2,
     spawn: { x: -4, z: 3.5, heading: Math.PI / 2 },
     walls: [...frame(), { x0: -1.2, z0: -1.75, x1: 1.6, z1: -1.6, h: 1.1, kind: 'stick' }],
-    goals: [{ type: 'clear', x0: -0.3, z0: -1.3, x1: 1.4, z1: 0.0, target: 0.3, label: 'Dig the pool' }],
+    goals: [{ type: 'clear', x0: 0.0, z0: -1.05, x1: 2.0, z1: -0.1, target: 0.3, label: 'Dig the pool' }],
     build: t =>
       t.shape((x, z) => {
         let h = 0.45 + noise(x, z);
-        h += mound(x, z, 0.6, -3.6, 2.6, 1.15) * (z < -1.6 ? 1 : 0.2);
+        h += mound(x, z, 1.0, -3.4, 2.6, 1.5) * (z < -1.6 ? 1 : 0.15);
         return h;
       }),
   },
   {
     id: 'dino',
     title: 'Dino Dig',
-    blurb: "Somebody buried the T-rex. Dig straight down and find it — a dozer can't dig this deep. Watch the hole walls slide in.",
+    blurb: "Somebody buried the T-rex. Dig straight down and find it — a dozer can't dig this deep. Watch the hole walls slide in — sticks can shore them up.",
     tier: 'Sandbox',
     needXp: 80,
     par: 120,
+    sticks: 3,
     machine: 'excavator',
     spawn: { x: -1.2, z: 1.6, heading: Math.PI * 0.75 },
     walls: frame(),
@@ -98,6 +102,7 @@ export const LEVELS: Level[] = [
     tier: 'Sandbox',
     needXp: 100,
     par: 180,
+    sticks: 2,
     spawn: { x: -4.5, z: -4, heading: Math.PI / 4 },
     walls: [...frame(), { x0: 1.6, z0: 1.6, x1: 2.6, z1: 2.6, h: 1.0, kind: 'castle' },
       { x0: -4.4, z0: 3.6, x1: -3.6, z1: 4.4, h: 0.7, kind: 'bucket' }],
