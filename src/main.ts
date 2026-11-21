@@ -11,6 +11,7 @@ import { Rocks } from './rocks';
 import { Cockpit } from './cockpit';
 import { Water, FloodMeter, type Flood } from './water';
 import { Rain } from './rain';
+import { Autopilot, hasPlan, loadPlan } from './autopilot';
 import { stageOf, payFor, fmtMoney, STAGES, UPGRADES, applyUpgrades, extraSticks } from './career';
 import { peopleUpdate, peopleEvent } from './people';
 import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
@@ -431,6 +432,7 @@ const $ = (id: string) => document.getElementById(id)!;
  *  (from the menu and "Next job"); restarts and retries go straight back to work. */
 function startLevel(l: Level, brief = false) {
   level = l;
+  pilot = null; pilotRun = false; botBanner();
   terrain.h.fill(0); terrain.solid.fill(0); terrain.block.fill(0);
   l.build(terrain);
   wallTop.fill(0);
@@ -566,11 +568,12 @@ function showBrief(l: Level) {
     <p class="blurb">${l.blurb}</p>
     ${jobLists(l, false)}
     <div class="keys">${controlsHint(crew[0], pad)}${crew.length > 1 ? ` · ${pad ? 'View' : 'Tab'} switch machine` : ''}</div>
-    <div class="btns"><button class="btn" id="bStart">Start ▶</button><button class="btn ghost" id="bBriefMenu">Menu</button></div>
+    <div class="btns"><button class="btn" id="bStart">Start ▶</button>${hasPlan(l.id) ? '<button class="btn ghost" id="bWatch">🤖 Watch the bot</button>' : ''}<button class="btn ghost" id="bBriefMenu">Menu</button></div>
     <div class="keys">${pad ? 'Ⓐ or Start to begin' : '<kbd>Space</kbd> / <kbd>Enter</kbd> to begin · <kbd>Esc</kbd> back to the menu'}</div>`;
   $('brief').classList.add('show');
   $('bStart').onclick = beginJob;
   $('bBriefMenu').onclick = openMenu;
+  const w = document.getElementById('bWatch'); if (w) w.onclick = () => watchBot(l);
 }
 
 function beginJob() {
@@ -657,6 +660,69 @@ function toast(s: string) { toastQ.push(s); }
 
 function stars(l: Level, t: number) { return t <= l.par * 0.6 ? 3 : t <= l.par ? 2 : 1; }
 
+// ---------- watch the bot ----------
+// The balance-test bot can play any job it has a plan for, driving the real machines, so you can see how it
+// got its time. A bot run earns nothing; touching the controls takes over.
+let pilot: Autopilot | null = null, pilotRun = false;
+async function watchBot(l: Level) {
+  const plan = await loadPlan(l.id);
+  if (!plan) return;
+  $('brief').classList.remove('show');
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  ensureAudio();
+  startLevel(l);
+  pilotRun = true;
+  pilot = new Autopilot(plan, {
+    level: l,
+    machine: kind => crew.find(c => c.kind === kind),
+    active: () => m,
+    setActive: mm => { m = mm; lastGear = m.gear; crewHud(); sticks.building = false; sticksHud(); },
+    aim, cam, rocks,
+    plant: (x, z, ang) => {
+      sticks.building = true; sticks.ang = ang; sticks.aimAt(x, z, 0, m.pos.x, m.pos.y);
+      const ev = sticks.act(); sticks.building = false;
+      if (ev) { rules.rebase(ev.x, ev.z); sfx.place(); shake = Math.max(shake, 0.06); }
+      sticksHud();
+      return !!ev;
+    },
+    time: () => time,
+  });
+  showMsg('🤖 BOT AT THE CONTROLS', 1.5);
+  botBanner();
+}
+function stopPilot(why: string) {
+  if (!pilot) return;
+  pilot = null;
+  showMsg(why, 1.6);
+  botBanner();
+}
+let bannerEl: HTMLElement | null = null, bannerText = '';
+function botBanner() {
+  if (!bannerEl) {
+    bannerEl = document.createElement('div');
+    bannerEl.style.cssText = 'position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;font:800 14px Nunito,system-ui,sans-serif;' +
+      'color:#fff6e3;background:rgba(35,28,18,.82);border-radius:10px;padding:7px 14px;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis';
+    document.body.appendChild(bannerEl);
+  }
+  const t = pilot ? `🤖 BOT PLAYING · ${pilot.caption || '…'} · <span style="opacity:.7">touch the controls to take over</span>` : '';
+  if (t !== bannerText) { bannerText = t; bannerEl.innerHTML = t; bannerEl.style.display = t ? '' : 'none'; }
+}
+function botResult(st: number) {
+  if (!level) return;
+  const l = level;
+  pilot = null; botBanner();
+  $('resultPanel').innerHTML = `
+    <div class="logo" style="font-size:40px">🤖 THE BOT DID IT</div>
+    <div style="font-size:42px;margin:8px 0">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div>
+    <div>${l.boss ? (worstWet < 0.2 ? 'Bone dry.' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held.') : `<b>${fmt(time)}</b> · par ${fmt(l.par)} · ⭐⭐⭐ under ${fmt(l.par * 0.6)}`}</div>
+    <p style="opacity:.75">Watching doesn't earn veterancy or money. Your turn!</p>
+    <p><button class="btn" id="bPlayIt">Play it ▶</button><button class="btn" id="bWatchAgain">Watch again</button><button class="btn" id="bMenu">Menu</button></p>`;
+  $('result').classList.add('show');
+  $('bPlayIt').onclick = () => startLevel(l, true);
+  $('bWatchAgain').onclick = () => { $('result').classList.remove('show'); watchBot(l); };
+  $('bMenu').onclick = openMenu;
+}
+
 function win() {
   if (!level) return;
   state = 'result';
@@ -666,6 +732,7 @@ function win() {
   rumble(0.3, 0.6, 300);
   // a boss is rated on how dry you kept things, not on the clock
   const st = level.boss ? (worstWet < 0.2 ? 3 : worstWet < 0.6 ? 2 : 1) : stars(level, time);
+  if (pilotRun) { botResult(st); return; }
   const stage = level.stage ? stageOf(level.stage) : null;
   const earned = level.stage ? payFor(level.stage, level.pay ?? 0, st) : 0;
   if (earned) save.cash = (save.cash ?? 0) + earned;
@@ -1107,7 +1174,7 @@ function frame(now: number) {
   if (state === 'play' && level) {
     if (inp.pause) pauseJob();
     else if (inp.reset) { resets++; startLevel(level); }
-    else if (!focused && !usingPad) {
+    else if (!focused && !usingPad && !pilot) {
       // lost focus: hold everything (timer included) until they click back in
       showMsg('PAUSED<small>Click the game to keep digging</small>', 0.2);
     }
@@ -1115,6 +1182,13 @@ function frame(now: number) {
       time += dt;
       if (inp.view) { camMode = camMode === 'iso' ? 'fpv' : 'iso'; sfx.shift(); }
       if (inp.orbit) camYawTarget += inp.orbit;
+      // the bot at the controls: any driving input from you takes over, otherwise it drives
+      if (pilot && (inp.moveX || inp.moveY || inp.throttle || inp.turn || inp.cut || inp.raise || inp.gearUp || inp.gearDown || inp.swap || inp.build)) stopPilot('YOU HAVE CONTROL');
+      const pf = pilot?.step(dt);
+      if (pilot && !pf) stopPilot("THE BOT'S PLAN IS DONE");
+      if (pf) Object.assign(inp, { moveX: pf.moveX, moveY: pf.moveY, tank: pf.tank, throttle: pf.throttle, turn: pf.turn, cut: pf.cut, raise: pf.raise,
+        gearUp: pf.gearUp, gearDown: pf.gearDown, swap: false, build: false });
+      if (pilot) botBanner();
       if (camMode === 'fpv' && !inp.tank) {
         // in the seat, screen-relative steering makes no sense: stick up/down = throttle, left/right = turn
         inp.tank = true; inp.throttle = inp.moveY; inp.turn = -inp.moveX;
@@ -1136,7 +1210,7 @@ function frame(now: number) {
         inp.cut = inp.raise = false;
       }
       // aim: mouse ray onto the sand, or right stick around the machine
-      if (m === excavator || sticks.building) {
+      if ((m === excavator || sticks.building) && !pilot) {
         if (usingPad) {
           const mag = Math.hypot(inp.aimX, inp.aimY);
           if (mag > 0.2) {
@@ -1149,7 +1223,7 @@ function frame(now: number) {
           aimOffset.set(aim.x - m.pos.x, aim.z - m.pos.y);
         }
         aim.y = surfaceAt(aim.x, aim.z);
-      }
+      } else if (pilot) aim.y = surfaceAt(aim.x, aim.z);
       sticks.aimAt(aim.x, aim.z, aim.y, m.pos.x, m.pos.y);
       if (sticks.building && cutEdge) {
         const ev = sticks.act();
@@ -1355,5 +1429,5 @@ addEventListener('resize', () => {
 
 // debug hook for automated play-testing
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
-  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), openMenu, save, goals: () => goalProgress,
+  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
   state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob };
