@@ -25,7 +25,10 @@ const noise = (x: number, z: number) =>
 /** a straight popsicle-stick / sleeper / barrier wall from (x0,z0) to (x1,z1), axis-aligned */
 const stick = (x0: number, z0: number, x1: number, z1: number, h = 0.7): Wall =>
   ({ x0: Math.min(x0, x1) - 0.05, z0: Math.min(z0, z1) - 0.05, x1: Math.max(x0, x1) + 0.05, z1: Math.max(z0, z1) + 0.05, h, kind: 'stick' });
-void stick;
+/** a raised bed: four sleeper walls round a square centred at (cx, cz), inside half-width 0.35 */
+const bed = (cx: number, cz: number, r = 0.35, h = 0.66): Wall[] => [
+  stick(cx - r, cz - r - 0.05, cx + r, cz - r - 0.05, h), stick(cx - r, cz + r + 0.05, cx + r, cz + r + 0.05, h),
+  stick(cx - r - 0.05, cz - r, cx - r - 0.05, cz + r, h), stick(cx + r + 0.05, cz - r, cx + r + 0.05, cz + r, h)];
 const flat = (t: Terrain, base = 0.45, f?: (x: number, z: number, h: number) => number) =>
   t.shape((x, z) => { const h = base + noise(x, z); return f ? f(x, z, h) : h; });
 
@@ -104,6 +107,28 @@ export const PUZZLES: Level[] = [
     ],
     build: t => flat(t, 0.45),
   },
+  {
+    id: 'righttool',
+    stage: 'allowance', pay: 8,
+    title: 'The Right Toy',
+    blurb: "Two chores: shove the big rocks off the race track, and fill the toy-box planter behind its popsicle-stick fence. You've got a dozer and a digger. Each one is useless at one of the jobs.",
+    tier: 'Sandbox',
+    needXp: 110,
+    par: 105,
+    spawn: { x: -4.6, z: -1.7, heading: Math.PI / 2 },
+    crew: [
+      { kind: 'dozer', x: -4.6, z: -1.7, heading: Math.PI / 2 },
+      { kind: 'excavator', x: 1.6, z: 1.75, heading: Math.PI / 2 },
+    ],
+    walls: [...frame(),
+      stick(2.2, 1.2, 3.3, 1.2, 0.75), stick(2.2, 2.3, 3.3, 2.3, 0.75), stick(2.2, 1.2, 2.2, 2.3, 0.75), stick(3.3, 1.2, 3.3, 2.3, 0.75)],
+    rocks: [[-2.2, -1.6, 0.4], [-0.6, -2.0, 0.38], [0.6, -1.4, 0.24], [-1.4, -1.1, 0.22]],
+    goals: [
+      { type: 'rocks', x0: -3.2, z0: -2.6, x1: 1.2, z1: -0.7, target: 0.46, label: 'Clear the race track' },
+      { type: 'fill', x0: 2.35, z0: 1.35, x1: 3.15, z1: 2.15, target: 0.6, label: 'Fill the toy-box planter' },
+    ],
+    build: t => flat(t, 0.45, (x, z, h) => (x > 2.15 && x < 3.35 && z > 1.15 && z < 2.35 ? 0.25 + noise(x, z) * 0.3 : h + mound(x, z, 0.4, 1.1, 1.0, 0.8))),
+  },
   // ───────────── NEIGHBOURHOOD JOBS (backyard) ─────────────
   {
     id: 'lawn',
@@ -148,6 +173,61 @@ export const PUZZLES: Level[] = [
         title: 'MUD ON THE LAWN!', fail: "Mrs Pike wanted the dirt in the raised bed, not all over her lawn." },
     ],
     build: t => flat(t, 0.44, (x, z, h) => (x > 0.4 && x < 1.3 && z > 0.5 && z < 1.35 ? 0.26 + noise(x, z) * 0.3 : h)),
+  },
+  {
+    id: 'footbridge',
+    stage: 'neighbourhood', pay: 50,
+    title: 'The Footbridge',
+    blurb: "The new veggie bed is across the drain, and the only way over is Mr Okafor's little timber footbridge. \"It'll take a wheelbarrow,\" he says. \"It will <i>not</i> take a digger.\" So what can cross it?",
+    tier: 'Backyard',
+    needXp: 185,
+    par: 195,
+    spawn: { x: -1.6, z: -1.2, heading: Math.PI / 2 },
+    crew: [
+      { kind: 'excavator', x: -1.6, z: -1.2, heading: Math.PI / 2 },
+      { kind: 'truck', x: -0.4, z: -4.2, heading: Math.PI / 2 },
+      { kind: 'wagon', x: -0.4, z: -2.4, heading: 0 },
+    ],
+    walls: [...frame(),
+      // the drain: two concrete sides, closed off either side of the footbridge
+      { x0: 1.25, z0: -6.4, x1: 1.35, z1: -0.65, h: 0.5, kind: 'stick' }, { x0: 1.25, z0: 0.65, x1: 1.35, z1: 6.4, h: 0.5, kind: 'stick' },
+      { x0: 1.85, z0: -6.4, x1: 1.95, z1: -0.65, h: 0.5, kind: 'stick' }, { x0: 1.85, z0: 0.65, x1: 1.95, z1: 6.4, h: 0.5, kind: 'stick' },
+      { x0: 1.25, z0: -0.75, x1: 1.95, z1: -0.65, h: 0.5, kind: 'stick' }, { x0: 1.25, z0: 0.65, x1: 1.95, z1: 0.75, h: 0.5, kind: 'stick' },
+      // the bed, open on the drain side so a hauler can back up to it
+      { x0: 3.8, z0: -0.65, x1: 5.1, z1: -0.55, h: 0.65, kind: 'stick' },
+      { x0: 3.8, z0: 0.55, x1: 5.1, z1: 0.65, h: 0.65, kind: 'stick' },
+      { x0: 5.0, z0: -0.65, x1: 5.1, z1: 0.65, h: 0.65, kind: 'stick' }],
+    goals: [{ type: 'fill', x0: 4.0, z0: -0.45, x1: 4.9, z1: 0.45, target: 0.6, label: 'Fill the veggie bed' }],
+    rules: [{ type: 'keep', prop: 'bridge', x0: 1.2, z0: -0.6, x1: 2.0, z1: 0.6, label: 'Footbridge: light loads only', allow: ['wagon', 'skid'], bury: 0, dig: 0,
+      title: 'CRACK!', fail: "That's Mr Okafor's footbridge in the drain, and a very heavy machine sitting on top of it. Only something wheelbarrow-sized goes over that bridge." }],
+    build: t => flat(t, 0.44, (x, z, h) => {
+      if (x > 1.3 && x < 1.9 && Math.abs(z) > 0.6) return 0.12 + noise(x, z) * 0.3;
+      return x > 3.85 && x < 5.0 && z > -0.6 && z < 0.6 ? 0.3 + noise(x, z) * 0.3 : h + mound(x, z, -3.4, -1.0, 1.6, 0.8);
+    }),
+  },
+  {
+    id: 'threebeds',
+    stage: 'neighbourhood', pay: 55,
+    title: 'Three Beds, One Heap',
+    blurb: "The Nguyens bought exactly one heap of topsoil for their three new garden beds. Fill all three. Not a bucket more in one than it needs — and don't go digging up their lawn when you run short.",
+    tier: 'Backyard',
+    needXp: 215,
+    par: 140,
+    spawn: { x: 0, z: 0, heading: -Math.PI / 2 },
+    crew: [{ kind: 'excavator', x: 0, z: 0, heading: -Math.PI / 2 }],
+    walls: [...frame(),
+      ...bed(1.45, 0), ...bed(0, 1.45), ...bed(0, -1.45)],
+    goals: [
+      { type: 'fill', x0: 1.15, z0: -0.3, x1: 1.75, z1: 0.3, target: 0.62, label: 'Fill the east bed' },
+      { type: 'fill', x0: -0.3, z0: 1.15, x1: 0.3, z1: 1.75, target: 0.62, label: 'Fill the north bed' },
+      { type: 'fill', x0: -0.3, z0: -1.75, x1: 0.3, z1: -1.15, target: 0.62, label: 'Fill the south bed' },
+    ],
+    rules: [{ type: 'borrow', x0: -2.5, z0: -0.9, x1: -0.7, z1: 0.9, label: 'Only use the topsoil heap', dig: 40, floor: 0.36,
+      title: 'THE LAWN!', fail: "You ran out of topsoil and started on the lawn. Mrs Nguyen saw. Share the heap out more carefully — a full bed doesn't need a mountain on top." }],
+    build: t => flat(t, 0.44, (x, z, h) => {
+      for (const [cx, cz] of [[1.45, 0], [0, 1.45], [0, -1.45]]) if (Math.abs(x - cx) < 0.4 && Math.abs(z - cz) < 0.4) return 0.3 + noise(x, z) * 0.3;
+      return h + mound(x, z, -1.6, 0, 0.85, 0.6);
+    }),
   },
   // ───────────── APPRENTICE (job site) ─────────────
   {

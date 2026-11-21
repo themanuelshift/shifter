@@ -7,6 +7,7 @@
 //   ["dump", x, z]                       excavator: swing to a point and dump
 //   ["tip", kind]                        truck/wagon: tip the bed until empty
 //   ["skiddump"]                         skid steer: lift and hold until the bucket is empty
+//   ["aim", x, z, seconds]              excavator: swing toward a point and wait
 //   ["stick", x, z, ang]                 plant a wall
 //   ["rep", n, [ops...]]                 repeat
 import { readFileSync, existsSync } from 'fs';
@@ -116,7 +117,19 @@ function drive(kind: string, x: number, z: number, gear: number, blade: number, 
     if (Math.hypot(x - m.pos.x, z - m.pos.y) < 0.12) return;
     tick(m, { ...IDLE, ...stickToward(m, x, z, reverse), cut: blade === 1, raise: blade === -1, gearUp: m.gear < gear, gearDown: m.gear > gear });
     if (Math.abs(m.v) < 0.04) stuck++; else stuck = 0;
-    if (stuck > 90) { stalls++; if (V) console.log('  stuck', kind, 'at', m.pos.x.toFixed(2), m.pos.y.toFixed(2), '->', x, z, 'gear', m.gear, 'load', (m as any).load?.toFixed?.(2)); return; }
+    if (stuck > 90) {
+      stalls++;
+      if (V) {
+        const why: string[] = [], mm = m as any, s = Math.sin(m.heading), c = Math.cos(m.heading);
+        for (const [f, l] of mm.footprint as number[][]) {
+          const px = m.pos.x + s * f + c * l, pz = m.pos.y + c * f - s * l;
+          if (t.isSolidAt(px, pz)) why.push(`solid@${px.toFixed(2)},${pz.toFixed(2)}`);
+          for (const o of crew) if (o !== m && o.hits(px, pz)) why.push(`${o.kind}@${px.toFixed(2)},${pz.toFixed(2)}`);
+        }
+        console.log('  stuck', kind, 'at', m.pos.x.toFixed(2), m.pos.y.toFixed(2), 'hd', m.heading.toFixed(2), '->', x, z, 'gear', m.gear, 'load', mm.load?.toFixed?.(2) ?? mm.fill?.toFixed?.(3), why.slice(0, 4).join(' '));
+      }
+      return;
+    }
   }
 }
 let stalls = 0;
@@ -130,6 +143,10 @@ function run(ops: any[]) {
       const e = all.excavator as Excavator; aim.set(op[1], 0, op[2]);
       for (let f = 0; f < 120; f++) tick(e, IDLE);                       // swing over first
       for (let f = 0; f < 600 && e.fill < 0.0299 && !done(); f++) tick(e, { ...IDLE, cut: true, gearDown: e.gear > 0 });
+    } else if (k === 'aim') {
+      // ["aim", x, z, seconds]: swing the excavator toward a point and wait (long swings before a dump)
+      aim.set(op[1], 0, op[2]);
+      for (let f = 0; f < 60 * (op[3] ?? 1) && !done(); f++) tick(all.excavator, IDLE);
     } else if (k === 'dump') {
       const e = all.excavator as Excavator; aim.set(op[1], 0, op[2]);
       for (let f = 0; f < 120; f++) tick(e, IDLE);

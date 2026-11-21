@@ -13,7 +13,7 @@ import type { TierId } from './themes';
 // Rules are pure sand-and-machines logic (the balance bot runs them headless); the look and the HUD rows
 // are built here too so main.ts only needs a handful of one-line hooks.
 
-export type PropKind = 'cat' | 'flowers' | 'roses' | 'pies' | 'gas' | 'water' | 'cable' | 'pegs' | 'tree' | 'lawn' | 'gnome' | 'none';
+export type PropKind = 'cat' | 'flowers' | 'roses' | 'pies' | 'gas' | 'water' | 'cable' | 'pegs' | 'tree' | 'lawn' | 'gnome' | 'bridge' | 'none';
 
 export interface KeepRule extends Rect {
   type: 'keep';
@@ -24,6 +24,8 @@ export interface KeepRule extends Rect {
   areas?: Rect[];
   /** machines may cross it (default: keep off) */
   drive?: boolean;
+  /** ...except these, which may (a footbridge that takes the wagon but not the digger) */
+  allow?: Tracked['kind'][];
   /** rocks may end up on it (default: no, if it's keep-off) */
   rocks?: boolean;
   /** how many cells may get buried before it's ruined (default 6; 0 = don't care). A cell counts in full once
@@ -45,6 +47,8 @@ export interface BorrowRule extends Rect {
   dig?: number;
   /** ...and how many may have spoil dumped on them (default 0 = don't care) */
   bury?: number;
+  /** the pit itself may not be dug below this (only the heap is yours, not the ground under it) */
+  floor?: number;
   title: string;
   fail: string;
 }
@@ -59,7 +63,7 @@ export type Rule = KeepRule | BorrowRule | ReachRule;
 
 const TOL = 0.04;            // sand moving less than this per cell doesn't count (noise, track marks)
 const FULL = 0.06;           // ...and a cell counts as fully ruined this much past that
-const ICON: Record<PropKind, string> = { cat: '🐈', flowers: '🌷', roses: '🌹', pies: '🥧', gas: '⚠', water: '💧', cable: '⚡', pegs: '📍', tree: '🌳', lawn: '🌱', gnome: '🧙', none: '⛔' };
+const ICON: Record<PropKind, string> = { cat: '🐈', flowers: '🌷', roses: '🌹', pies: '🥧', gas: '⚠', water: '💧', cable: '⚡', pegs: '📍', tree: '🌳', lawn: '🌱', gnome: '🧙', bridge: '🌉', none: '⛔' };
 
 export interface Broken { title: string; text: string; /** what did it: touch, rock, bury, dig, floor */ cause: string }
 
@@ -69,6 +73,8 @@ export class RuleBook {
   level: number[] = [];
   broken: Broken | null = null;
   private cells: number[][] = [];
+  /** borrow rules: the cells of the pit itself */
+  private pit: number[][] = [];
   private h0 = new Float32Array(0);
   /** per vertex: index+1 of the keep/borrow rule painting it */
   private paint = new Int8Array(0);
@@ -87,6 +93,14 @@ export class RuleBook {
     this.paint = new Int8Array(t.h.length);
     this.level = this.rules.map(() => 0);
     const inR = (r: Rect, x: number, z: number, m = 0) => x >= r.x0 - m && x <= r.x1 + m && z >= r.z0 - m && z <= r.z1 + m;
+    this.pit = this.rules.map(r => {
+      const out: number[] = [];
+      if (r.type === 'borrow') for (let j = 0; j < t.n; j++) for (let i = 0; i < t.n; i++) {
+        const k = t.idx(i, j);
+        if (!t.solid[k] && inR(r, t.wx(i), t.wz(j))) out.push(k);
+      }
+      return out;
+    });
     this.cells = this.rules.map((r, ri) => {
       const out: number[] = [];
       for (let j = 0; j < t.n; j++) for (let i = 0; i < t.n; i++) {
@@ -142,6 +156,7 @@ export class RuleBook {
       }
       let cause = 'dig';
       if (r.type === 'borrow') {
+        if (r.floor !== undefined) for (const k of this.pit[ri]) if (h[k] < r.floor - TOL) down += Math.min(1, (r.floor - TOL - h[k]) / FULL);
         const d = down / (r.dig ?? 40), b = r.bury ? up / r.bury : 0;
         this.level[ri] = Math.max(d, b);
         cause = b > d ? 'bury' : 'dig';
@@ -152,7 +167,7 @@ export class RuleBook {
         cause = f >= 1 ? 'floor' : b >= d ? 'bury' : 'dig';
         if (!r.drive) {
           const areas = r.areas ?? [r];
-          for (const c of crew) if (areas.some(a => touches(c, a))) { this.level[ri] = 1; cause = 'touch:' + c.kind; }
+          for (const c of crew) if (!r.allow?.includes(c.kind) && areas.some(a => touches(c, a))) { this.level[ri] = 1; cause = 'touch:' + c.kind; }
           if (!r.rocks) for (const rk of rocks) if (!rk.held && areas.some(a => circleInRect(rk.x, rk.z, rk.r * 0.8, a))) { this.level[ri] = 1; cause = 'rock'; }
         }
       }
@@ -186,6 +201,7 @@ export class RuleBook {
       return;
     }
     if (r.prop === 'pies' || r.prop === 'cat' || r.prop === 'gnome') return;
+    if (r.prop === 'bridge') { col.lerp(TIMBER, 0.75); return; }
     col.lerp(NOGO, 0.12);
   }
 
@@ -207,7 +223,7 @@ export class RuleBook {
         return;
       }
       const areas = r.areas ?? [r];
-      if (r.prop !== 'pegs' && r.prop !== 'lawn') for (const a of areas) g.add(outline(a, H, r.prop === 'gas' || r.prop === 'water' || r.prop === 'cable' ? SERVICE[r.prop].getHex() : 0xff4d4d, true));
+      if (r.prop !== 'pegs' && r.prop !== 'lawn' && r.prop !== 'bridge') for (const a of areas) g.add(outline(a, H, r.prop === 'gas' || r.prop === 'water' || r.prop === 'cable' ? SERVICE[r.prop].getHex() : 0xff4d4d, true));
       const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, d = r.z1 - r.z0;
       switch (r.prop) {
         case 'cat': { const c = makeCat(Math.min(w, d * 1.4) * 0.85); c.position.set(cx, H(cx, cz), cz); c.rotation.y = w > d ? 0 : Math.PI / 2; g.add(c); this.cat = c; break; }
@@ -245,6 +261,22 @@ export class RuleBook {
           break;
         }
         case 'pegs': for (const a of areas) { const x = (a.x0 + a.x1) / 2, z = (a.z0 + a.z1) / 2; const p = stake(x, z, H(x, z), 0xff3fa4, this.tier); g.add(p); this.live.push({ o: p, x, z, h0: H(x, z), up: 0.3, down: 0.25, base: 0 }); } break;
+        case 'bridge': {
+          // timber decking across the drain, with a handrail each side
+          const along = w < d;   // planks run across the direction of travel
+          const wood = M(0x9a7048, 0.85), y = H(cx, cz) + 0.02;
+          const n = Math.round((along ? d : w) / 0.12);
+          for (let i = 0; i < n; i++) {
+            const u = -0.5 + (i + 0.5) / n;
+            g.add(mesh(new THREE.BoxGeometry(along ? w : 0.1, 0.03, along ? 0.1 : d), wood, along ? cx : cx + u * w, y, along ? cz + u * d : cz));
+          }
+          for (const s of [-1, 1]) {
+            const rx = along ? cx + s * w / 2 : cx, rz = along ? cz : cz + s * d / 2;
+            g.add(mesh(new THREE.BoxGeometry(along ? 0.04 : w, 0.04, along ? d : 0.04), wood, rx, y + 0.25, rz));
+            for (const e of [-0.5, 0.5]) g.add(mesh(new THREE.BoxGeometry(0.05, 0.27, 0.05), wood, along ? rx : cx + e * w, y + 0.12, along ? cz + e * d : rz));
+          }
+          break;
+        }
         case 'tree': {
           const tr = makeTree(Math.min(w, d), this.tier); tr.position.set(cx, H(cx, cz), cz); g.add(tr);
           g.add(fence(r, H, this.tier));
@@ -311,6 +343,7 @@ function circleInRect(x: number, z: number, r: number, a: Rect) {
 // ───────────── props (low-poly, built at the tier's scale) ─────────────
 const GRASS: Record<TierId, THREE.Color> = { Sandbox: new THREE.Color(0x77b85a), Backyard: new THREE.Color(0x4f9440), 'Job Site': new THREE.Color(0x8a8f6a) };
 const MULCH = new THREE.Color(0x4a3426);
+const TIMBER = new THREE.Color(0x9a7048);
 const NOGO = new THREE.Color(0xff4d4d);
 const SERVICE: Record<'gas' | 'water' | 'cable', THREE.Color> = { gas: new THREE.Color(0xffd21f), water: new THREE.Color(0x3b8ee0), cable: new THREE.Color(0xff3b2f) };
 const M = (c: number, r = 0.7) => new THREE.MeshStandardMaterial({ color: c, flatShading: true, roughness: r });

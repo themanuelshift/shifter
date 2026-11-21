@@ -133,5 +133,23 @@ P.catrocks = [
   go('dozer', 2.7, -2.7, 1, -1), go('dozer', -2.9, -2.7, 2, -1), go('dozer', -2.9, 2.7, 2, -1), go('dozer', -1.55, 2.7, 0, -1), go('dozer', -1.55, 1.85, 0, -1), ['push', 'dozer', 2, 0, -1, 0],
 ];
 
+// The Right Toy — the dozer shoves the big rocks (too heavy for the digger), the digger lifts sand over the planter fence
+P.righttool = [['push', 'dozer', 0, 0, 1, 0], ['push', 'dozer', 3, 0, 1, 0], ['push', 'dozer', 1, 0, -1, 0], ['push', 'dozer', 2, 1, 0, 0],
+  rep(2, [0, 1, 2, 3].map(i => ['push', 'dozer', i, 0, 0, 0])),
+  rep(3, [[0.6, 1.4], [0.4, 1.0], [0.8, 1.0], [0.3, 1.5], [0.6, 0.7]].flatMap((d, i) => [['dig', ...d], ['dump', ...[[2.5, 1.5], [2.95, 1.5], [2.5, 1.95], [2.95, 1.95], [2.72, 1.72]][i]]]))];
+
+// The Footbridge — only the wagon may cross: the digger loads it out front, it trundles over, turns, backs up to the bed
+P.footbridge = [go('wagon', -0.4, -1.2, 0), go('excavator', -1.7, -1.2, 0, 0),
+  rep(5, [
+    ...[[-2.4, -1.0], [-2.5, -0.6], [-2.4, -1.4]].flatMap(d => [['dig', ...d], ['dumpbed', 'wagon']]),
+    go('wagon', -0.4, -0.4, 0), go('wagon', 0.2, 0, 0), go('wagon', 3.0, 0, 1), go('wagon', 2.4, 0, 0), back('wagon', 3.3, 0, 0), ['tip', 'wagon'],
+    go('wagon', 0.4, 0, 2), go('wagon', 0.4, -2.2, 2), go('wagon', -0.4, -2.3, 1), go('wagon', -0.4, -1.2, 0),
+  ])];
+
+// Three Beds, One Heap — share the heap out evenly: four buckets a bed, then top up
+const bedDump = { e: [[1.3, -0.15], [1.6, 0.15], [1.45, 0]], n: [[-0.15, 1.3], [0.15, 1.6], [0, 1.45]], s: [[0.15, -1.3], [-0.15, -1.6], [0, -1.45]] };
+const heapDigs = [[-1.35, 0], [-1.6, 0.25], [-1.6, -0.25], [-1.8, 0], [-1.4, 0.3], [-1.4, -0.3]];
+P.threebeds = [rep(4, ['e', 'n', 's'].flatMap((b, i) => [['dig', ...heapDigs[i % 6]], ['aim', ...bedDump[b][2], 1.2], ['dump', ...bedDump[b][0]], ['dig', ...heapDigs[(i + 3) % 6]], ['aim', ...bedDump[b][2], 1.2], ['dump', ...bedDump[b][1]]]))];
+
 for (const [k, v] of Object.entries(P)) writeFileSync(`tools/plans/${k}.json`, JSON.stringify(v));
 console.log('plans:', Object.keys(P).join(' '));
