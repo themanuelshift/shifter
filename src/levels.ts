@@ -152,6 +152,16 @@ export const LEVELS: Level[] = [
     build: t => t.shape((x, z) => 0.5 - 0.03 * x + noise(x, z) * 0.4 - mound(x, z, -1.0, 0.4, 0.95, 0.26) + mound(x, z, -3.4, -3.0, 1.4, 0.45) + mound(x, z, 3.6, 3.4, 1.3, 0.4)),
   },
   {
+    id: 'delivery',
+    title: 'Delivery Day',
+    blurb: "The toy dump truck has a load for the sandcastle building site up on the wooden platform, and a great big dune is in the way. It can't climb anything steep, and it tips if it leans too far sideways. Cut it a road through the dune and build a gentle ramp up to the platform, then G: it drives itself.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 210,
+    spawn: { x: -1.0, z: 2.8, heading: Math.PI },
+    walls: frame(), goals: [],
+    toy: { kind: 'delivery', start: [-4.4, 4.3], site: { x0: 2.6, z0: -4.8, x1: 4.6, z1: -2.8, top: 0.88 }, maxGrade: 0.3, maxTilt: 0.25, maxStep: 0.08 },
+    build: t => t.shape((x, z) => 0.46 + noise(x, z) * 0.4 + 0.55 * Math.max(0, 1 - ((z - 0.6) / 1.1) ** 2)),
+  },
+  {
     id: 'deepend', chapter: 2,
     title: 'The Deep End',
     blurb: "The dolls' garden has a fence round it now, and their pool is only a puddle. When the hose comes on, all that water has to fit in the pool or it'll swamp their tea party. The dozer can't get in, but the toy digger can reach over: dig the pool deep (dump the sand outside), then G.",

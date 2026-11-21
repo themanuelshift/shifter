@@ -8,13 +8,14 @@ import { TrainToy, type TrainDef } from './train';
 import { ClimbToy, type ClimbDef } from './climb';
 import { SiegeToy, type SiegeDef } from './siege';
 import { PoolToy, type PoolDef } from './pool';
+import { DeliveryToy, type DeliveryDef } from './delivery';
 
 // Build-then-test: every "Let's see!" scene is a Toy. You shape the sand while it waits (idle), press G,
 // and it plays out on what you built (update) until it works (win) or doesn't (fail). The game owns the
 // flow (tries, picking it up, the camera, stars); each toy owns its props, its physics and its verdict.
 
 export type ToyStatus = 'running' | 'win' | 'fail';
-export type ToyDef = MarbleDef | TruckDef | TrainDef | ClimbDef | SiegeDef | PoolDef;
+export type ToyDef = MarbleDef | TruckDef | TrainDef | ClimbDef | SiegeDef | PoolDef | DeliveryDef;
 
 export interface ToyCtx {
   terrain: Terrain;
@@ -59,6 +60,7 @@ export function makeToy(def: ToyDef, c: ToyCtx): Toy {
     case 'climb': return new ClimbToy(def, c);
     case 'siege': return new SiegeToy(def, c);
     case 'pool': return new PoolToy(def, c);
+    case 'delivery': return new DeliveryToy(def, c);
   }
 }
 

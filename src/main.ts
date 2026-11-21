@@ -898,7 +898,7 @@ function rollovers() {
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-const TOY_ICON: Record<string, string> = { marble: '🔮', truck: '🚙', train: '🚂', climb: '🧗', siege: '🎈', pool: '🏊' };
+const TOY_ICON: Record<string, string> = { marble: '🔮', truck: '🚙', train: '🚂', climb: '🧗', siege: '🎈', pool: '🏊', delivery: '🚚' };
 const MACHINES = [
   { name: 'Toy Dozer', icon: '🚜', need: 0, note: 'Pushes. Blade cuts & grades.' },
   { name: 'Toy Excavator', icon: '🦾', need: firstNeedFor('excavator'), note: 'Digs deep, lifts over walls. Aim with the mouse / right stick.' },
