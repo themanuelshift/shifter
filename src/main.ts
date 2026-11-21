@@ -707,7 +707,18 @@ function startTest() {
   testing = true; tests++; testEnd = 0; marbleRoll = 0;
   marble.ready(level.marble);
   $('mtries').textContent = `· try ${tests}`;
-  showMsg("LET'S SEE!", 1.0); sfx.horn();
+  showMsg("LET'S SEE!<small>G again or drive to pick it up</small>", 1.2); sfx.horn();
+  letsSeeLabel();
+}
+function pickUpMarble() {
+  if (!testing) return;
+  testing = false; testEnd = 0; marbleRoll = 0;
+  showMsg('PICKED IT UP', 0.8); sfx.plop(0.4);
+  letsSeeLabel();
+}
+function letsSeeLabel() {
+  const b = document.getElementById('bLetsSee');
+  if (b) b.innerHTML = testing ? 'Pick it up <kbd>G</kbd>' : "Let's see! <kbd>G</kbd>";
 }
 function marbleTick(dt: number) {
   const t = level!.marble!;
@@ -721,7 +732,7 @@ function marbleTick(dt: number) {
   if (testEnd > 0) {
     // the result is in: hold a moment, then hand it back
     testEnd -= dt;
-    if (testEnd <= 0) testing = false;
+    if (testEnd <= 0) { testing = false; letsSeeLabel(); }
     return;
   }
   marble.update(dt, t);
@@ -1318,7 +1329,12 @@ function frame(now: number) {
         else sfx.clunk();
         sticksHud();
       }
-      if (level.marble && (inp.test || wantTest) && !testing && !pilot) startTest();
+      if (level.marble && !pilot) {
+        const driving = inp.throttle || inp.turn || inp.moveX || inp.moveY || inp.cut || inp.raise;
+        if (!testing && (inp.test || wantTest)) startTest();
+        // G again (or the button, or just getting back to work) picks the marble up and ends the run early
+        else if (testing && (inp.test || wantTest || driving)) pickUpMarble();
+      }
       wantTest = false;
       if (testing) { inp.moveX = inp.moveY = inp.throttle = inp.turn = 0; inp.cut = inp.raise = inp.gearUp = inp.gearDown = false; inp.tank = true; }
       for (const mc of crew) if (mc !== m) mc.update(dt, IDLE, cam, swamped, null);
