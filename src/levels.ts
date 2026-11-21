@@ -1,9 +1,18 @@
 import { Terrain } from './terrain';
 import type { TierId } from './themes';
+import type { StageId } from './career';
 
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
 export interface Wall extends Rect { h: number; kind: 'stick' | 'frame' | 'castle' | 'bucket' }
 export interface Goal extends Rect { type: 'fill' | 'clear' | 'rocks'; target: number; label: string }
+
+/** a timed boss job: water arrives and the work has to hold it back (see water.ts) */
+export interface Boss {
+  /** seconds until the water comes */
+  warning: number;
+  /** seconds the defences must hold once it does */
+  hold: number;
+}
 
 export interface Level {
   id: string;
@@ -23,6 +32,12 @@ export interface Level {
   rocks?: [number, number, number][];
   /** popsicle sticks you can plant as retaining walls */
   sticks?: number;
+  /** career stage this job belongs to (sets the pay, and where it sits in the menu) */
+  stage?: StageId;
+  /** base pay in dollars before the stage's scale and the star bonus */
+  pay?: number;
+  /** the tier's end-of-stage timed challenge */
+  boss?: Boss;
   /** buried toys revealed by digging */
   props?: { kind: 'dino'; x: number; z: number; heading: number }[];
 }
@@ -50,6 +65,7 @@ const noise = (x: number, z: number) =>
 export const LEVELS: Level[] = [
   {
     id: 'road',
+    stage: 'play', pay: 0,
     title: 'Make a Road',
     blurb: "Little brother dug a ditch right across the toy car road. Push the big pile in and bridge it.",
     tier: 'Sandbox',
@@ -68,6 +84,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'pool',
+    stage: 'allowance', pay: 5,
     title: 'Dig the Pool',
     blurb: "The action figures want a swimming pool. Dig it out — but that sand mountain will cave in where the popsicle-stick wall ends. You've got 2 spare sticks — plant them first (F).",
     tier: 'Sandbox',
@@ -86,6 +103,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'pebbles',
+    stage: 'play', pay: 0,
     title: 'Pebble Patrol',
     blurb: 'Somebody dumped rocks all over the race track. Shove them off with the blade — the big ones only budge in 1st gear.',
     tier: 'Sandbox',
@@ -99,6 +117,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'dino',
+    stage: 'allowance', pay: 5,
     title: 'Dino Dig',
     blurb: "Somebody buried the T-rex. Dig straight down and find it — a dozer can't dig this deep. Watch the hole walls slide in — sticks can shore them up.",
     tier: 'Sandbox',
@@ -115,6 +134,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'castle',
+    stage: 'allowance', pay: 8,
     title: 'Moat Patrol',
     blurb: 'Build a berm in front of the sandcastle before the bucket brigade arrives. Keep the moat dug out too.',
     tier: 'Sandbox',
@@ -138,6 +158,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'court',
+    stage: 'allowance', pay: 6,
     title: 'Castle Courtyard',
     blurb: "The fort's courtyard is a sunken mess. Lift sand over the popsicle-stick walls and fill it up level.",
     tier: 'Sandbox',
@@ -159,6 +180,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'haul',
+    stage: 'allowance', pay: 10,
     title: 'Haul Day',
     blurb: "Mom wants the sand pile moved to the planter across the yard. Too far to carry in a bucket — load the truck, drive it over and tip it in. Tab swaps machines.",
     tier: 'Sandbox',
@@ -185,6 +207,7 @@ export const LEVELS: Level[] = [
   // ───────────── BACKYARD ─────────────
   {
     id: 'garden',
+    stage: 'neighbourhood', pay: 40,
     title: 'New Garden Bed',
     blurb: 'Dad rented a skid steer! Clear the rocks out of the new vegetable bed (scoop the small ones, shove the big ones) and knock the hump flat.',
     tier: 'Backyard',
@@ -202,6 +225,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'pond',
+    stage: 'neighbourhood', pay: 60,
     title: 'Koi Pond',
     blurb: 'Dig a pond for the fish and wagon the dirt over to the raised bed by the fence. Sleepers keep the pond walls from caving in.',
     tier: 'Backyard',
@@ -225,6 +249,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'terrace',
+    stage: 'neighbourhood', pay: 70,
     title: 'Hillside Terrace',
     blurb: 'Cut a flat terrace into the slope for the patio. Fill the low edge — and hold it up with sleepers or it all slides downhill.',
     tier: 'Backyard',
@@ -240,6 +265,7 @@ export const LEVELS: Level[] = [
   // ───────────── JOB SITE ─────────────
   {
     id: 'clearing',
+    stage: 'apprentice', pay: 150,
     title: 'Site Clearing',
     blurb: 'Real iron now. Push the boulders off the building pad and level it. The big ones will stall anything but 1st gear.',
     tier: 'Job Site',
@@ -256,6 +282,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'footing',
+    stage: 'apprentice', pay: 200,
     title: 'Foundation Dig',
     blurb: 'Dig the footing pit to depth and truck the spoil to the spoil area. Barriers stop the pit walls collapsing back in.',
     tier: 'Job Site',
@@ -276,6 +303,7 @@ export const LEVELS: Level[] = [
   },
   {
     id: 'haulroad',
+    stage: 'bigtime', pay: 300,
     title: 'Haul Road',
     blurb: 'The finale: a gully cuts the site in half. Cut the hill down and use it to build the road across the gully right next to it. Whole crew, your call.',
     tier: 'Job Site',

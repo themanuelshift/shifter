@@ -5,6 +5,10 @@ export interface Save {
   levels: Record<string, { stars: number; best: number }>;
   patches: string[];
   unlockAll?: boolean;
+  /** money in the bank (career.ts) */
+  cash?: number;
+  /** gear upgrades bought */
+  upgrades?: string[];
 }
 
 export const PATCHES: Record<string, { name: string; desc: string; icon: string }> = {
