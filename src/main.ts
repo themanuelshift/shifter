@@ -11,6 +11,7 @@ import { Rocks } from './rocks';
 import { Cockpit } from './cockpit';
 import { Water, FloodMeter, type Flood } from './water';
 import { Rain } from './rain';
+import { Marble } from './marble';
 import { Autopilot, hasPlan, loadPlan } from './autopilot';
 import { stageOf, payFor, fmtMoney, STAGES, UPGRADES, applyUpgrades, extraSticks } from './career';
 import { peopleUpdate, peopleEvent } from './people';
@@ -109,7 +110,7 @@ for (const mc of ALL) mc.others = () => crew;
 let m: Tracked = dozer;
 const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: false, swap: false, view: false, orbit: 0, cut: false, raise: false,
   gearUp: false, gearDown: false, reset: false, pause: false, confirm: false, start: false, zoom: 0, usingPad: false,
-  mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0, look: { dx: 0, dy: 0, held: false, side: 0 } };
+  mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0, look: { dx: 0, dy: 0, held: false, side: 0 }, test: false };
 const byKind = { dozer, excavator, truck, wagon, skid } as const;
 function crewHud() {
   $('crew').innerHTML = crew.length > 1
@@ -174,6 +175,10 @@ const water = new Water(terrain, wallTop);
 scene.add(water.mesh);
 const rain = new Rain();
 scene.add(rain.group);
+// build-then-test jobs: the marble, and whether it's rolling right now
+const marble = new Marble(terrain, wallTop);
+scene.add(marble.mesh);
+let testing = false, tests = 0, testEnd = 0;
 /** garden hoses spraying on a boss job: where the nozzle is and which way it points */
 const hoseJets: { x: number; y: number; z: number; dx: number; dz: number }[] = [];
 // the storm dims the day: the look's lighting for this tier, captured when the tier is applied
@@ -335,6 +340,20 @@ function buildLevelVisuals(level: Level) {
     levelGroup.add(edges);
   });
   if (level.boss) levelGroup.add(floodMarkers(level.boss.flood));
+  if (level.marble) {
+    const [cx, cz] = level.marble.cup, R = level.marble.cupR, top = terrain.heightAt(cx + R + 0.2, cz) + 0.05;
+    const red = new THREE.MeshStandardMaterial({ color: 0xe0413a, roughness: 0.45, side: THREE.DoubleSide });
+    const cupWall = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.05, R - 0.02, 0.26, 20, 1, true), red);
+    cupWall.position.set(cx, top - 0.13, cz);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R + 0.06, 0.04, 6, 24), red); rim.rotation.x = Math.PI / 2; rim.position.set(cx, top + 0.01, cz);
+    const flag = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.7, 6), new THREE.MeshStandardMaterial({ color: 0xf4f4f0 }));
+    pole.position.y = 0.35; flag.add(pole);
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.17), new THREE.MeshStandardMaterial({ color: 0xf2b417, side: THREE.DoubleSide }));
+    cloth.position.set(0.13, 0.6, 0); flag.add(cloth);
+    flag.position.set(cx + R + 0.06, top, cz);
+    for (const o of [cupWall, rim, flag]) { o.traverse(q => { q.castShadow = true; }); levelGroup.add(o); }
+  }
   // boss jobs: what has to stay dry gets a hazard-taped outline draped on the ground, with posts at the corners
   for (const p of level.boss?.protect ?? []) {
     const pts: THREE.Vector3[] = [];
@@ -450,6 +469,17 @@ function startLevel(l: Level, brief = false) {
     }
   }
   for (let i = 0; i < 400; i++) if (terrain.relax() < 1e-3) break; // settle the initial shapes
+  if (l.marble) {
+    // the toy cup, sunk in the sand: solid (sand can't fill it, machines can't drive over it), its floor low
+    // with a little lip: low enough to roll in over, but a marble crossing too fast hits the far side and drops in
+    const [cx, cz] = l.marble.cup, R = l.marble.cupR, sandTop = terrain.heightAt(cx + R + 0.2, cz), floor = sandTop - 0.2;
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+      const d = Math.hypot(terrain.wx(i) - cx, terrain.wz(j) - cz);
+      if (d > R + 0.1) continue;
+      const k = terrain.idx(i, j); terrain.solid[k] = 1; wallTop[k] = d <= R ? floor : sandTop + 0.05;
+    }
+  }
+  testing = false; tests = 0; testEnd = 0; marble.hide();
   rocks.clear();
   for (const [x, z, r] of l.rocks ?? []) rocks.add(x, z, r);
   marks.fill(0); prevH.set(terrain.h); fx.clear(); shake = 0;
@@ -487,11 +517,14 @@ function startLevel(l: Level, brief = false) {
   goalBase = l.goals.map((_, gi) => goalError(gi));
   halfCheered.clear();
   $('lvlName').textContent = l.title;
-  if (l.boss) $('goals').innerHTML = `<div class="goal" id="bossClock"></div>` + l.boss.protect.map((p, i) =>
+  if (l.marble) $('goals').innerHTML = `<div class="goal">🔮 Roll the marble into the cup <span id="mtries" style="opacity:.7"></span></div>
+    <div class="goal"><button class="btn" id="bLetsSee" style="font-size:14px;padding:6px 12px;margin-top:4px;pointer-events:auto">Let's see! <kbd>G</kbd></button></div>`;
+  else if (l.boss) $('goals').innerHTML = `<div class="goal" id="bossClock"></div>` + l.boss.protect.map((p, i) =>
     `<div class="goal">🏠 ${p.label} <span id="bp${i}" style="font-weight:800;color:#2a7fd0"></span><div class="bar"><i id="bb${i}" style="background:#47c4ff"></i></div></div>`).join('');
   else $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('') + rules.hudHtml();
   showMsg('');
   sticksHud();
+  const ls = document.getElementById('bLetsSee'); if (ls) ls.onclick = () => { wantTest = true; };
   $('menu').classList.remove('show');
   $('result').classList.remove('show');
   $('pause').classList.remove('show');
@@ -548,7 +581,8 @@ function jobTag(l: Level) {
 /** the job, the rules, the kit: shared by the briefing and the pause screen (`live` adds progress) */
 function jobLists(l: Level, live: boolean) {
   const pct = (i: number) => live ? `<span class="pct">${$('gp' + i)?.textContent ?? ''}</span>` : '';
-  const job = l.boss
+  const job = l.marble ? [`<li data-line="g0">🔮 Get the marble from the top of the mountain into the cup</li>`, `<li>Shape the sand, then press <kbd>G</kbd>: <b>Let's see!</b> As many tries as you like.</li>`]
+    : l.boss
     ? [`<li data-line="src">${live ? $('bossClock')?.innerHTML ?? '' : `💧 Water in <b>${fmt(l.boss.warning)}</b>, then hold it back for <b>${fmt(l.boss.hold)}</b>`}</li>`,
        ...l.boss.protect.map((p, i) => `<li data-line="p${i}">🏠 ${p.label}</li>`),
        ...(l.boss.flood.drains?.length ? [`<li data-line="drain">🕳 Where it can drain away</li>`] : [])]
@@ -558,7 +592,7 @@ function jobLists(l: Level, live: boolean) {
   const names = THEMES[l.tier].names;
   const kit = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => `${CREW_ICON[c.kind]} ${names[c.kind]}`).join(' · ')
     + (walls ? ` · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} (<kbd>F</kbd>)` : '');
-  const rate = l.boss ? 'Rated on how dry you keep it' : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
+  const rate = l.boss ? 'Rated on how dry you keep it' : l.marble ? `⭐ it gets there · ⭐ by ${fmt(l.par)} · ⭐ in two tries or fewer` : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
   return `<h4>${l.boss ? 'The water' : 'The job'}</h4><ul>${job.join('')}</ul>
     ${rules.length ? `<h4>House rules</h4><ul class="rules">${rules.join('')}</ul>` : ''}
     <ul class="kit"><li data-line="kit">${kit}</li></ul>
@@ -666,6 +700,42 @@ function toast(s: string) { toastQ.push(s); }
 
 function stars(l: Level, t: number) { return t <= l.par * 0.6 ? 3 : t <= l.par ? 2 : 1; }
 
+// ---------- let's see! (the marble test) ----------
+let wantTest = false, marbleRoll = 0;
+function startTest() {
+  if (!level?.marble) return;
+  testing = true; tests++; testEnd = 0; marbleRoll = 0;
+  marble.ready(level.marble);
+  $('mtries').textContent = `· try ${tests}`;
+  showMsg("LET'S SEE!", 1.0); sfx.horn();
+}
+function marbleTick(dt: number) {
+  const t = level!.marble!;
+  if (!testing) {
+    // waiting in the kid's hand over the start, bobbing a little
+    const [x, z] = t.start;
+    marble.mesh.visible = true;
+    marble.mesh.position.set(x, marble.ground(x, z) + marble.r + 0.35 + Math.sin(performance.now() * 0.004) * 0.03, z);
+    return;
+  }
+  if (testEnd > 0) {
+    // the result is in: hold a moment, then hand it back
+    testEnd -= dt;
+    if (testEnd <= 0) testing = false;
+    return;
+  }
+  marble.update(dt, t);
+  marbleRoll = Math.min(400, marble.speed() * 120) * (marble.airborne ? 0 : 1);
+  for (const e of marble.events) { rockHit(Math.min(0.05, e.energy * 0.004)); if (e.kind === 'land') fx.dust(e.x, e.y - marble.r, e.z, 3, 0.5); }
+  marble.events.length = 0;
+  if (marble.outcome === 'cup') { testing = false; fx.confetti(marble.p.x, marble.p.y + 0.3, marble.p.z, 120); win(); }
+  else if (marble.outcome !== 'rolling') {
+    showMsg(marble.outcome === 'lost' ? 'WHOOPS!<small>It flew right out</small>' : 'UH OH!<small>Shape it some more and press G again</small>', 1.6);
+    sfx.stall(); peopleEvent('stall');
+    testEnd = 1.4;
+  }
+}
+
 // ---------- watch the bot ----------
 // The balance-test bot can play any job it has a plan for, driving the real machines, so you can see how it
 // got its time. A bot run earns nothing; touching the controls takes over.
@@ -734,10 +804,10 @@ function win() {
   state = 'result';
   sfx.win();
   peopleEvent('win');
-  fx.confetti(m.pos.x, m.groundY + 0.7, m.pos.y, 160);
+  if (!level.marble) fx.confetti(m.pos.x, m.groundY + 0.7, m.pos.y, 160);
   rumble(0.3, 0.6, 300);
   // a boss is rated on how dry you kept things, not on the clock
-  const st = level.boss ? (worstWet < 0.2 ? 3 : worstWet < 0.6 ? 2 : 1) : stars(level, time);
+  const st = level.boss ? (worstWet < 0.2 ? 3 : worstWet < 0.6 ? 2 : 1) : level.marble ? 1 + (time <= level.par ? 1 : 0) + (tests <= 2 ? 1 : 0) : stars(level, time);
   if (pilotRun) { botResult(st); return; }
   const stage = level.stage ? stageOf(level.stage) : null;
   const earned = level.stage ? payFor(level.stage, level.pay ?? 0, st) : 0;
@@ -766,7 +836,7 @@ function win() {
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">JOB DONE!</div>
     <div style="font-size:42px;margin:8px 0">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div>
-    <div>${level.boss ? (worstWet < 0.2 ? 'Bone dry!' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held!') : `<b>${fmt(time)}</b> · par ${fmt(level.par)}`}</div>
+    <div>${level.boss ? (worstWet < 0.2 ? 'Bone dry!' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held!') : level.marble ? `In the cup on try ${tests}! · <b>${fmt(time)}</b>` : `<b>${fmt(time)}</b> · par ${fmt(level.par)}`}</div>
     <p><span class="xp">+${xp} VETERANCY</span> &nbsp; total ${save.xp}</p>
     ${earned && stage?.money ? `<p><span class="xp" style="background:#2f7d32;color:#fff">+${fmtMoney(earned)} ${stage.money.toUpperCase()}</span> &nbsp; bank ${fmtMoney(save.cash ?? 0)}</p>` : ''}
     ${got.map(id => `<div class="patch" style="display:inline-block;margin:3px">${PATCHES[id].icon} ${PATCHES[id].name}</div>`).join('')}
@@ -1248,8 +1318,12 @@ function frame(now: number) {
         else sfx.clunk();
         sticksHud();
       }
+      if (level.marble && (inp.test || wantTest) && !testing && !pilot) startTest();
+      wantTest = false;
+      if (testing) { inp.moveX = inp.moveY = inp.throttle = inp.turn = 0; inp.cut = inp.raise = inp.gearUp = inp.gearDown = false; inp.tank = true; }
       for (const mc of crew) if (mc !== m) mc.update(dt, IDLE, cam, swamped, null);
       m.update(dt, inp, cam, swamped, m === excavator ? aim : null);
+      if (level.marble) marbleTick(dt);
       if (m.gear !== lastGear) { sfx.shift(); lastGear = m.gear; }
       if (m.blocked && !wasBlocked) { sfx.clunk(); shake = Math.max(shake, 0.05); rumble(0.5, 0.2, 120); }
       wasBlocked = m.blocked;
@@ -1261,7 +1335,7 @@ function frame(now: number) {
       if (crew.includes(dozer)) dozer.markBlade(terrain.block); else terrain.block.fill(0);
       for (let i = 0; i < 3; i++) moved += terrain.relax();
       // sand you can hear: slumping plus whatever the blades and buckets are moving, per second
-      sandRate = (moved + bladeMoved) / Math.max(dt, 1e-3);
+      sandRate = (moved + bladeMoved) / Math.max(dt, 1e-3) + (testing ? marbleRoll : 0);
       bladeMoved = 0;
       measureGoals();
       const broke = rules.update(crew, rocks.list);
@@ -1272,6 +1346,7 @@ function frame(now: number) {
       if (halfBuried && br < 0.05 && award(save, 'dug_out')) { store(save); toast(`${PATCHES.dug_out.icon} Patch: ${PATCHES.dug_out.name}`); }
       if (broke) ruleBroken(broke);
       else if (br >= 1) { swamped = true; lose(); }
+      else if (level.marble) { /* judged by the marble */ }
       else if (level.boss) bossTick(dt);
       else if (goalProgress.every(p => p >= 0.9) && rules.done) win();
     }
@@ -1338,10 +1413,11 @@ function frame(now: number) {
   const fpv = state === 'play' && camMode === 'fpv';
   // play: follow the machine. result: slow victory orbit around the job site. menu: wide orbit.
   const atWork = state !== 'menu' && level;
-  const focus = atWork ? new THREE.Vector3(m.pos.x, m.groundY, m.pos.y) : new THREE.Vector3(0, 0, 0);
+  const focus = atWork ? (testing ? marble.p.clone() : new THREE.Vector3(m.pos.x, m.groundY, m.pos.y)) : new THREE.Vector3(0, 0, 0);
   if (state === 'result' && level) {
     // look at the first goal, or for a boss at what you were protecting
-    const g0 = level.goals[0] ?? level.boss?.protect[0];
+    const mc = level.marble?.cup;
+    const g0 = level.goals[0] ?? level.boss?.protect[0] ?? (mc ? { x0: mc[0], x1: mc[0], z0: mc[1], z1: mc[1] } : undefined);
     if (g0) focus.set((g0.x0 + g0.x1) / 2, terrain.heightAt((g0.x0 + g0.x1) / 2, (g0.z0 + g0.z1) / 2), (g0.z0 + g0.z1) / 2).lerp(new THREE.Vector3(m.pos.x, m.groundY, m.pos.y), 0.4);
   }
   const offScale = state === 'result' ? 0.75 : state === 'brief' ? Math.max(zoom, 1.3) : zoom;
@@ -1458,5 +1534,5 @@ addEventListener('resize', () => {
 
 // debug hook for automated play-testing
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
-  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
+  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), marble, watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
   state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob };

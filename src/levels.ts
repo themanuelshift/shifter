@@ -4,6 +4,7 @@ import { STAGES, type StageId } from './career';
 import type { Rule } from './rules';
 import { slotPuzzles } from './puzzles';
 import type { Flood } from './water';
+import type { MarbleTest } from './marble';
 
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
 export interface Wall extends Rect { h: number; kind: 'stick' | 'frame' | 'castle' | 'bucket' }
@@ -25,6 +26,8 @@ export interface Boss {
 
 export interface Level {
   id: string;
+  /** a "let's see!" job: shape the sand, then a marble rolls it and has to end up in the cup */
+  marble?: MarbleTest;
   title: string;
   blurb: string;
   tier: TierId;
@@ -76,6 +79,22 @@ const noise = (x: number, z: number) =>
   0.02 * Math.sin(x * 3.1 + z * 1.7) + 0.015 * Math.sin(x * 7.3 - z * 5.1) + 0.01 * Math.cos(z * 11.0);
 
 export const LEVELS: Level[] = [
+  {
+    id: 'marblerun',
+    title: 'Marble Mountain',
+    blurb: "You get to let go of the marble at the top of the sand mountain. It has to end up in the cup, but the castle's in the way, and the whole sandbox tips toward the wrong corner. Dig it a track, bank the corners so it doesn't fly out, and press G to see if it works.",
+    tier: 'Sandbox',
+    stage: 'play', pay: 0,
+    needXp: 0,
+    par: 150,
+    sticks: 3,
+    spawn: { x: -1.4, z: -1.0, heading: Math.PI * 0.75 },
+    walls: [...frame(), { x0: -0.3, z0: -0.2, x1: 0.9, z1: 1.0, h: 1.0, kind: 'castle' }],
+    goals: [],
+    marble: { start: [-3.7, -3.5], cup: [3.7, 3.6], cupR: 0.34 },
+    build: t => t.shape((x, z) => 0.42 + 0.02 * (z - x) + noise(x, z) * 0.7
+      + mound(x, z, -3.7, -3.5, 2.5, 1.15) + mound(x, z, 3.0, -2.6, 1.3, 0.35) + mound(x, z, -2.4, 3.0, 1.2, 0.3)),
+  },
   {
     id: 'road',
     stage: 'play', pay: 0,

@@ -12,6 +12,8 @@ export interface Frame {
   cut: boolean; raise: boolean;
   gearUp: boolean; gearDown: boolean; // edge-triggered
   reset: boolean; pause: boolean; confirm: boolean;
+  /** G: "let's see!" — run the test on a build-then-test job */
+  test: boolean;
   /** Space pressed this frame (starts a job from its briefing; Enter / A are `confirm`) */
   start: boolean;
   zoom: number;
@@ -93,6 +95,7 @@ export function poll(): Frame {
     pause: took('Escape'),
     confirm: took('Enter'),
     start: took('Space'),
+    test: took('KeyG'),
     zoom: wheel,
     usingPad,
     mouse: { x: mx, y: my, moved: mMoved },
@@ -102,7 +105,7 @@ export function poll(): Frame {
   lookDx = lookDy = 0;
   mMoved = false;
   orbitAcc = 0;
-  for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'KeyF', 'Tab', 'KeyC', 'KeyZ', 'KeyX', 'Escape', 'Enter', 'Space'].includes(c)) pressed.delete(c);
+  for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'KeyF', 'Tab', 'KeyC', 'KeyZ', 'KeyX', 'Escape', 'Enter', 'Space', 'KeyG'].includes(c)) pressed.delete(c);
   wheel = 0;
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -121,6 +124,7 @@ export function poll(): Frame {
     if (edge(2)) f.build = true;     // X
     if (edge(8)) f.swap = true;      // Back / View
     if (edge(11)) f.view = true;     // R3
+    if (edge(10)) f.test = true;     // L3: let's see!
     if (edge(14)) f.orbit += Math.PI / 4; // d-pad left
     if (edge(15)) f.orbit -= Math.PI / 4; // d-pad right
     if (edge(9)) f.pause = true;     // Start
