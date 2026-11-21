@@ -775,7 +775,7 @@ function botResult(st: number) {
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:40px">🤖 THE BOT DID IT</div>
     <div style="font-size:42px;margin:8px 0">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div>
-    <div>${l.boss ? (worstWet < 0.2 ? 'Bone dry.' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held.') : `<b>${fmt(time)}</b> · par ${fmt(l.par)} · ⭐⭐⭐ under ${fmt(l.par * 0.6)}`}</div>
+    <div>${l.boss ? (worstWet < 0.2 ? 'Bone dry.' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held.') : l.toy ? `${toy?.winMsg ?? ''} · built in <b>${fmt(time)}</b>, try ${tests}` : `<b>${fmt(time)}</b> · par ${fmt(l.par)} · ⭐⭐⭐ under ${fmt(l.par * 0.6)}`}</div>
     <p style="opacity:.75">Watching doesn't earn veterancy or money. Your turn!</p>
     <p><button class="btn" id="bPlayIt">Play it ▶</button><button class="btn" id="bWatchAgain">Watch again</button><button class="btn" id="bMenu">Menu</button></p>`;
   $('result').classList.add('show');
