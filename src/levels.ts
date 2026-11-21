@@ -1,6 +1,6 @@
 import { Terrain } from './terrain';
 import type { TierId } from './themes';
-import type { StageId } from './career';
+import { STAGES, type StageId } from './career';
 import type { Rule } from './rules';
 import { slotPuzzles } from './puzzles';
 import type { Flood } from './water';
@@ -453,6 +453,20 @@ export const LEVELS: Level[] = [
 ];
 
 slotPuzzles(LEVELS); // thinking jobs (puzzles.ts), each ahead of its stage's boss
+
+// The menu lists jobs by career stage, so LEVELS is kept in that order too (the result screen's "next job"
+// follows it). Unlocks follow the same order: each job opens once you've cleared all but one of the jobs
+// before it (a first clear earns at least 50 veterancy), so two are always open and you can skip one
+// that's got you stuck; better stars open things sooner. Each stage (and its shop gear) opens with its
+// first job.
+const STAGE_ORDER = (l: Level) => STAGES.findIndex(s => s.id === (l.stage ?? 'play'));
+LEVELS.sort((a, b) => STAGE_ORDER(a) - STAGE_ORDER(b));   // stable: keeps each stage's own order
+export const XP_STEP = 45;
+LEVELS.forEach((l, i) => { l.needXp = Math.max(0, XP_STEP * (i - 1)); });
+for (const st of STAGES) st.needXp = LEVELS.find(l => (l.stage ?? 'play') === st.id)?.needXp ?? st.needXp;
+/** veterancy at which a machine first turns up on a job (for the garage) */
+export const firstNeedFor = (kind: string) =>
+  LEVELS.find(l => (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).some(c => c.kind === kind))?.needXp ?? 0;
 
 /** Out of the sandbox the work area is a dig in the ground, not a box on the lawn: the surround sits at
  *  soil level (see GRADE in main.ts) and the perimeter is just a low edging / kerb, flush with it. */

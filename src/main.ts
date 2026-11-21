@@ -17,7 +17,7 @@ import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
 import { mat, upgrades, world } from './machine';
 import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
-import { LEVELS, Level, GRID, CELL, Wall, GRADE_LIFT } from './levels';
+import { LEVELS, Level, GRID, CELL, Wall, GRADE_LIFT, firstNeedFor } from './levels';
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind, waterSound, splash } from './audio';
 import { musicTier, musicUpdate } from './music';
@@ -640,10 +640,10 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 
 const MACHINES = [
   { name: 'Toy Dozer', icon: '🚜', need: 0, note: 'Pushes. Blade cuts & grades.' },
-  { name: 'Toy Excavator', icon: '🦾', need: 80, note: 'Digs deep, lifts over walls. Aim with the mouse / right stick.' },
-  { name: 'Toy Dump Truck', icon: '🚚', need: 160, note: 'Hauls what the excavator loads. Lift tips the bed; the action button honks.' },
-  { name: 'Skid Steer', icon: '🚧', need: 150, note: 'Pushes, scoops, lifts high to dump over walls. Carry heavy loads low or it noses over.' },
-  { name: 'Wagon', icon: '🛒', need: 150, note: 'Small, quick hauler. Fill it with the skid steer or excavator.' },
+  { name: 'Toy Excavator', icon: '🦾', need: firstNeedFor('excavator'), note: 'Digs deep, lifts over walls. Aim with the mouse / right stick.' },
+  { name: 'Toy Dump Truck', icon: '🚚', need: firstNeedFor('truck'), note: 'Hauls what the excavator loads. Lift tips the bed; the action button honks.' },
+  { name: 'Skid Steer', icon: '🚧', need: firstNeedFor('skid'), note: 'Pushes, scoops, lifts high to dump over walls. Carry heavy loads low or it noses over.' },
+  { name: 'Wagon', icon: '🛒', need: firstNeedFor('wagon'), note: 'Small, quick hauler. Fill it with the skid steer or excavator.' },
 ];
 
 function openMenu() {
