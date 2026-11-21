@@ -1,6 +1,8 @@
 import { Terrain } from './terrain';
 import type { TierId } from './themes';
 import type { StageId } from './career';
+import type { Rule } from './rules';
+import { PUZZLES } from './puzzles';
 
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
 export interface Wall extends Rect { h: number; kind: 'stick' | 'frame' | 'castle' | 'bucket' }
@@ -40,6 +42,8 @@ export interface Level {
   boss?: Boss;
   /** buried toys revealed by digging */
   props?: { kind: 'dino'; x: number; z: number; heading: number }[];
+  /** puzzle rules: keep-off zones, borrow pits, park-here spots (see rules.ts) */
+  rules?: Rule[];
 }
 
 export const GRID = 128, CELL = 0.1;
@@ -329,6 +333,8 @@ export const LEVELS: Level[] = [
     }),
   },
 ];
+
+LEVELS.push(...PUZZLES); // thinking jobs (puzzles.ts)
 
 /** Out of the sandbox the work area is a dig in the ground, not a box on the lawn: the surround sits at
  *  soil level (see GRADE in main.ts) and the perimeter is just a low edging / kerb, flush with it. */

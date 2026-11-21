@@ -80,5 +80,37 @@ P.haulroad = [
   rep(8, [-3.7, -3.2, -2.7, -2.2].flatMap(z => [go('dozer', -3.9, z, 2, -1), go('dozer', -0.1, z, 0, 1), back('dozer', -3.5, z, 2, -1)])),
 ];
 
+// ───────────── puzzles.ts ─────────────
+// Cat Nap — lanes past the cat on both sides, then shove the far bank in to fill the middle of the ditch
+P.catnap = [
+  rep(1, [1.65, 2.1, -1.65, -2.1].flatMap(z => [go('dozer', -4.7, z, 2, -1), go('dozer', -4.6, z, 0, -1), go('dozer', 2.25, z, 0, 1), back('dozer', -3.8, z, 2, -1)])),
+  go('dozer', -4.6, 2.9, 2, -1), go('dozer', 5.2, 2.9, 2, -1), go('dozer', 5.2, 0.6, 1, -1),
+  rep(3, [1.2, 0.6, 0, -0.6, -1.2].flatMap(z => [go('dozer', 5.3, z, 1, -1), go('dozer', 5.2, z, 0, -1), go('dozer', 3.35, z, 0, 1), back('dozer', 5.1, z, 2, -1)])),
+];
+
+// Sand Pies — get between the bump and the pies, and push everything south, away from the picnic
+P.pies = [go('dozer', -1.6, 0.7, 2, -1),
+  rep(3, [-0.75, 0, 0.75, -0.4, 0.4].flatMap(x => [go('dozer', x, 0.7, 0, -1), go('dozer', x, -3.4, 0, 1), back('dozer', x, 0.0, 2, -1)]))];
+
+// Two Sticks — sticks on the cat and pie sides (the castle is far enough away), dig, spoil to the east
+P.twosticks = [['stick', 0, 0.4, Math.PI / 2], ['stick', 0, -0.4, Math.PI / 2], go('excavator', 1.3, 0, 0, 0),
+  rep(4, [[-0.3, -0.15], [0, -0.15], [0.3, -0.15], [-0.3, 0.15], [0, 0.15], [0.3, 0.15], [-0.3, 0], [0, 0], [0.3, 0]]
+    .flatMap((d, i) => [['dig', ...d], ['dump', ...[[2.6, 1.0], [2.9, 0.2], [2.6, -1.0], [2.9, -0.4]][i % 4]]]))];
+
+// Don't Dig the Lawn — cut only while on the heap, float the blade across the grass, run back with it lifted
+P.lawn = [rep(4, [0, -0.45, 0.45, -0.85, 0.85].flatMap(z => [go('dozer', -4.7, z, 1, -1), go('dozer', -4.6, z, 0, -1), go('dozer', -1.6, z, 0, 1), go('dozer', 1.4, z, 0, 0), back('dozer', -4.0, z, 2, -1)]))];
+
+// Mrs Pike's Roses — sleeper between roses and pond, then park at the end of the rose bed: reaches pond and bed
+const roseDigs = [[0.7, -0.8], [1.05, -0.8], [0.7, -1.05], [1.05, -1.05], [0.88, -0.92]];
+const roseDumps = [[0.7, 0.8], [1.0, 0.8], [0.7, 1.05], [1.0, 1.05], [0.85, 0.92]];
+P.roses = [['stick', 0.8, -0.52, Math.PI / 2], go('excavator', 3.0, -1.4, 2, 0), go('excavator', 1.9, -0.05, 0, 0),
+  rep(8, roseDigs.flatMap((d, i) => [['dig', ...d], ['dump', ...roseDumps[i]]]))];
+
+// Mind the Gas Line — come up from the south cutting, and the moment the blade reaches the paint let it float:
+// from there it shaves everything down to the grade the tracks are already sitting on, right over the line
+const gasX = [-1.0, -0.35, 0.35, 1.0, -0.7, 0, 0.7];
+P.gasline = [rep(1, gasX.flatMap(x => [go('dozer', x, -2.9, 2, -1), go('dozer', x, -2.6, 1, -1), go('dozer', x, -0.5, 0, 1), go('dozer', x, 2.2, 0, 0), back('dozer', x, -2.0, 2, -1)])),
+  rep(2, gasX.flatMap(x => [go('dozer', x, -2.1, 2, -1), go('dozer', x, -1.9, 1, -1), go('dozer', x, 2.2, 0, 0), back('dozer', x, -1.8, 2, -1)]))];
+
 for (const [k, v] of Object.entries(P)) writeFileSync(`tools/plans/${k}.json`, JSON.stringify(v));
 console.log('plans:', Object.keys(P).join(' '));

@@ -20,6 +20,7 @@ import { Rocks } from '../src/rocks';
 import { Sticks } from '../src/sticks';
 import { Tracked } from '../src/machine';
 import { LEVELS, GRID, CELL } from '../src/levels';
+import { RuleBook } from '../src/rules';
 
 const [id, planArg, verb] = process.argv.slice(2); (globalThis as any).DBG = verb === 'v';
 const L = LEVELS.find(l => l.id === id)!;
@@ -58,6 +59,11 @@ for (const c of L.crew ?? [{ kind: L.machine ?? 'dozer', ...L.spawn }]) {
   all[c.kind] = m; crew.push(m);
 }
 
+// puzzle rules (keep-off zones, borrow pits, park-here spots), same as the game
+const book = new RuleBook();
+book.start(L.rules, t, L.goals, L.tier);
+let broke = '';
+
 // goals, same rules as the game
 const zone = (g: any, k: number) => { const i = k % GRID, j = (k / GRID) | 0, x = t.wx(i), z = t.wz(j); return x >= g.x0 && x <= g.x1 && z >= g.z0 && z <= g.z1; };
 const err = (g: any) => {
@@ -82,12 +88,15 @@ function tick(active: Tracked | null, inp: any) {
   if (all.dozer) (all.dozer as Dozer).markBlade(t.block); else t.block.fill(0);
   for (let i = 0; i < 3; i++) t.relax();
   time += 1 / 60; frames++;
+  if (process.env.POS && frames % 20 === 0 && time < +process.env.POS) console.log("   t", time.toFixed(2), crew.map(c => `${c.kind} ${c.pos.x.toFixed(2)},${c.pos.y.toFixed(2)} h${c.heading.toFixed(2)} v${c.v.toFixed(2)} g${c.gear}`).join(" "));
   buried = Math.max(buried, ...crew.map(c => c.buriedRatio));
   for (const c of crew) { maxRisk = Math.max(maxRisk, c.tipRisk); if (c.rolled && !rolledLog.includes(c.kind)) rolledLog.push(c.kind + '@' + time.toFixed(0)); if (c.rolled) c.rightItself(); }
   rocks.update(1 / 60); rocks.events.length = 0;
-  if (won < 0 && frames % 30 === 0 && prog().every(p => p >= 0.9)) won = time;
+  const b = book.update(crew, rocks.list);
+  if (b && !broke) broke = `${b.title}(${b.cause}) @${time.toFixed(0)}s ${crew.map(c => `${c.kind}:${c.pos.x.toFixed(2)},${c.pos.y.toFixed(2)}`).join(' ')}`;
+  if (won < 0 && !broke && frames % 30 === 0 && prog().every(p => p >= 0.9) && book.done) won = time;
 }
-const done = () => won >= 0 || time > LIMIT;
+const done = () => won >= 0 || time > LIMIT || !!broke;
 
 function stickToward(m: Tracked, x: number, z: number, reverse: boolean) {
   const dx = x - m.pos.x, dz = z - m.pos.y, d = Math.hypot(dx, dz);
@@ -165,14 +174,27 @@ function run(ops: any[]) {
       if (process.env.TRACE) console.log('   dumped', (before / 0.045).toFixed(2), '-> fill', (s.fill / 0.045).toFixed(2), 'goal', pct(), 'skid', s.pos.x.toFixed(2), s.pos.y.toFixed(2), 'hd', s.heading.toFixed(2));
     } else if (k === 'stick') {
       sticks.building = true; sticks.ang = op[3]; const m = crew[0]; sticks.aimAt(op[1], op[2], 0, m.pos.x, m.pos.y);
-      const r = sticks.act(); if (!r && V) console.log('stick failed at', op[1], op[2], sticks.mode);
+      const r = sticks.act(); if (!r && V) console.log('stick failed at', op[1], op[2], sticks.mode); if (r) book.rebase(r.x, r.z);
       sticks.building = false;
-    } else if (k === 'rep') for (let n = 0; n < op[1] && !done(); n++) { run(op[2]); if (V) console.log(`  rep ${n + 1} t=${time.toFixed(0)} ${pct()}`); }
+    } else if (k === 'rep') for (let n = 0; n < op[1] && !done(); n++) { run(op[2]); if (V) console.log(`  rep ${n + 1} t=${time.toFixed(0)} ${pct()}${book.rules.length ? " rules " + book.level.map(v => Math.round(v * 100)) : ""}`); }
   }
 }
 run(plan);
 // idle out a little so slumps settle, then judge
 for (let f = 0; f < 120 && won < 0; f++) tick(null, IDLE);
-console.log(`${id}: won=${won >= 0 ? won.toFixed(0) + 's' : 'NO'} t=${time.toFixed(0)} goals=${pct()} stuck=${stalls} maxBuried=${buried.toFixed(2)} maxTip=${maxRisk.toFixed(2)} rolled=[${rolledLog}] par=${L.par}`);
+console.log(`${id}: won=${won >= 0 ? won.toFixed(0) + 's' : 'NO'} t=${time.toFixed(0)} goals=${pct()} stuck=${stalls} maxBuried=${buried.toFixed(2)} maxTip=${maxRisk.toFixed(2)} rolled=[${rolledLog}] par=${L.par}${book.rules.length ? ` rules=[${book.level.map(v => Math.round(v * 100))}]` : ''}${broke ? ' BROKE=' + broke : ''}`);
 if (V) { console.log('rocks', rocks.list.map(r => `(${r.x.toFixed(1)},${r.z.toFixed(1)} r${r.r}${r.held ? ' held' : ''})`).join(' ')); for (const c of crew) console.log(c.kind, c.pos.x.toFixed(2), c.pos.y.toFixed(2), 'hd', c.heading.toFixed(2)); }
 if (process.env.PROFILE) { const z = +process.env.PROFILE; const j = Math.round(t.gi(z)); let row = ''; for (let x = -0.5; x <= 4.6; x += 0.3) row += t.h[t.idx(Math.round(t.gi(x)), j)].toFixed(2) + ' '; console.log('profile z=' + z, row); }
+if (process.env.COL) { const x = +process.env.COL, i = Math.round(t.gi(x)); let row = ''; for (let z = -1.5; z <= 1.55; z += 0.1) { const k = t.idx(i, Math.round(t.gi(z))); row += `${z.toFixed(1)}:${t.h[k].toFixed(2)} `; } console.log('column x=' + x, row); }
+if (process.env.DMG) book.rules.forEach((r, ri) => {
+  const cells = book.damaged(ri); if (!cells.length) return;
+  const bins = new Map<string, number>();
+  for (const [k, d] of cells) { const x = Math.round(t.wx(k % GRID) * 2) / 2, z = Math.round(t.wz((k / GRID) | 0) * 2) / 2; const key = `${x},${z}${d > 0 ? '+' : '-'}`; bins.set(key, (bins.get(key) ?? 0) + 1); }
+  console.log(`rule ${ri} damaged cells:`, [...bins].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, n]) => `${k}:${n}`).join(' '));
+});
+if (process.env.GOALMAP) L.goals.forEach((g, gi) => {
+  if (g.type === 'rocks') return;
+  const bins = new Map<string, number>();
+  for (let k = 0; k < t.h.length; k++) { if (t.solid[k] || !zone(g, k)) continue; const e = g.type === 'fill' ? g.target - 0.03 - t.h[k] : t.h[k] - g.target - 0.03; if (e <= 0) continue; const key = `${Math.round(t.wx(k % GRID) * 2) / 2},${Math.round(t.wz((k / GRID) | 0) * 2) / 2}`; bins.set(key, (bins.get(key) ?? 0) + e); }
+  console.log(`goal ${gi} error by area:`, [...bins].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, e]) => `${k}:${e.toFixed(2)}`).join(' '));
+});

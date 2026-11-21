@@ -19,6 +19,7 @@ import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind } from './audio';
 import { musicTier, musicUpdate } from './music';
 import { initLook } from './look';
+import { RuleBook, Broken } from './rules';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -172,6 +173,8 @@ let shake = 0;
 
 // zone membership per vertex: 0 none, else goal index+1
 const zoneOf = new Int8Array(GRID * GRID);
+/** puzzle rules (keep-off zones, borrow pits, park-here spots) */
+const rules = new RuleBook();
 
 let theme: Theme = THEMES.Sandbox;
 let decor = new THREE.Group();
@@ -233,6 +236,7 @@ function syncTerrain(level: Level | null) {
       const nearly = !ok && goalProgress[z - 1] > 0.6 && g.type !== 'rocks';
       tmp.lerp(ok ? C_OK : C_TODO, nearly ? 0.55 + 0.35 * Math.sin(performance.now() * 0.008) : 0.45);
     }
+    rules.tint(k, tmp);
     colors[k * 3] = tmp.r; colors[k * 3 + 1] = tmp.g; colors[k * 3 + 2] = tmp.b;
   }
   pos.needsUpdate = true;
@@ -288,6 +292,7 @@ function buildLevelVisuals(level: Level) {
     m.castShadow = m.receiveShadow = true;
     levelGroup.add(m);
   }
+  levelGroup.add(rules.visuals());
   // goal ghosts: a translucent plane at the target height + outline
   level.goals.forEach(g => {
     const w = g.x1 - g.x0, d = g.z1 - g.z0;
@@ -342,6 +347,7 @@ function startLevel(l: Level) {
       if (!terrain.solid[k] && x >= g.x0 && x <= g.x1 && z >= g.z0 && z <= g.z1) zoneOf[k] = gi + 1;
     }
   });
+  rules.start(l.rules, terrain, l.goals, l.tier);
   applyTheme(THEMES[l.tier]);
   buildLevelVisuals(l);
   const spec = l.crew ?? [{ kind: l.machine ?? 'dozer', ...l.spawn }];
@@ -359,7 +365,7 @@ function startLevel(l: Level) {
   goalBase = l.goals.map((_, gi) => goalError(gi));
   halfCheered.clear();
   $('lvlName').textContent = l.title;
-  $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('');
+  $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('') + rules.hudHtml();
   showMsg('');
   sticksHud();
   state = 'play';
@@ -481,6 +487,21 @@ function crash(reason: string) {
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">WRECKED!</div>
     <p>${reason} On a real site that's the end of the shift. Keep off faces steeper than the sand's natural slope, carry loads low, and never dig under a boulder you're standing below.</p>
+    <p><button class="btn" id="bRetry">Retry</button><button class="btn" id="bMenu">Menu</button></p>`;
+  $('result').classList.add('show');
+  $('bRetry').onclick = () => startLevel(level!);
+  $('bMenu').onclick = openMenu;
+}
+
+/** a puzzle rule broken (rules.ts): the job's off */
+function ruleBroken(b: Broken) {
+  if (!level || state !== 'play') return;
+  state = 'result';
+  sfx.clunk(); peopleEvent('wreck');
+  shake = Math.max(shake, 0.12); rumble(0.6, 0.6, 300);
+  $('resultPanel').innerHTML = `
+    <div class="logo" style="font-size:44px">${b.title}</div>
+    <p>${b.text}</p>
     <p><button class="btn" id="bRetry">Retry</button><button class="btn" id="bMenu">Menu</button></p>`;
   $('result').classList.add('show');
   $('bRetry').onclick = () => startLevel(level!);
@@ -728,6 +749,7 @@ function frame(now: number) {
       sticks.aimAt(aim.x, aim.z, aim.y, m.pos.x, m.pos.y);
       if (sticks.building && cutEdge) {
         const ev = sticks.act();
+        if (ev) rules.rebase(ev.x, ev.z);
         if (ev?.type === 'place') {
           sfx.place(); shake = Math.max(shake, 0.06); rumble(0.6, 0.3, 150);
           setTimeout(() => {
@@ -757,12 +779,15 @@ function frame(now: number) {
       sandRate = (moved + bladeMoved) / Math.max(dt, 1e-3);
       bladeMoved = 0;
       measureGoals();
+      const broke = rules.update(crew, rocks.list);
+      rules.hud();
 
       const br = Math.max(...crew.map(c => c.buriedRatio));
       if (br > 0.5) halfBuried = true;
       if (halfBuried && br < 0.05 && award(save, 'dug_out')) { store(save); toast(`${PATCHES.dug_out.icon} Patch: ${PATCHES.dug_out.name}`); }
-      if (br >= 1) { swamped = true; lose(); }
-      else if (goalProgress.every(p => p >= 0.9)) win();
+      if (broke) ruleBroken(broke);
+      else if (br >= 1) { swamped = true; lose(); }
+      else if (goalProgress.every(p => p >= 0.9) && rules.done) win();
     }
   } else if (state === 'play') { /* no level */ }
   else {
@@ -779,6 +804,7 @@ function frame(now: number) {
   $('meterLabel').textContent = m.meterLabel;
   reticle.visible = state === 'play' && m === excavator && !sticks.building;
   sticks.update(dt);
+  rules.animate(dt);
   if (reticle.visible) {
     reticle.position.set(aim.x, aim.y + 0.03, aim.z);
     (reticle.material as THREE.MeshBasicMaterial).color.set(!excavator.inReach ? 0xff6a3d : excavator.meter >= 0.999 ? 0xf2b417 : 0x47c4ff);

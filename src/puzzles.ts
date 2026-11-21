@@ -1,0 +1,152 @@
+import type { Level, Wall } from './levels';
+import type { Terrain } from './terrain';
+
+// Thinking jobs: each one adds a twist on top of push / dig / haul — a cat you mustn't wake, a lawn you
+// mustn't dig, a gas line under the pad, a truck that can't climb the bank loaded. Rules live in rules.ts.
+// Kept apart from levels.ts so the career/boss work there doesn't collide with these; appended to LEVELS.
+
+const HALF = ((128 - 1) * 0.1) / 2; // 6.35, matches GRID/CELL in levels.ts
+
+const frame = (): Wall[] => {
+  const w = 0.25, h = 0.9;
+  return [
+    { x0: -HALF - 1, z0: -HALF - 1, x1: HALF + 1, z1: -HALF + w, h, kind: 'frame' },
+    { x0: -HALF - 1, z0: HALF - w, x1: HALF + 1, z1: HALF + 1, h, kind: 'frame' },
+    { x0: -HALF - 1, z0: -HALF - 1, x1: -HALF + w, z1: HALF + 1, h, kind: 'frame' },
+    { x0: HALF - w, z0: -HALF - 1, x1: HALF + 1, z1: HALF + 1, h, kind: 'frame' },
+  ];
+};
+const mound = (x: number, z: number, cx: number, cz: number, r: number, hgt: number) => {
+  const d = Math.hypot(x - cx, z - cz) / r;
+  return d < 1 ? hgt * (1 - d * d) : 0;
+};
+const noise = (x: number, z: number) =>
+  0.02 * Math.sin(x * 3.1 + z * 1.7) + 0.015 * Math.sin(x * 7.3 - z * 5.1) + 0.01 * Math.cos(z * 11.0);
+/** a straight popsicle-stick / sleeper / barrier wall from (x0,z0) to (x1,z1), axis-aligned */
+const stick = (x0: number, z0: number, x1: number, z1: number, h = 0.7): Wall =>
+  ({ x0: Math.min(x0, x1) - 0.05, z0: Math.min(z0, z1) - 0.05, x1: Math.max(x0, x1) + 0.05, z1: Math.max(z0, z1) + 0.05, h, kind: 'stick' });
+void stick;
+const flat = (t: Terrain, base = 0.45, f?: (x: number, z: number, h: number) => number) =>
+  t.shape((x, z) => { const h = base + noise(x, z); return f ? f(x, z, h) : h; });
+
+export const PUZZLES: Level[] = [
+  // ───────────── JUST PLAYING (sandbox) ─────────────
+  {
+    id: 'catnap',
+    stage: 'play', pay: 0,
+    title: 'Cat Nap',
+    blurb: "The cat's asleep in the middle of the sandbox, right between your sand pile and the ditch. Fill the ditch. Don't touch the cat. Don't bury the cat.",
+    tier: 'Sandbox',
+    needXp: 20,
+    par: 115,
+    spawn: { x: -4.6, z: 2.0, heading: Math.PI / 2 },
+    walls: frame(),
+    goals: [{ type: 'fill', x0: 2.35, z0: -1.6, x1: 3.05, z1: 1.6, target: 0.42, label: 'Fill the ditch' }],
+    rules: [{ type: 'keep', prop: 'cat', x0: -1.0, z0: -0.75, x1: 1.0, z1: 0.75, label: "Don't wake the cat", bury: 12, dig: 0,
+      title: 'MRRROWW!', fail: "You woke the cat. It stalks off, deeply offended, and the sandbox is closed for the afternoon. Go <i>around</i> her — and don't let sand pour onto her either." }],
+    build: t => flat(t, 0.45, (x, z, h) => {
+      if (Math.abs(x - 2.7) < 0.55 && Math.abs(z) < 1.9) h = 0.12 + Math.abs(x - 2.7) * 0.3 + noise(x, z) * 0.4;
+      return h + mound(x, z, -3.0, 0, 2.0, 1.0);
+    }),
+  },
+  {
+    id: 'pies',
+    stage: 'play', pay: 0,
+    title: 'Sand Pies',
+    blurb: "Your little sister set out a row of sand pies for the action figures' picnic. Knock the big bump flat for the race track — without squashing a single pie.",
+    tier: 'Sandbox',
+    needXp: 50,
+    par: 165,
+    spawn: { x: -4.4, z: 0.7, heading: Math.PI / 2 },
+    walls: frame(),
+    goals: [{ type: 'clear', x0: -1.1, z0: -2.1, x1: 1.1, z1: 0.1, target: 0.5, label: 'Flatten the bump' }],
+    rules: [{ type: 'keep', prop: 'pies', x0: -2.4, z0: 1.5, x1: 2.4, z1: 1.9, label: "Don't squash the pies", bury: 4, dig: 4,
+      title: 'SQUASHED!', fail: "That was the chocolate one. Your sister has gone to tell Mum. Push the bump <i>away</i> from the picnic — sand that spills off the blade ends lands on whatever's beside you." }],
+    build: t => flat(t, 0.45, (x, z, h) => h + mound(x, z, 0, -1.0, 1.25, 0.42)),
+  },
+  // ───────────── POCKET MONEY (sandbox chores) ─────────────
+  {
+    id: 'twosticks',
+    stage: 'allowance', pay: 6,
+    title: 'Two Sticks',
+    blurb: "Dig a paddling pool for the action figures. The cat's asleep on one side, your sister's pies are on the other, and her sandcastle's over there. Dad could only spare two popsicle sticks — put them where they count.",
+    tier: 'Sandbox',
+    needXp: 90,
+    par: 60,
+    sticks: 2,
+    machine: 'excavator',
+    spawn: { x: 1.4, z: 0, heading: -Math.PI / 2 },
+    walls: [...frame(), { x0: -2.4, z0: -0.4, x1: -1.6, z1: 0.4, h: 1.0, kind: 'castle' }],
+    goals: [{ type: 'clear', x0: -0.5, z0: -0.35, x1: 0.5, z1: 0.35, target: 0.15, label: 'Dig the paddling pool' }],
+    rules: [
+      { type: 'keep', prop: 'cat', x0: -0.62, z0: 0.45, x1: 0.62, z1: 1.45, label: "Don't wake the cat", bury: 8, dig: 6,
+        title: 'MRRROWW!', fail: "The sand under the cat slid into your pool and took her with it. She is not amused. Shore up the side next to her <i>before</i> you dig." },
+      { type: 'keep', prop: 'pies', x0: -0.62, z0: -0.67, x1: 0.62, z1: -0.45, label: "Don't squash the pies", bury: 4, dig: 4,
+        title: 'SQUASHED!', fail: "The pies slid into the pool. Plant a stick between the pies and the hole before you dig." },
+      { type: 'keep', x0: -2.65, z0: -0.65, x1: -1.35, z1: 0.65, label: "Don't undermine the castle", bury: 12, dig: 6,
+        title: 'CASTLE COLLAPSE!', fail: "The sand slid out from under your sister's castle. Keep your digging (and your tracks) away from it." },
+    ],
+    build: t => flat(t, 0.45),
+  },
+  // ───────────── NEIGHBOURHOOD JOBS (backyard) ─────────────
+  {
+    id: 'lawn',
+    stage: 'neighbourhood', pay: 45,
+    title: "Don't Dig the Lawn",
+    blurb: "Mr Okafor wants the dip by his patio filled level. Use the old dirt heap by the shed — <b>only</b> the heap. Every other blade of grass in this yard is his pride and joy.",
+    tier: 'Backyard',
+    needXp: 170,
+    par: 270,
+    spawn: { x: -4.8, z: -2.4, heading: Math.PI / 2 },
+    crew: [{ kind: 'dozer', x: -4.8, z: -2.4, heading: Math.PI / 2 }],
+    walls: frame(),
+    goals: [{ type: 'fill', x0: 1.0, z0: -0.8, x1: 2.6, z1: 0.8, target: 0.44, label: 'Fill the dip' }],
+    rules: [{ type: 'borrow', x0: -4.3, z0: -1.9, x1: -0.9, z1: 1.9, label: 'Only dig the heap', dig: 60,
+      title: 'THE LAWN!', fail: "You scalped Mr Okafor's lawn. He's out there with a ruler. Cut with the blade down on the heap, then let the blade <i>float</i> (no cut, no lift) as you push across the grass." }],
+    build: t => flat(t, 0.44, (x, z, h) => h + mound(x, z, -2.6, 0, 1.55, 0.45) - mound(x, z, 1.8, 0, 1.2, 0.3)),
+  },
+  {
+    id: 'roses',
+    stage: 'neighbourhood', pay: 55,
+    title: "Mrs Pike's Roses",
+    blurb: "Dig Mrs Pike a little pond and put the dirt in her new raised bed — on the far side of her prize roses. There's one spot the digger reaches both from. And one sleeper to keep the roses out of the pond.",
+    tier: 'Backyard',
+    needXp: 200,
+    par: 50,
+    sticks: 1,
+    spawn: { x: 3.8, z: -2.6, heading: -Math.PI / 4 },
+    crew: [{ kind: 'excavator', x: 3.8, z: -2.6, heading: -Math.PI / 4 }],
+    walls: [...frame(),
+      { x0: 0.35, z0: 0.45, x1: 1.35, z1: 0.55, h: 0.65, kind: 'stick' },
+      { x0: 0.35, z0: 1.3, x1: 1.35, z1: 1.4, h: 0.65, kind: 'stick' },
+      { x0: 0.35, z0: 0.45, x1: 0.45, z1: 1.4, h: 0.65, kind: 'stick' },
+      { x0: 1.25, z0: 0.45, x1: 1.35, z1: 1.4, h: 0.65, kind: 'stick' }],
+    goals: [
+      { type: 'clear', x0: 0.5, z0: -1.25, x1: 1.2, z1: -0.6, target: 0.18, label: 'Dig the pond' },
+      { type: 'fill', x0: 0.5, z0: 0.6, x1: 1.2, z1: 1.25, target: 0.6, label: 'Fill the raised bed' },
+    ],
+    rules: [
+      { type: 'keep', prop: 'roses', x0: -2.2, z0: -0.45, x1: 1.0, z1: 0.3, label: "Mind the roses", bury: 6, dig: 6,
+        title: 'THE ROSES!', fail: "Mrs Pike's prize roses are in your pond. Put the sleeper between them and the hole <i>before</i> you dig." },
+      { type: 'borrow', x0: 0.5, z0: -1.25, x1: 1.2, z1: -0.6, label: 'No mess on the lawn', dig: 30, bury: 30,
+        title: 'MUD ON THE LAWN!', fail: "Mrs Pike wanted the dirt in the raised bed, not all over her lawn." },
+    ],
+    build: t => flat(t, 0.44, (x, z, h) => (x > 0.4 && x < 1.3 && z > 0.5 && z < 1.35 ? 0.26 + noise(x, z) * 0.3 : h)),
+  },
+  // ───────────── APPRENTICE (job site) ─────────────
+  {
+    id: 'gasline',
+    stage: 'apprentice', pay: 160,
+    title: 'Mind the Gas Line',
+    blurb: "Foreman: \"Knock that hump down to grade. See the yellow paint? Gas main, and it's shallow. Put a cutting blade over it and you're done here.\"",
+    tier: 'Job Site',
+    needXp: 320,
+    par: 235,
+    spawn: { x: -4.6, z: -3.2, heading: Math.PI / 2 },
+    walls: frame(),
+    goals: [{ type: 'clear', x0: -1.2, z0: -0.9, x1: 1.2, z1: 1.1, target: 0.47, label: 'Cut the pad to grade' }],
+    rules: [{ type: 'keep', prop: 'gas', x0: -6.1, z0: 0.3, x1: 6.1, z1: 0.5, label: 'Gas main', drive: true, bury: 0, dig: 0, floor: 0.33,
+      title: 'GAS STRIKE!', fail: "The blade caught the gas main. The street's evacuated and the foreman isn't speaking to you. Over a marked service, never cut — let the blade float and shave it down to grade." }],
+    build: t => flat(t, 0.46, (x, z, h) => h + mound(x, z, 0, 0.2, 1.6, 0.24)),
+  },
+];
