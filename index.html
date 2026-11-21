@@ -51,8 +51,36 @@
       linear-gradient(90deg, #232325 0 3.5%, transparent 3.6% 96.4%, #232325 96.5%),
       linear-gradient(#232325 0 4%, transparent 4.2%); }
   #toast { top: 80px; left: 50%; transform: translateX(-50%); background: var(--hv); border: 3px solid var(--ink); border-radius: 10px; padding: 8px 16px; font-weight: 800; box-shadow: 4px 4px 0 var(--ink); opacity: 0; transition: opacity .3s; }
-  .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(35,28,18,.55); backdrop-filter: blur(3px); }
+  .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(35,28,18,.55); backdrop-filter: blur(3px); z-index: 4; }
   .overlay.show { display: flex; }
+  #toast.hud { z-index: 6; }
+  /* the play HUD only belongs to play: the menu, briefing and pause screens hide it, and the result screen keeps
+     just the goals (its panel has the time, and sits where the gearbox, meters and hints are) */
+  body[data-state="menu"] .hud:not(#toast), body[data-state="brief"] .hud:not(#toast), body[data-state="pause"] .hud:not(#toast),
+  body[data-state="result"] #hudGear, body[data-state="result"] #hudHint, body[data-state="result"] #scaleBar, body[data-state="result"] #hudTimer,
+  body[data-state="result"] #crew, body[data-state="result"] #hudMsg, body[data-state="result"] #cabFrame { display: none !important; }
+  /* job briefing: docked left so the camera tour of the site stays visible beside it */
+  #brief { justify-content: flex-start; padding-left: 24px; background: linear-gradient(90deg, rgba(35,28,18,.5), rgba(35,28,18,0) 55%); backdrop-filter: none; }
+  #briefPanel { max-width: 440px; }
+  #pausePanel { max-width: 560px; }
+  @media (max-width: 760px) {
+    #brief { justify-content: center; align-items: flex-end; padding: 0 0 12px; }
+    #briefPanel { max-height: 62%; }
+  }
+  .brief .tag { font-size: 12px; font-weight: 800; text-transform: uppercase; opacity: .65; }
+  .brief h2 { font-family: 'Bungee'; font-size: 28px; margin: 2px 0 8px; color: var(--hv); text-shadow: 3px 3px 0 var(--ink); line-height: 1.05; }
+  .brief .blurb { font-size: 15px; line-height: 1.45; margin: 0 0 8px; }
+  .brief h4 { font-family: 'Bungee'; font-size: 13px; margin: 10px 0 2px; }
+  .brief ul { list-style: none; padding: 0; margin: 0; }
+  .brief li { font-weight: 800; font-size: 14px; padding: 3px 8px; margin: 1px -8px; border-radius: 8px; transition: background .25s; }
+  .brief li.on { background: var(--hv); }
+  .brief li .pct { float: right; opacity: .7; }
+  .brief .rules li { color: #b3321f; }
+  .brief .rules li.on { color: var(--ink); }
+  .brief .kit { font-size: 13px; font-weight: 800; margin-top: 10px; }
+  .brief .keys { font-size: 12px; font-weight: 800; opacity: .7; margin-top: 8px; line-height: 1.6; }
+  .brief .btns { margin-top: 14px; }
+  .btn.ghost { background: #fff; }
   #result { align-items: flex-end; padding-bottom: 24px; background: rgba(35,28,18,.15); backdrop-filter: none; }
   .panel { background: var(--paper); border: 4px solid var(--ink); border-radius: 16px; box-shadow: 8px 8px 0 var(--ink); padding: 22px 26px; max-width: 920px; width: calc(100% - 40px); max-height: calc(100% - 40px); overflow: auto; }
   .logo { font-family: 'Bungee'; font-size: 64px; margin: 0; letter-spacing: 2px; color: var(--hv); text-shadow: 4px 4px 0 var(--ink); line-height: 1; }
@@ -79,7 +107,7 @@
   kbd { background: var(--ink); color: var(--paper); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
 </style>
 </head>
-<body>
+<body data-state="menu">
   <div id="hudTop" class="hud"><h2 id="lvlName"></h2><div id="goals"></div><div id="sticksHud" class="goal"></div></div>
   <div id="hudTimer" class="hud">0:00</div>
   <div id="crew" class="hud"></div>
@@ -98,6 +126,8 @@
 
   <div id="menu" class="overlay show"><div class="panel" id="menuPanel"></div></div>
   <div id="result" class="overlay"><div class="panel" id="resultPanel" style="max-width:520px;text-align:center"></div></div>
+  <div id="brief" class="overlay"><div class="panel brief" id="briefPanel"></div></div>
+  <div id="pause" class="overlay"><div class="panel brief" id="pausePanel"></div></div>
 
   <script type="module" src="/src/main.ts"></script>
 </body>

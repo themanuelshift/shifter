@@ -17,12 +17,12 @@ import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
 import { mat, upgrades, world } from './machine';
 import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
-import { LEVELS, Level, GRID, CELL, Wall, GRADE_LIFT, firstNeedFor } from './levels';
+import { LEVELS, Level, GRID, CELL, Wall, Rect, GRADE_LIFT, firstNeedFor } from './levels';
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind, waterSound, splash } from './audio';
 import { musicTier, musicUpdate } from './music';
 import { initLook } from './look';
-import { RuleBook, Broken } from './rules';
+import { RuleBook, Broken, ruleIcon } from './rules';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -101,7 +101,7 @@ let crew: Tracked[] = [dozer];
 for (const mc of ALL) mc.others = () => crew;
 let m: Tracked = dozer;
 const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: false, swap: false, view: false, orbit: 0, cut: false, raise: false,
-  gearUp: false, gearDown: false, reset: false, pause: false, confirm: false, zoom: 0, usingPad: false,
+  gearUp: false, gearDown: false, reset: false, pause: false, confirm: false, start: false, zoom: 0, usingPad: false,
   mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0 };
 const byKind = { dozer, excavator, truck, wagon, skid } as const;
 function crewHud() {
@@ -410,7 +410,9 @@ function floodMarkers(f: Flood) {
 }
 
 // ---------- game state ----------
-type State = 'menu' | 'play' | 'result';
+// brief: the job's briefing card is up and the camera tours the site; nothing runs and the clock hasn't started.
+// pause: Esc mid-job; everything holds until Resume.
+type State = 'menu' | 'brief' | 'play' | 'pause' | 'result';
 let state: State = 'menu';
 let level: Level | null = null;
 let time = 0;
@@ -425,7 +427,9 @@ applyUpgrades(save.upgrades ?? [], upgrades);
 
 const $ = (id: string) => document.getElementById(id)!;
 
-function startLevel(l: Level) {
+/** Start (or restart) a job. With `brief`, the briefing card comes up first and the clock waits for it
+ *  (from the menu and "Next job"); restarts and retries go straight back to work. */
+function startLevel(l: Level, brief = false) {
   level = l;
   terrain.h.fill(0); terrain.solid.fill(0); terrain.block.fill(0);
   l.build(terrain);
@@ -462,6 +466,8 @@ function startLevel(l: Level) {
   crew = spec.map(c => byKind[c.kind]);
   for (const mc of ALL) mc.mesh.visible = crew.includes(mc);
   spec.forEach((c, i) => crew[i].place(c.x, c.z, c.heading));
+  // one idle tick poses the models where they were placed (nothing else moves them during the briefing)
+  for (const mc of crew) mc.update(1 / 60, IDLE, cam, false, null);
   m = crew[0];
   crewHud();
   aimOffset.set(Math.sin(l.spawn.heading) * 1.2, Math.cos(l.spawn.heading) * 1.2);
@@ -478,10 +484,135 @@ function startLevel(l: Level) {
   else $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('') + rules.hudHtml();
   showMsg('');
   sticksHud();
-  state = 'play';
   $('menu').classList.remove('show');
   $('result').classList.remove('show');
+  $('pause').classList.remove('show');
+  tour = brief ? buildTour(l) : [];
+  briefT = 0; tourAt = -1;
+  if (brief) showBrief(l);
+  else { $('brief').classList.remove('show'); state = 'play'; }
   syncTerrain(l);
+}
+
+// ---------- briefing card, camera tour, pause ----------
+const CREW_ICON = { dozer: '🚜', excavator: '🦾', truck: '🚚', wagon: '🛒', skid: '🚧' } as const;
+const GOAL_ICON = { fill: '⬆', clear: '⬇', rocks: '🪨' } as const;
+/** a stop on the briefing's camera tour, and the card lines it lights up */
+interface Stop { x: number; z: number; lines: string[] }
+let tour: Stop[] = [], briefT = 0, tourAt = -1;
+const TOUR_HOLD = 2.6;   // seconds the camera rests on each stop
+
+/** what the briefing camera visits: the water's way in and out and what it threatens on a boss, the goals and
+ *  rule zones on a job, and finally your own machine */
+function buildTour(l: Level): Stop[] {
+  const mid = (r: Rect) => ({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 });
+  const H = terrain.size / 2 - 0.8;
+  const stops: { x: number; z: number; line: string }[] = [];
+  if (l.boss) {
+    for (const s of l.boss.flood.sources) {
+      if (s.kind === 'hose') stops.push({ x: s.x, z: s.z, line: 'src' });
+      else if (s.kind === 'edge' || s.kind === 'inflow') {
+        const a = (Math.max(s.from, -H) + Math.min(s.to, H)) / 2;
+        stops.push({ x: s.side === 'w' ? -H : s.side === 'e' ? H : a, z: s.side === 'n' ? -H : s.side === 's' ? H : a, line: 'src' });
+      }
+    }
+    l.boss.protect.forEach((p, i) => stops.push({ ...mid(p), line: 'p' + i }));
+    for (const d of l.boss.flood.drains ?? []) stops.push({ ...mid(d), line: 'drain' });
+  } else l.goals.forEach((g, i) => stops.push({ ...mid(g), line: 'g' + i }));
+  (l.rules ?? []).forEach((r, i) => stops.push({ ...mid(r), line: 'r' + i }));
+  // nearby stops share one view (and light up all their lines); your machine comes last, so the tour ends
+  // where the job starts
+  const out: Stop[] = [];
+  for (const s of stops) {
+    const near = out.find(o => Math.hypot(o.x - s.x, o.z - s.z) < 1.2);
+    if (near) near.lines.push(s.line); else if (out.length < 6) out.push({ x: s.x, z: s.z, lines: [s.line] });
+  }
+  out.push({ x: crew[0].pos.x, z: crew[0].pos.y, lines: ['kit'] });
+  return out;
+}
+
+function jobTag(l: Level) {
+  const stage = l.stage ? stageOf(l.stage) : STAGES[0];
+  const n = LEVELS.filter(x => (x.stage ?? 'play') === (l.stage ?? 'play') && !x.boss).indexOf(l) + 1;
+  return `${l.tier} · ${stage.title} · ${l.boss ? '<b style="color:#e0402a">⚠ BOSS</b>' : `job ${n}`}`;
+}
+
+/** the job, the rules, the kit: shared by the briefing and the pause screen (`live` adds progress) */
+function jobLists(l: Level, live: boolean) {
+  const pct = (i: number) => live ? `<span class="pct">${$('gp' + i)?.textContent ?? ''}</span>` : '';
+  const job = l.boss
+    ? [`<li data-line="src">${live ? $('bossClock')?.innerHTML ?? '' : `💧 Water in <b>${fmt(l.boss.warning)}</b>, then hold it back for <b>${fmt(l.boss.hold)}</b>`}</li>`,
+       ...l.boss.protect.map((p, i) => `<li data-line="p${i}">🏠 ${p.label}</li>`),
+       ...(l.boss.flood.drains?.length ? [`<li data-line="drain">🕳 Where it can drain away</li>`] : [])]
+    : l.goals.map((g, i) => `<li data-line="g${i}">${GOAL_ICON[g.type]} ${g.label}${pct(i)}</li>`);
+  const rules = (l.rules ?? []).map((r, i) => `<li data-line="r${i}">${ruleIcon(r)} ${r.label}</li>`);
+  const walls = l.exactSticks ? l.sticks ?? 0 : extraSticks(save.upgrades ?? [], l.sticks ?? 0);
+  const names = THEMES[l.tier].names;
+  const kit = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => `${CREW_ICON[c.kind]} ${names[c.kind]}`).join(' · ')
+    + (walls ? ` · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} (<kbd>F</kbd>)` : '');
+  const rate = l.boss ? 'Rated on how dry you keep it' : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
+  return `<h4>${l.boss ? 'The water' : 'The job'}</h4><ul>${job.join('')}</ul>
+    ${rules.length ? `<h4>House rules</h4><ul class="rules">${rules.join('')}</ul>` : ''}
+    <ul class="kit"><li data-line="kit">${kit}</li></ul>
+    <div class="keys">${rate}</div>`;
+}
+
+function showBrief(l: Level) {
+  state = 'brief';
+  const pad = usingPad;
+  $('briefPanel').innerHTML = `
+    <div class="tag">${jobTag(l)}</div>
+    <h2>${l.title}</h2>
+    <p class="blurb">${l.blurb}</p>
+    ${jobLists(l, false)}
+    <div class="keys">${controlsHint(crew[0], pad)}${crew.length > 1 ? ` · ${pad ? 'View' : 'Tab'} switch machine` : ''}</div>
+    <div class="btns"><button class="btn" id="bStart">Start ▶</button><button class="btn ghost" id="bBriefMenu">Menu</button></div>
+    <div class="keys">${pad ? 'Ⓐ or Start to begin' : '<kbd>Space</kbd> / <kbd>Enter</kbd> to begin · <kbd>Esc</kbd> back to the menu'}</div>`;
+  $('brief').classList.add('show');
+  $('bStart').onclick = beginJob;
+  $('bBriefMenu').onclick = openMenu;
+}
+
+function beginJob() {
+  if (state !== 'brief') return;
+  $('brief').classList.remove('show');
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  ensureAudio();
+  state = 'play';
+  showMsg('GO!', 0.8);
+}
+
+function pauseJob() {
+  if (!level || state !== 'play') return;
+  state = 'pause';
+  const l = level, pad = usingPad;
+  $('pausePanel').innerHTML = `
+    <div class="tag">Paused · ${jobTag(l)}</div>
+    <h2>${l.title}</h2>
+    <p class="blurb">${l.blurb}</p>
+    ${jobLists(l, true)}
+    <div class="btns"><button class="btn" id="bResume">Resume ▶</button><button class="btn ghost" id="bRestart">Restart</button><button class="btn ghost" id="bPauseMenu">Menu</button></div>
+    <div class="keys">${pad ? 'Start or Ⓐ to resume · Y restart' : '<kbd>Esc</kbd> / <kbd>Enter</kbd> to resume · <kbd>R</kbd> restart'}</div>`;
+  $('pause').classList.add('show');
+  $('bResume').onclick = resumeJob;
+  $('bRestart').onclick = () => { resets++; startLevel(l); };
+  $('bPauseMenu').onclick = openMenu;
+  sfx.shift();
+}
+
+function resumeJob() {
+  if (state !== 'pause') return;
+  $('pause').classList.remove('show');
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  state = 'play';
+}
+
+/** the control line for a machine (bottom right in play, and on the briefing) */
+function controlsHint(mc: Tracked, pad: boolean) {
+  const ex = mc === excavator, tk = mc === truck || mc === wagon, sk = mc === skid;
+  return pad
+    ? (ex ? 'L-stick drive · R-stick aim · RT scoop · LT dump · LB/RB shift · Y restart' : sk ? 'L-stick drive · RT bucket down · LT lift (hold to dump) · LB/RB shift' : tk ? 'L-stick drive · LT tip bed · RT honk · LB/RB shift · Y restart' : 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart')
+    : (ex ? 'W/S drive · A/D turn · mouse aim · LMB scoop · RMB dump · Q/E shift · R restart' : sk ? 'W/S drive · A/D turn · Space/LMB bucket down · Shift/RMB lift, hold to dump · Q/E shift' : tk ? 'W/S drive · A/D turn · Shift/RMB tip bed · Space honk · Q/E shift · R restart' : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart');
 }
 
 const TOL = 0.03; // matches the per-cell green/orange tint
@@ -574,7 +705,7 @@ function win() {
   $('result').classList.add('show');
   $('bRetry').onclick = () => startLevel(level!);
   $('bMenu').onclick = openMenu;
-  if (nextOpen) $('bNext').onclick = () => startLevel(next);
+  if (nextOpen) $('bNext').onclick = () => startLevel(next, true);
 }
 
 function lose() {
@@ -649,6 +780,8 @@ const MACHINES = [
 function openMenu() {
   state = 'menu';
   $('result').classList.remove('show');
+  $('brief').classList.remove('show');
+  $('pause').classList.remove('show');
   const card = (l: Level, i: number) => {
     const locked = !save.unlockAll && save.xp < l.needXp;
     const s = save.levels[l.id]?.stars ?? 0;
@@ -715,7 +848,7 @@ function openMenu() {
   document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); openMenu(); });
   $('menu').classList.add('show');
   document.querySelectorAll<HTMLButtonElement>('#menuPanel .card[data-i]').forEach(b => {
-    b.onclick = () => { ensureAudio(); startLevel(LEVELS[+b.dataset.i!]); };
+    b.onclick = () => { ensureAudio(); startLevel(LEVELS[+b.dataset.i!], true); };
   });
 }
 
@@ -875,7 +1008,7 @@ function waterFx(dt: number) {
   const b = level?.boss, flooding = !!b && water.mesh.visible;
   // rain: drizzles in over the last 15s of the warning, pours during the flood, eases off after
   const rainy = !!b?.flood.sources.some(s => s.kind === 'rain');
-  const want = !rainy ? 0 : state === 'play' ? (bossPhase === 'flood' ? 1 : bossT < 15 ? 0.6 * (1 - bossT / 15) : 0) : state === 'result' ? 0.25 : 0;
+  const want = !rainy ? 0 : state === 'play' || state === 'pause' ? (bossPhase === 'flood' ? 1 : bossT < 15 ? 0.6 * (1 - bossT / 15) : 0) : state === 'result' ? 0.25 : 0;
   stormLvl += (want - stormLvl) * Math.min(1, dt * 0.5);
   rain.intensity = stormLvl;
   rain.update(dt, camTarget.x, camTarget.y, camTarget.z,
@@ -950,8 +1083,9 @@ function frame(now: number) {
   const inp = poll();
   if (inp.moveX || inp.moveY || inp.cut) ensureAudio();
 
+  if (document.body.dataset.state !== state) document.body.dataset.state = state;   // the CSS shows the HUD by state
   if (state === 'play' && level) {
-    if (inp.pause) { openMenu(); }
+    if (inp.pause) pauseJob();
     else if (inp.reset) { resets++; startLevel(level); }
     else if (!focused && !usingPad) {
       // lost focus: hold everything (timer included) until they click back in
@@ -1041,7 +1175,15 @@ function frame(now: number) {
       else if (goalProgress.every(p => p >= 0.9) && rules.done) win();
     }
   } else if (state === 'play') { /* no level */ }
-  else {
+  else if (state === 'brief') {
+    // Space / Enter / A start the job; Esc backs out to the menu (a pad's Start starts it)
+    briefT += dt;
+    if (inp.confirm || inp.start) beginJob();
+    else if (inp.pause) { if (usingPad) beginJob(); else openMenu(); }
+  } else if (state === 'pause') {
+    if (inp.pause || inp.confirm) resumeJob();
+    else if (inp.reset && level) { resets++; startLevel(level); }
+  } else {
     // keep sand alive in the background
     terrain.relax();
     if (state === 'result' && inp.confirm) (document.querySelector('#resultPanel .btn') as HTMLElement | null)?.click();
@@ -1069,12 +1211,7 @@ function frame(now: number) {
     const [st, next] = time <= s3 ? ['⭐⭐⭐', s3] : time <= s2 ? ['⭐⭐☆', s2] : ['⭐☆☆', 0];
     $('hudTimer').innerHTML = `${fmt(time)}<small>${st}${next ? ` until ${fmt(next)}` : ''}</small>`;
   }
-  const ex = m === excavator;
-  const tk = m === truck || m === wagon, sk = m === skid;
-  $('hudHint').innerHTML = (usingPad
-    ? (ex ? 'L-stick drive · R-stick aim · RT scoop · LT dump · LB/RB shift · Y restart' : sk ? 'L-stick drive · RT bucket down · LT lift (hold to dump) · LB/RB shift' : tk ? 'L-stick drive · LT tip bed · RT honk · LB/RB shift · Y restart' : 'L-stick drive · RT cut · LT lift · LB/RB shift · Y restart')
-    : (ex ? 'W/S drive · A/D turn · mouse aim · LMB scoop · RMB dump · Q/E shift · R restart' : sk ? 'W/S drive · A/D turn · Space/LMB bucket down · Shift/RMB lift, hold to dump · Q/E shift' : tk ? 'W/S drive · A/D turn · Shift/RMB tip bed · Space honk · Q/E shift · R restart' : 'W/S drive · A/D turn · Space/LMB cut · Shift/RMB lift · Q/E shift · R restart'))
-    + `<br>gear ${g.name}: ${g.desc}`;
+  $('hudHint').innerHTML = controlsHint(m, usingPad) + `<br>gear ${g.name}: ${g.desc} · ${usingPad ? 'Start' : 'Esc'} pause`;
   if (sticks.building) $('hudHint').innerHTML = usingPad
     ? 'BUILDING · R-stick aim · RT plant / pick up · LB/RB rotate · LT or X done'
     : 'BUILDING · mouse aim · LMB plant / pick up · Q/E rotate · RMB or F done';
@@ -1105,8 +1242,29 @@ function frame(now: number) {
     const g0 = level.goals[0] ?? level.boss?.protect[0];
     if (g0) focus.set((g0.x0 + g0.x1) / 2, terrain.heightAt((g0.x0 + g0.x1) / 2, (g0.z0 + g0.z1) / 2), (g0.z0 + g0.z1) / 2).lerp(new THREE.Vector3(m.pos.x, m.groundY, m.pos.y), 0.4);
   }
-  camTarget.lerp(focus, Math.min(1, dt * (state === 'result' ? 1.5 : 4)));
-  const off = atWork ? new THREE.Vector3(4.8, 7.0, 4.8).multiplyScalar(state === 'result' ? 0.75 : zoom) : new THREE.Vector3(9, 10, 9);
+  const offScale = state === 'result' ? 0.75 : state === 'brief' ? Math.max(zoom, 1.3) : zoom;
+  if (state === 'brief' && tour.length) {
+    // the briefing tour: rest on each stop in turn and light up its line on the card
+    const at = Math.floor(briefT / TOUR_HOLD) % tour.length, s = tour[at];
+    focus.set(s.x, terrain.heightAt(s.x, s.z), s.z);
+    if (at !== tourAt) {
+      tourAt = at;
+      document.querySelectorAll('#briefPanel li[data-line]').forEach(li => li.classList.toggle('on', s.lines.includes((li as HTMLElement).dataset.line!)));
+    }
+    // the card covers the left of the screen (the bottom on a narrow one): aim off the stop so it sits in the
+    // middle of what's left
+    const halfH = 9.75 * offScale * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    if (innerWidth > 760) {
+      const shift = (($('briefPanel').offsetWidth + 24) / innerWidth) * halfH * camera.aspect;
+      focus.x -= camRight.x * shift; focus.z -= camRight.y * shift;
+    } else {
+      // up the screen is away across the ground, foreshortened by the camera's ~46° look-down
+      const shift = (($('briefPanel').offsetHeight + 12) / innerHeight) * halfH / Math.sin(0.8);
+      focus.x -= camFwd.x * shift; focus.z -= camFwd.y * shift;
+    }
+  }
+  camTarget.lerp(focus, Math.min(1, dt * (state === 'result' ? 1.5 : state === 'brief' ? 1.8 : 4)));
+  const off = atWork ? new THREE.Vector3(4.8, 7.0, 4.8).multiplyScalar(offScale) : new THREE.Vector3(9, 10, 9);
   camYaw += (camYawTarget - camYaw) * Math.min(1, dt * 8);
   if (atWork && state === 'play') off.applyAxisAngle(new THREE.Vector3(0, 1, 0), camYaw);
   // screen-relative steering follows the orbit
@@ -1177,4 +1335,5 @@ addEventListener('resize', () => {
 
 // debug hook for automated play-testing
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
-  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), openMenu, save, goals: () => goalProgress };
+  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), openMenu, save, goals: () => goalProgress,
+  state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob };

@@ -74,6 +74,9 @@ const TOL = 0.04;            // sand moving less than this per cell doesn't coun
 const FULL = 0.06;           // ...and a cell counts as fully ruined this much past that
 const ICON: Record<PropKind, string> = { cat: '🐈', flowers: '🌷', roses: '🌹', pies: '🥧', gas: '⚠', water: '💧', cable: '⚡', pegs: '📍', tree: '🌳', lawn: '🌱', gnome: '🧙', bridge: '🌉', paint: '🖌', none: '⛔' };
 
+/** the HUD / briefing icon for a rule */
+export const ruleIcon = (r: Rule) => r.type === 'reach' ? '🚩' : r.type === 'borrow' ? '⛏' : r.type === 'overhead' ? '⚡' : ICON[r.prop ?? 'none'];
+
 export interface Broken { title: string; text: string; /** what did it: touch, rock, bury, dig, floor */ cause: string }
 
 export class RuleBook {
@@ -346,7 +349,7 @@ export class RuleBook {
   /** HUD rows to append under the goals */
   hudHtml() {
     return this.rules.map((r, i) => {
-      const icon = r.type === 'reach' ? '🚩' : r.type === 'borrow' ? '⛏' : r.type === 'overhead' ? '⚡' : ICON[r.prop ?? 'none'];
+      const icon = ruleIcon(r);
       return `<div class="goal">${icon} ${r.label} <span id="rp${i}"></span>${r.type === 'reach' ? '' : `<div class="bar"><i id="rb${i}" style="background:#e5533d"></i></div>`}</div>`;
     }).join('');
   }

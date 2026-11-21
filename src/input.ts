@@ -12,6 +12,8 @@ export interface Frame {
   cut: boolean; raise: boolean;
   gearUp: boolean; gearDown: boolean; // edge-triggered
   reset: boolean; pause: boolean; confirm: boolean;
+  /** Space pressed this frame (starts a job from its briefing; Enter / A are `confirm`) */
+  start: boolean;
   zoom: number;
   usingPad: boolean;
   /** mouse position in NDC (-1..1), and whether it moved this frame */
@@ -87,6 +89,7 @@ export function poll(): Frame {
     orbit: (took('KeyZ') ? Math.PI / 4 : 0) - (took('KeyX') ? Math.PI / 4 : 0) + orbitAcc,
     pause: took('Escape'),
     confirm: took('Enter'),
+    start: took('Space'),
     zoom: wheel,
     usingPad,
     mouse: { x: mx, y: my, moved: mMoved },
@@ -94,7 +97,7 @@ export function poll(): Frame {
   };
   mMoved = false;
   orbitAcc = 0;
-  for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'KeyF', 'Tab', 'KeyC', 'KeyZ', 'KeyX', 'Escape', 'Enter'].includes(c)) pressed.delete(c);
+  for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'KeyF', 'Tab', 'KeyC', 'KeyZ', 'KeyX', 'Escape', 'Enter', 'Space'].includes(c)) pressed.delete(c);
   wheel = 0;
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
