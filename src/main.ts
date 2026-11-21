@@ -1247,7 +1247,10 @@ function frame(now: number) {
       // the bot at the controls: any driving input from you takes over, otherwise it drives
       if (pilot && (inp.moveX || inp.moveY || inp.throttle || inp.turn || inp.cut || inp.raise || inp.gearUp || inp.gearDown || inp.swap || inp.build)) stopPilot('YOU HAVE CONTROL');
       const pf = pilot?.step(dt);
-      if (pilot && !pf) stopPilot("THE BOT'S PLAN IS DONE");
+      if (pilot && !pf) {
+        // a toy scene: the bot's built it, so it presses G and you both watch
+        if (toy) { pilot = null; botBanner(); startTest(); } else stopPilot("THE BOT'S PLAN IS DONE");
+      }
       if (pf) Object.assign(inp, { moveX: pf.moveX, moveY: pf.moveY, tank: pf.tank, throttle: pf.throttle, turn: pf.turn, cut: pf.cut, raise: pf.raise,
         gearUp: pf.gearUp, gearDown: pf.gearDown, swap: false, build: false });
       if (pilot) botBanner();

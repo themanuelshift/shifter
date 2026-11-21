@@ -123,7 +123,7 @@ export const LEVELS: Level[] = [
     tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
     spawn: { x: -1.2, z: 0.4, heading: Math.PI / 2 },
     walls: frame(), goals: [],
-    toy: { kind: 'climb', start: [-3.6, 3.6], tower: { x0: 1.6, z0: 0.6, x1: 2.6, z1: 1.6, top: 1.15 }, maxSlope: 0.4, maxStep: 0.12 },
+    toy: { kind: 'climb', start: [-3.6, 3.6], tower: { x0: 1.6, z0: 0.6, x1: 2.6, z1: 1.6, top: 0.88 }, maxSlope: 0.45, maxStep: 0.12 },
     build: t => t.shape((x, z) => 0.4 + noise(x, z) * 0.6 + mound(x, z, -0.2, 2.8, 1.5, 0.7) + mound(x, z, 3.9, -1.8, 1.4, 0.6) + mound(x, z, -2.6, -2.2, 1.4, 0.5)),
   },
   {

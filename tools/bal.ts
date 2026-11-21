@@ -23,6 +23,7 @@ import { Tracked, world } from '../src/machine';
 import { LEVELS, GRID, CELL } from '../src/levels';
 import { RuleBook } from '../src/rules';
 import { Water, FloodMeter } from '../src/water';
+import { makeToy } from '../src/toys';
 
 const [id, planArg, verb] = process.argv.slice(2); (globalThis as any).DBG = verb === 'v';
 const L = LEVELS.find(l => l.id === id)!;
@@ -41,6 +42,11 @@ for (let i = 0; i < 400; i++) if (t.relax() < 1e-3) break;
 const rocks = new Rocks(t, wallTop);
 for (const [x, z, r] of L.rocks ?? []) rocks.add(x, z, r);
 const sticks = new Sticks(t, wallTop); sticks.reset(L.sticks ?? 0);
+// toy scenes: the toy's own bits of the sandbox (a cup, a tower, a river) go in before anyone digs
+const noop = () => {};
+const toyWater = L.toy ? new Water(t, wallTop) : null;
+const toy = L.toy ? makeToy(L.toy, { terrain: t, wallTop, water: toyWater!, fx: new Proxy({}, { get: () => noop }) as never, sound: { hit: noop, roll: noop, splash: noop, go: noop } }) : null;
+toy?.setup();
 
 const solidTop = (x: number, z: number) => { const i = Math.round(t.gi(x)), j = Math.round(t.gi(z)); if (!t.inBounds(i, j)) return 2; const k = t.idx(i, j); return t.solid[k] ? wallTop[k] : null; };
 const all: Record<string, Tracked> = {};
@@ -108,7 +114,7 @@ function tick(active: Tracked | null, inp: any) {
     if (time >= B.warning) { water.active = true; water.step(1 / 60); if (meter!.update(1 / 60, water) && floodedAt < 0) floodedAt = time; }
     return;
   }
-  if (won < 0 && !broke && frames % 30 === 0 && prog().every(p => p >= 0.9) && book.done) won = time;
+  if (!toy && won < 0 && !broke && frames % 30 === 0 && prog().every(p => p >= 0.9) && book.done) won = time;
 }
 const done = () => !!broke || (B ? floodedAt >= 0 || time > B.warning + B.hold : won >= 0 || time > LIMIT);
 
@@ -211,6 +217,20 @@ function run(ops: any[]) {
   }
 }
 run(plan);
+if (toy) {
+  // let's see!
+  for (let f = 0; f < 60; f++) tick(null, IDLE);
+  if (process.env.LINE) {
+    const [ax, az, bx, bz] = process.env.LINE.split(',').map(Number); let row = '';
+    for (let u = 0; u <= 1.0001; u += 0.04) { const x = ax + (bx - ax) * u, z = az + (bz - az) * u, k = t.idx(Math.round(t.gi(x)), Math.round(t.gi(z))); row += (t.solid[k] ? '#' + wallTop[k].toFixed(2) : t.h[k].toFixed(2)) + ' '; }
+    console.log('line', row);
+  }
+  toy.start();
+  let r = 'running', tt = 0;
+  while (r === 'running' && tt < 60) { r = toy.update(1 / 60); tt += 1 / 60; for (let k = 0; k < 3; k++) t.relax(); }
+  console.log(`${id}: building took ${time.toFixed(0)}s, then the toy: ${r.toUpperCase()} — ${(r === 'win' ? toy.winMsg : toy.failMsg).replace(/<[^>]+>/g, ' ')} stuck=${stalls} rolled=[${rolledLog}] par=${L.par}`);
+  process.exit(0);
+}
 if (B) {
   planDone = time;
   if (process.env.LINE) {
