@@ -14,7 +14,8 @@ CONTROLS
   Space / LMB  cut / scoop             Shift / RMB   lift / dump
   Q / E        shift gear: 1st = torque, 3rd = speed (3rd stalls under load)
   Tab          switch machine          F         plant a wall (Q/E rotate, click to place)
-  Z / X        rotate camera           C         cab view
+  Z / X        rotate camera           C         cab view
+  In cab view: hold V (or the middle mouse button) and move the mouse to look around; Z / X glance left / right
   R            restart job             Esc       pause       M  music      P  graphics quality
 
 If nothing happens when you double-click: right-click "Play SHIFTER.bat" > "Run as" is NOT needed;

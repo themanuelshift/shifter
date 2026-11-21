@@ -18,6 +18,8 @@ export interface Frame {
   usingPad: boolean;
   /** mouse position in NDC (-1..1), and whether it moved this frame */
   mouse: { x: number; y: number; moved: boolean };
+  /** cab view head look: mouse movement (radians) while the middle button or V is held, and Z/X glance (-1/0/1) */
+  look: { dx: number; dy: number; held: boolean; side: number };
   /** gamepad right stick, screen space y up */
   aimX: number; aimY: number;
 }
@@ -27,7 +29,7 @@ const pressed = new Map<string, number>();
 const took = (c: string) => { const n = pressed.get(c) ?? 0; if (n > 1) pressed.set(c, n - 1); else pressed.delete(c); return n > 0; };
 let mouseL = false, mouseR = false, wheel = 0;
 let mx = 0, my = 0, mMoved = false;
-let mouseM = false, orbitAcc = 0;
+let mouseM = false, orbitAcc = 0, lookDx = 0, lookDy = 0;
 let lastPadButtons: boolean[] = [];
 export let usingPad = false;
 
@@ -58,6 +60,7 @@ export function initInput(canvas: HTMLElement) {
   addEventListener('mousemove', e => {
     mx = (e.clientX / innerWidth) * 2 - 1; my = -(e.clientY / innerHeight) * 2 + 1; mMoved = true; usingPad = false;
     if (mouseM) orbitAcc -= e.movementX * 0.008;
+    if (mouseM || keys.has('KeyV')) { lookDx -= e.movementX * 0.005; lookDy -= e.movementY * 0.005; }
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => { wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
@@ -94,7 +97,9 @@ export function poll(): Frame {
     usingPad,
     mouse: { x: mx, y: my, moved: mMoved },
     aimX: 0, aimY: 0,
+    look: { dx: lookDx, dy: lookDy, held: mouseM || keys.has('KeyV'), side: (keys.has('KeyZ') ? 1 : 0) - (keys.has('KeyX') ? 1 : 0) },
   };
+  lookDx = lookDy = 0;
   mMoved = false;
   orbitAcc = 0;
   for (const c of [...pressed.keys()]) if (!['KeyE', 'KeyQ', 'KeyR', 'KeyF', 'Tab', 'KeyC', 'KeyZ', 'KeyX', 'Escape', 'Enter', 'Space'].includes(c)) pressed.delete(c);

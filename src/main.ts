@@ -39,7 +39,13 @@ scene.background = new THREE.Color(0x8fc7e3);
 scene.fog = new THREE.Fog(0x8fc7e3, 22, 45);
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
 const cockpit = new Cockpit();
-camera.add(cockpit.group);
+// the dashboard rides on the camera; this rig turns it back against the operator's head look so it stays put
+const cockpitRig = new THREE.Group();
+camera.add(cockpitRig);
+cockpitRig.add(cockpit.group);
+// cab view head look: middle-drag or V + mouse looks around, Z / X glance left / right; let go and it eases back
+let headYaw = 0, headPitch = 0;
+const headQ = new THREE.Quaternion(), baseQ = new THREE.Quaternion(), headE = new THREE.Euler(0, 0, 0, 'YXZ');
 scene.add(camera);
 scene.add(new THREE.HemisphereLight(0xdff2ff, 0x8a6a3a, 0.9));
 const sun = new THREE.DirectionalLight(0xfff1d6, 3.0);
@@ -103,7 +109,7 @@ for (const mc of ALL) mc.others = () => crew;
 let m: Tracked = dozer;
 const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: false, swap: false, view: false, orbit: 0, cut: false, raise: false,
   gearUp: false, gearDown: false, reset: false, pause: false, confirm: false, start: false, zoom: 0, usingPad: false,
-  mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0 };
+  mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0, look: { dx: 0, dy: 0, held: false, side: 0 } };
 const byKind = { dozer, excavator, truck, wagon, skid } as const;
 function crewHud() {
   $('crew').innerHTML = crew.length > 1
@@ -701,7 +707,7 @@ function botBanner() {
   if (!bannerEl) {
     bannerEl = document.createElement('div');
     bannerEl.style.cssText = 'position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;font:800 14px Nunito,system-ui,sans-serif;' +
-      'color:#fff6e3;background:rgba(35,28,18,.82);border-radius:10px;padding:7px 14px;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis';
+      'color:#fff6e3;background:rgba(35,28,18,.82);border-radius:10px;padding:7px 14px;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis;display:none';
     document.body.appendChild(bannerEl);
   }
   const t = pilot ? `🤖 BOT PLAYING · ${pilot.caption || '…'} · <span style="opacity:.7">touch the controls to take over</span>` : '';
@@ -916,6 +922,7 @@ function openMenu() {
       <div><b>Dump truck:</b> <kbd>Shift</kbd>/<kbd>RMB</kbd>/LT tip the bed · <kbd>Space</kbd>/RT honk · <kbd>Tab</kbd>/View switch machine</div>
       <div><kbd>Z</kbd> <kbd>X</kbd> / middle-drag / d-pad ◀▶ — rotate the camera</div>
       <div><kbd>C</kbd> / R3 — cab view: kid's-eye for toys, operator's seat for real machines</div>
+      <div>In cab view: hold <kbd>V</kbd> or the middle button and move the mouse to look around · <kbd>Z</kbd> <kbd>X</kbd> glance left / right (right stick on a pad)</div>
       <div><kbd>F</kbd> / X — popsicle sticks: plant retaining walls (Q/E rotate, click to plant or pick up)</div>
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom · <kbd>P</kbd> — graphics quality</div>
       <div><kbd>M</kbd> / d-pad ▲ — music on/off</div>
@@ -1181,7 +1188,7 @@ function frame(now: number) {
     else {
       time += dt;
       if (inp.view) { camMode = camMode === 'iso' ? 'fpv' : 'iso'; sfx.shift(); }
-      if (inp.orbit) camYawTarget += inp.orbit;
+      if (inp.orbit && camMode !== 'fpv') camYawTarget += inp.orbit;
       // the bot at the controls: any driving input from you takes over, otherwise it drives
       if (pilot && (inp.moveX || inp.moveY || inp.throttle || inp.turn || inp.cut || inp.raise || inp.gearUp || inp.gearDown || inp.swap || inp.build)) stopPilot('YOU HAVE CONTROL');
       const pf = pilot?.step(dt);
@@ -1219,7 +1226,7 @@ function frame(now: number) {
             aimOffset.set(wx / mag * r, wz / mag * r);
           }
           aim.set(m.pos.x + aimOffset.x, 0, m.pos.y + aimOffset.y);
-        } else if (mouseGround(inp.mouse.x, inp.mouse.y, aim)) {
+        } else if (!inp.look.held && mouseGround(inp.mouse.x, inp.mouse.y, aim)) {
           aimOffset.set(aim.x - m.pos.x, aim.z - m.pos.y);
         }
         aim.y = surfaceAt(aim.x, aim.z);
@@ -1305,7 +1312,8 @@ function frame(now: number) {
     const [st, next] = time <= s3 ? ['⭐⭐⭐', s3] : time <= s2 ? ['⭐⭐☆', s2] : ['⭐☆☆', 0];
     $('hudTimer').innerHTML = `${fmt(time)}<small>${st}${next ? ` until ${fmt(next)}` : ''}</small>`;
   }
-  $('hudHint').innerHTML = controlsHint(m, usingPad) + `<br>gear ${g.name}: ${g.desc} · ${usingPad ? 'Start' : 'Esc'} pause`;
+  $('hudHint').innerHTML = controlsHint(m, usingPad) + `<br>gear ${g.name}: ${g.desc} · ${usingPad ? 'Start' : 'Esc'} pause`
+    + (camMode === 'fpv' && state === 'play' ? (usingPad ? (m === excavator ? '' : ' · right stick look') : ' · hold V / middle-drag: look · Z X glance') : '');
   if (sticks.building) $('hudHint').innerHTML = usingPad
     ? 'BUILDING · R-stick aim · RT plant / pick up · LB/RB rotate · LT or X done'
     : 'BUILDING · mouse aim · LMB plant / pick up · Q/E rotate · RMB or F done';
@@ -1391,12 +1399,33 @@ function frame(now: number) {
     fpvAt.lerp(fpvLook, Math.min(1, dt * (cabless ? 6 : 25)));
     camera.position.copy(fpvCam);
     camera.lookAt(fpvAt);
-  } else fpvLive = false;
+    // turn the head: held mouse look, Z/X glances, or a pad's right stick (the excavator uses that stick to aim)
+    const padLook = usingPad && m !== excavator && Math.hypot(inp.aimX, inp.aimY) > 0.2;
+    if (inp.look.held) { headYaw += inp.look.dx; headPitch += inp.look.dy; }
+    else {
+      const wantYaw = inp.look.side ? inp.look.side * 1.35 : padLook ? -inp.aimX * 1.6 : 0;
+      const wantPitch = padLook ? inp.aimY * 0.55 : 0;
+      const k = Math.min(1, dt * (inp.look.side || padLook ? 6 : 4));
+      headYaw += (wantYaw - headYaw) * k; headPitch += (wantPitch - headPitch) * k;
+    }
+    headYaw = Math.max(-2.4, Math.min(2.4, headYaw)); headPitch = Math.max(-0.95, Math.min(0.6, headPitch));
+    // turn about true vertical (no roll): rebuild the view from the base look direction's yaw and pitch
+    const d = fpvAt.clone().sub(fpvCam).normalize();
+    const baseYaw = Math.atan2(-d.x, -d.z), basePitch = Math.asin(Math.max(-1, Math.min(1, d.y)));
+    baseQ.setFromEuler(headE.set(basePitch, baseYaw, 0));
+    headQ.setFromEuler(headE.set(Math.max(-1.45, Math.min(1.45, basePitch + headPitch)), baseYaw + headYaw, 0));
+    camera.quaternion.copy(headQ);
+    cockpitRig.quaternion.copy(headQ).invert().multiply(baseQ);
+  } else { fpvLive = false; headYaw = headPitch = 0; cockpitRig.quaternion.identity(); }
   if (Math.abs(camera.fov - wantFov) > 0.01) { camera.fov = wantFov; camera.near = fpv ? 0.03 : 0.1; camera.updateProjectionMatrix(); }
   // cab frame overlay: full cab on the job site, open canopy on compact gear
   const cf = $('cabFrame').classList;
   cf.toggle('cab', fpv && !cabless && theme.id === 'Job Site');
   cf.toggle('canopy', fpv && !cabless && theme.id !== 'Job Site');
+  // the painted cab frame slides the other way as you turn your head, and fades once you're looking out the side
+  const cfe = $('cabFrame');
+  cfe.style.transform = fpv && headYaw ? `translateX(${(headYaw / 1.2) * innerWidth * 0.5}px)` : '';
+  cfe.style.opacity = fpv ? String(Math.max(0, Math.min(1, 1 - (Math.abs(headYaw) - 0.2) / 0.5))) : '';
   // scale bar: how many pixels is the tier's reference length at the focus point?
   $('scaleBar').style.display = state === 'play' && !fpv ? '' : 'none';
   if (state === 'play' && !fpv) {
