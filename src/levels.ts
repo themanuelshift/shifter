@@ -1,6 +1,7 @@
 import { Terrain } from './terrain';
 import type { TierId } from './themes';
 import type { StageId } from './career';
+import type { Flood } from './water';
 
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
 export interface Wall extends Rect { h: number; kind: 'stick' | 'frame' | 'castle' | 'bucket' }
@@ -12,6 +13,12 @@ export interface Boss {
   warning: number;
   /** seconds the defences must hold once it does */
   hold: number;
+  /** where the water comes from and where it can drain away */
+  flood: Flood;
+  /** what has to stay dry */
+  protect: (Rect & { label: string })[];
+  /** share of a protected area that can get wet before it counts as flooded */
+  tolerance?: number;
 }
 
 export interface Level {
@@ -204,6 +211,39 @@ export const LEVELS: Level[] = [
         return 0.4 + noise(x, z) + mound(x, z, -3.9, -3.3, 2.2, 1.0);
       }),
   },
+  {
+    id: 'hose',
+    title: 'Hose Attack!',
+    blurb: "BOSS: Little brother has the garden hose, and the water's going to run straight down the old runnel into your castle. Before he turns the tap on, dam the runnel and turn the water into the old ditch that runs off to the gap under the frame. Keep the castle dry till he gets bored.",
+    tier: 'Sandbox',
+    stage: 'allowance', pay: 25,
+    needXp: 200,
+    par: 90,
+    spawn: { x: -2.6, z: 2.0, heading: Math.PI / 2 },
+    walls: [...frame(), { x0: 1.4, z0: -0.5, x1: 2.4, z1: 0.5, h: 1.0, kind: 'castle' }],
+    goals: [],
+    boss: {
+      warning: 50, hold: 40,
+      flood: { sources: [{ kind: 'hose', x: -4.9, z: 0, rate: 0.12 }], drains: [{ x0: 5.0, z0: 3.4, x1: 6.1, z1: 5.0 }], soak: 0.0008 },
+      protect: [{ x0: 0.9, z0: -1.0, x1: 2.9, z1: 1.0, label: 'Keep the castle dry' }],
+      tolerance: 0.15,
+    },
+    build: t => t.shape((x, z) => {
+      let h = 0.62 - 0.035 * x - 0.025 * z + noise(x, z) * 0.4 + mound(x, z, -2.4, -3.4, 1.4, 0.35) + mound(x, z, 3.6, -3.4, 1.4, 0.3);
+      // the runnel: straight from the tap to the castle
+      if (x < 1.6) h -= 0.1 * Math.exp(-(z * z) / 0.16) * Math.min(1, (1.6 - x) / 0.6);
+      // the old ditch: leaves the runnel's south bank and runs off to the corner
+      // (heads south first, well away from the runnel, then east)
+      const leg = (ax: number, az: number, bx: number, bz: number, start: boolean) => {
+        const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+        const u = ((x - ax) * dx + (z - az) * dz) / L2, uc = Math.max(0, Math.min(1, u));
+        const d = Math.hypot(x - ax - uc * dx, z - az - uc * dz);
+        return u < -0.05 || !start && u < 0 ? 0 : 0.1 * (start ? Math.min(1, (u + 0.05) * 5) : 1) * Math.exp(-(d * d) / 0.12);
+      };
+      h -= Math.max(leg(-1.4, 0.62, -0.6, 3.2, true), leg(-0.6, 3.2, 5.6, 4.2, false));
+      return h;
+    }),
+  },
   // ───────────── BACKYARD ─────────────
   {
     id: 'garden',
@@ -261,6 +301,39 @@ export const LEVELS: Level[] = [
     walls: frame(),
     goals: [{ type: 'fill', x0: -1.2, z0: -0.9, x1: 1.2, z1: 0.2, target: 0.56, label: 'Build the terrace' }],
     build: t => t.shape((x, z) => 0.3 + Math.max(0, -z) * 0.27 + noise(x, z) + mound(x, z, -3.4, 1.8, 1.7, 0.9) + mound(x, z, 3.4, 2.2, 1.5, 0.7)),
+  },
+  {
+    id: 'storm',
+    title: "Storm's Coming",
+    blurb: "BOSS: A cloudburst is rolling in. The runoff from the top of the yard comes down the old runnel straight for the patio doors. Bank a berm and cut a swale to carry it round to the soakaway (sleepers help), and keep the patio dry till it passes.",
+    tier: 'Backyard',
+    stage: 'neighbourhood', pay: 120,
+    needXp: 270,
+    par: 105,
+    sticks: 3,
+    spawn: { x: -1.2, z: -3.2, heading: 0 },
+    crew: [
+      { kind: 'dozer', x: -1.2, z: -3.2, heading: 0 },
+      { kind: 'excavator', x: -2.2, z: 2.8, heading: Math.PI / 2 },
+    ],
+    walls: frame(),
+    goals: [],
+    boss: {
+      warning: 70, hold: 45,
+      flood: {
+        sources: [{ kind: 'rain', rate: 0.0004 }, { kind: 'inflow', side: 'e', rate: 0.1, from: -2.2, to: -0.8 }],
+        drains: [{ x0: -1.0, z0: 5.0, x1: 0.8, z1: 6.1 }], soak: 0.0015,
+      },
+      // the house is off to the west: the patio runs along that side
+      protect: [{ x0: -6.1, z0: -3.0, x1: -5.0, z1: 3.0, label: 'Keep the patio dry' }],
+      tolerance: 0.12,
+    },
+    build: t => t.shape((wx, wz) => {
+      // laid out falling from the east fence (high) to the house on the west (low)
+      const x = wz, z = -wx;
+      const runnel = -0.12 * Math.exp(-((x - (-1.2 + 0.12 * z)) ** 2) / 0.35);
+      return 0.68 - 0.028 * z - 0.01 * x + noise(x, z) + runnel + mound(x, z, -4.0, -2.0, 1.5, 0.3) + mound(x, z, 2.2, -2.6, 1.5, 0.28);
+    }),
   },
   // ───────────── JOB SITE ─────────────
   {
@@ -325,6 +398,49 @@ export const LEVELS: Level[] = [
     build: t => t.shape((x, z) => {
       let h = 0.46 + noise(x, z) + mound(x, z, -1.8, -3.0, 1.9, 0.75);
       if (x > 0.2 && x < 1.8) h = Math.min(h, 0.12 + Math.abs(x - 1.0) * 0.4 + noise(x, z) * 0.5);
+      return h;
+    }),
+  },
+  {
+    id: 'dambreak',
+    title: 'Dam Break',
+    blurb: "FINALE: The dam upstream has failed and the river is rising against the old levee. It's already breached in two places, and the low ground runs straight into town. Plug the breaches higher than the flood will reach (or cut the water a way into the old gravel pit) and hold the river back till the crews upstream get it under control.",
+    tier: 'Job Site',
+    stage: 'bigtime', pay: 600,
+    needXp: 440,
+    par: 140,
+    sticks: 4,
+    spawn: { x: -0.8, z: -3.0, heading: -Math.PI / 2 },
+    crew: [
+      { kind: 'dozer', x: -0.8, z: -3.0, heading: -Math.PI / 2 },
+      { kind: 'excavator', x: -1.0, z: 1.4, heading: -Math.PI / 2 },
+      { kind: 'truck', x: 2.6, z: -0.6, heading: -Math.PI / 2 },
+    ],
+    walls: frame(),
+    goals: [],
+    boss: {
+      warning: 80, hold: 60,
+      flood: {
+        sources: [{ kind: 'edge', side: 'w', level: 0.5, rise: 0.003, from: -6.4, to: 6.4 }],
+        drains: [{ x0: 1.6, z0: 4.0, x1: 3.0, z1: 5.2 }], soak: 0.0008,
+      },
+      protect: [{ x0: 5.0, z0: -2.6, x1: 6.1, z1: 2.6, label: 'Keep the town dry' }],
+      tolerance: 0.1,
+    },
+    build: t => t.shape((x, z) => {
+      // low ground falling gently east to the town; hills north and south; the old levee along x = -3
+      let h = 0.3 - 0.008 * x + noise(x, z) * 0.7 + Math.pow(Math.abs(z) / 6, 3) * 0.6;
+      if (x < -4.2) h = Math.max(h, 0.36 + noise(x, z) * 0.5);             // the river's flood plain
+      const d = Math.abs(x + 3.0);
+      let crest = d < 0.4 ? 0.82 : d < 1.2 ? 0.82 - (d - 0.4) / 0.8 * 0.5 : 0;
+      // two breaches: a big one to the north, a narrower one to the south
+      const br = (zc: number, half: number, floor: number) => {
+        const e = Math.abs(z - zc); return e < half ? floor : e < half + 0.4 ? floor + (e - half) / 0.4 * (0.82 - floor) : 9;
+      };
+      crest = Math.min(crest, br(-2.4, 0.7, 0.4), br(2.8, 0.5, 0.46));
+      h = Math.max(h, crest);
+      h += mound(x, z, -0.6, -4.4, 1.3, 0.35) + mound(x, z, -0.4, 3.6, 1.1, 0.3);   // spoil heaps
+      if (x > 1.6 && x < 3.0 && z > 4.0 && z < 5.2) h -= 0.22;                         // the old gravel pit
       return h;
     }),
   },

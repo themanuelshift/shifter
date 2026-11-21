@@ -20,6 +20,7 @@ import { Rocks } from '../src/rocks';
 import { Sticks } from '../src/sticks';
 import { Tracked } from '../src/machine';
 import { LEVELS, GRID, CELL } from '../src/levels';
+import { Water, FloodMeter } from '../src/water';
 
 const [id, planArg, verb] = process.argv.slice(2); (globalThis as any).DBG = verb === 'v';
 const L = LEVELS.find(l => l.id === id)!;
@@ -58,6 +59,13 @@ for (const c of L.crew ?? [{ kind: L.machine ?? 'dozer', ...L.spawn }]) {
   all[c.kind] = m; crew.push(m);
 }
 
+// boss jobs: the water comes at `warning` seconds whatever the plan is doing, and has to be held for `hold`
+const B = L.boss;
+const water = B ? new Water(t, wallTop) : null;
+water?.reset(B!.flood);
+const meter = B ? new FloodMeter(B.protect, B.tolerance ?? 0.12) : null;
+let floodedAt = -1, planDone = -1;
+
 // goals, same rules as the game
 const zone = (g: any, k: number) => { const i = k % GRID, j = (k / GRID) | 0, x = t.wx(i), z = t.wz(j); return x >= g.x0 && x <= g.x1 && z >= g.z0 && z <= g.z1; };
 const err = (g: any) => {
@@ -85,9 +93,13 @@ function tick(active: Tracked | null, inp: any) {
   buried = Math.max(buried, ...crew.map(c => c.buriedRatio));
   for (const c of crew) { maxRisk = Math.max(maxRisk, c.tipRisk); if (c.rolled && !rolledLog.includes(c.kind)) rolledLog.push(c.kind + '@' + time.toFixed(0)); if (c.rolled) c.rightItself(); }
   rocks.update(1 / 60); rocks.events.length = 0;
+  if (water && B) {
+    if (time >= B.warning) { water.active = true; water.step(1 / 60); if (meter!.update(1 / 60, water) && floodedAt < 0) floodedAt = time; }
+    return;
+  }
   if (won < 0 && frames % 30 === 0 && prog().every(p => p >= 0.9)) won = time;
 }
-const done = () => won >= 0 || time > LIMIT;
+const done = () => B ? floodedAt >= 0 || time > B.warning + B.hold : won >= 0 || time > LIMIT;
 
 function stickToward(m: Tracked, x: number, z: number, reverse: boolean) {
   const dx = x - m.pos.x, dz = z - m.pos.y, d = Math.hypot(dx, dz);
@@ -171,6 +183,29 @@ function run(ops: any[]) {
   }
 }
 run(plan);
+if (B) {
+  planDone = time;
+  if (process.env.LINE) {
+    const [ax, az, bx, bz] = process.env.LINE.split(',').map(Number);
+    let row = '';
+    for (let u = 0; u <= 1.0001; u += 0.05) { const x = ax + (bx - ax) * u, z = az + (bz - az) * u; row += t.h[t.idx(Math.round(t.gi(x)), Math.round(t.gi(z)))].toFixed(2) + ' '; }
+    console.log('line', process.env.LINE, ':', row);
+  }
+  while (!done()) tick(null, IDLE);
+  console.log(`${id}: plan took ${planDone.toFixed(0)}s (water at ${B.warning}s) -> ${floodedAt >= 0 ? `FLOODED at ${(floodedAt - B.warning).toFixed(1)}s into the flood` : `HELD ${B.hold}s, meter peaked ${(meter!.worst * 100).toFixed(0)}%`} stuck=${stalls} rolled=[${rolledLog}]`);
+  const rows: string[] = [];
+  for (let j = 2; j < GRID; j += 4) {
+    let r = '';
+    for (let i = 2; i < GRID; i += 2) {
+      const k = t.idx(i, j), x = t.wx(i), z = t.wz(j), w = water!.w[k];
+      const inP = B.protect.some(p => x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1);
+      r += t.solid[k] ? '#' : w > 0.1 ? '≈' : w > 0.02 ? '~' : inP ? 'P' : '.';
+    }
+    rows.push(r);
+  }
+  if (V) console.log(rows.join(String.fromCharCode(10)));
+  process.exit(0);
+}
 // idle out a little so slumps settle, then judge
 for (let f = 0; f < 120 && won < 0; f++) tick(null, IDLE);
 console.log(`${id}: won=${won >= 0 ? won.toFixed(0) + 's' : 'NO'} t=${time.toFixed(0)} goals=${pct()} stuck=${stalls} maxBuried=${buried.toFixed(2)} maxTip=${maxRisk.toFixed(2)} rolled=[${rolledLog}] par=${L.par}`);
