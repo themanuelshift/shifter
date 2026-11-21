@@ -214,7 +214,7 @@ export const LEVELS: Level[] = [
   {
     id: 'hose',
     title: 'Hose Attack!',
-    blurb: "BOSS: Little brother has the garden hose, and the water's going to run straight down the old runnel into your castle. Before he turns the tap on, dam the runnel and turn the water into the old ditch that runs off to the gap under the frame. Keep the castle dry till he gets bored.",
+    blurb: "BOSS: Little brother has the garden hose, and the water's going to run straight down the old runnel into your castle. Before he turns the tap on, dam the runnel (taller than the water: if it pours over the top it'll cut right through) and turn the water into the old ditch that runs off to the gap under the frame. Keep the castle dry till he gets bored.",
     tier: 'Sandbox',
     stage: 'allowance', pay: 25,
     needXp: 200,
@@ -305,7 +305,7 @@ export const LEVELS: Level[] = [
   {
     id: 'storm',
     title: "Storm's Coming",
-    blurb: "BOSS: A cloudburst is rolling in. The runoff from the top of the yard comes down the old runnel straight for the patio doors. Bank a berm and cut a swale to carry it round to the soakaway (sleepers help), and keep the patio dry till it passes.",
+    blurb: "BOSS: A cloudburst is rolling in. The runoff from the top of the yard comes down the old runnel straight for the patio doors. Bank a berm and cut a swale to carry it round to the soakaway, and keep the patio dry till it passes. Don't let it pour over your berm: running water cuts sand. Sleepers don't wash away.",
     tier: 'Backyard',
     stage: 'neighbourhood', pay: 120,
     needXp: 270,
@@ -419,9 +419,9 @@ export const LEVELS: Level[] = [
     walls: frame(),
     goals: [],
     boss: {
-      warning: 80, hold: 60,
+      warning: 100, hold: 60,
       flood: {
-        sources: [{ kind: 'edge', side: 'w', level: 0.5, rise: 0.003, from: -6.4, to: 6.4 }],
+        sources: [{ kind: 'edge', side: 'w', level: 0.5, rise: 0.0022, from: -6.4, to: 6.4 }],
         drains: [{ x0: 1.6, z0: 4.0, x1: 3.0, z1: 5.2 }], soak: 0.0008,
       },
       protect: [{ x0: 5.0, z0: -2.6, x1: 6.1, z1: 2.6, label: 'Keep the town dry' }],
@@ -437,7 +437,7 @@ export const LEVELS: Level[] = [
       const br = (zc: number, half: number, floor: number) => {
         const e = Math.abs(z - zc); return e < half ? floor : e < half + 0.4 ? floor + (e - half) / 0.4 * (0.82 - floor) : 9;
       };
-      crest = Math.min(crest, br(-2.4, 0.7, 0.4), br(2.8, 0.5, 0.46));
+      crest = Math.min(crest, br(-2.4, 0.7, 0.46), br(2.8, 0.5, 0.5));
       h = Math.max(h, crest);
       h += mound(x, z, -0.6, -4.4, 1.3, 0.35) + mound(x, z, -0.4, 3.6, 1.1, 0.3);   // spoil heaps
       if (x > 1.6 && x < 3.0 && z > 4.0 && z < 5.2) h -= 0.22;                         // the old gravel pit

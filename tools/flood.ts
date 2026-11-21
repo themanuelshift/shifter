@@ -49,6 +49,7 @@ const S = (ax: number, az: number, bx: number, bz: number, w: number, extra: obj
 const DEF: Record<string, Record<string, Op[]>> = {
   hose: {
     plug: [['fill', S(-0.9, -1.0, -0.6, 0.7, 0.15, { top: 0.76 })]],
+    weak: [['fill', S(-0.9, -1.0, -0.6, 0.7, 0.08, { top: 0.69 })]],
     berm: [['berm', { ...S(0.2, -1.6, 0.2, 1.6, 0.3), dh: 0.2 }]],
   },
   storm: {
@@ -57,6 +58,7 @@ const DEF: Record<string, Record<string, Op[]>> = {
   },
   dambreak: {
     plugs: [['fill', S(-3.0, -3.6, -3.0, -1.2, 0.3, { top: 0.78 })], ['fill', S(-3.0, 1.9, -3.0, 3.7, 0.3, { top: 0.78 })]],
+    low: [['fill', S(-3.0, -3.6, -3.0, -1.2, 0.3, { top: 0.6 })], ['fill', S(-3.0, 1.9, -3.0, 3.7, 0.3, { top: 0.6 })]],
     plug1: [['fill', S(-3.0, -3.6, -3.0, -1.2, 0.3, { top: 0.78 })]],
     pit: [['fill', S(-3.0, -3.6, -3.0, -1.2, 0.3, { top: 0.78 })], ['fill', S(-2.0, 2.0, 3.6, 2.6, 0.15, { top: 0.62 })], ['channel', S(-2.4, 3.2, 2.0, 4.4, 0.3, { floorA: 0.42, floorB: 0.3 })]],
   },
@@ -70,20 +72,37 @@ if (def !== 'none') console.log(`defence ${def}: ~${moved.toFixed(2)} vol of san
 const water = new Water(t, wallTop);
 water.reset(b.flood);
 water.active = true;
+if (process.env.NOERODE) water.erosion = 0;
+function speeds() {
+  if (!process.env.STATS) return '';
+  const us: number[] = [];
+  const n = GRID;
+  for (let k = n; k < water.w.length - n; k++) if (water.w[k] > 0.002 && !t.solid[k]) {
+    let d = 0; for (const q of [k - 1, k + 1, k - n, k + n]) if (!t.solid[q]) d = Math.max(d, t.h[k] + water.w[k] - t.h[q] - water.w[q]);
+    us.push(Math.min(water.w[k], 0.1) * Math.min(1, d / CELL));
+  }
+  us.sort((a, b) => a - b);
+  const q = (p: number) => (us[Math.floor(p * (us.length - 1))] ?? 0).toFixed(4);
+  return ` s50=${q(0.5)} s90=${q(0.9)} s99=${q(0.99)} s999=${q(0.999)} smax=${q(1)}`;
+}
 const tol = b.tolerance ?? 0.12;
 const dt = 1 / 60;
 let worst = 0, failedAt = -1;
 const meter = new FloodMeter(b.protect, tol);
+let maxU = 0, cutHi = 0;
 for (let f = 0; f <= b.hold * 60 * 1.5; f++) {
   water.step(dt);
+  for (let r = 0; r < 3; r++) t.relax();   // the sand slumps, as in the game
+  cutHi = Math.max(cutHi, water.maxCut);
   const sec = f / 60;
   const failed = meter.update(dt, water);
   const shares = meter.shares, r = Math.max(...meter.levels);
   if (sec <= b.hold) worst = meter.worst;
   if (failed && failedAt < 0) failedAt = sec;
   if (process.env.SNAP && f === +process.env.SNAP * 60) { console.log('--- at', sec); mapNow(); }
+  if (process.env.LINEAT && f === +process.env.LINEAT * 60) { console.log('--- line at', sec); probeLine(); }
   if (f % ((process.env.EVERY ? +process.env.EVERY : 5) * 60) === 0)
-    console.log(`t=${sec.toFixed(0).padStart(3)}s  water=${water.total().toFixed(3)}  zone=${shares.map(s => (s * 100).toFixed(1) + '%').join(' ')}  meter ${(r * 100).toFixed(0)}%`);
+    console.log(`t=${sec.toFixed(0).padStart(3)}s  eroded=${(water.eroded * CELL * CELL).toFixed(3)} cut=${cutHi.toFixed(3)}${(cutHi = 0, '')}${speeds()}  water=${water.total().toFixed(3)}  zone=${shares.map(s => (s * 100).toFixed(1) + '%').join(' ')}  meter ${(r * 100).toFixed(0)}%`);
 }
 console.log(`${id} [${def}]: hold ${b.hold}s -> ${failedAt >= 0 && failedAt <= b.hold ? `FLOODED at ${failedAt.toFixed(1)}s` : `HELD (meter peaked ${(worst * 100).toFixed(0)}%)`}${failedAt > b.hold ? `, would flood at ${failedAt.toFixed(1)}s` : ''}`);
 
@@ -96,7 +115,9 @@ for (let j = 2; j < GRID; j += 4) {
   for (let i = 2; i < GRID; i += 2) {
     const k = t.idx(i, j), x = t.wx(i), z = t.wz(j), w = water.w[k];
     const inP = b.protect.some(p => x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1);
-    r += t.solid[k] ? '#' : w > 0.1 ? '≈' : w > 0.02 ? '~' : inP ? 'P' : '.';
+    const sc = process.env.SCOUR ? Math.max(water.scour[k], water.scour[k + 1], water.scour[k + GRID], water.scour[k + GRID + 1]) : 0;
+    const fill = process.env.SCOUR ? Math.min(water.scour[k], water.scour[k + 1], water.scour[k + GRID], water.scour[k + GRID + 1]) : 0;
+    r += t.solid[k] ? '#' : sc > 0.03 ? 'X' : sc > 0.01 ? 'x' : fill < -0.02 ? '+' : w > 0.1 ? '≈' : w > 0.02 ? '~' : inP ? 'P' : '.';
   }
   rows.push(r);
 }
@@ -109,11 +130,13 @@ if (process.env.PROBE) {
     console.log(`x=${px} z=${z.toFixed(1)} h=${t.h[k].toFixed(3)} w=${water.w[k].toFixed(3)} surf=${(t.h[k] + water.w[k]).toFixed(3)}`);
   }
 }
-if (process.env.LINE) {
+if (process.env.LINE && !process.env.LINEAT) probeLine();
+function probeLine() {
+  if (!process.env.LINE) return;
   const [ax, az, bx, bz] = process.env.LINE.split(',').map(Number);
   for (let u = 0; u <= 1.0001; u += 0.05) {
     const x = ax + (bx - ax) * u, z = az + (bz - az) * u;
     const k = t.idx(Math.round(t.gi(x)), Math.round(t.gi(z)));
-    console.log(`(${x.toFixed(1)},${z.toFixed(1)}) h=${t.h[k].toFixed(3)} w=${water.w[k].toFixed(3)} surf=${(t.h[k] + water.w[k]).toFixed(3)}`);
+    console.log(`(${x.toFixed(1)},${z.toFixed(1)}) h=${t.h[k].toFixed(3)} w=${water.w[k].toFixed(3)} surf=${(t.h[k] + water.w[k]).toFixed(3)} u=${Math.hypot(water.vx[k], water.vz[k]).toFixed(2)} shear=${(() => { const n = GRID; let d = 0; for (const q of [k - 1, k + 1, k - n, k + n]) d = Math.max(d, t.h[k] + water.w[k] - t.h[q] - water.w[q]); return (Math.min(water.w[k], 0.1) * Math.min(1, d / CELL)).toFixed(4); })()} sed=${water.sed[k].toFixed(4)}`);
   }
 }

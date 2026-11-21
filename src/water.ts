@@ -18,7 +18,18 @@ export interface Flood {
   drains?: Rect[];
   /** depth per second the sand soaks away (only where it's wet) */
   soak?: number;
+  /** how readily fast water carries sand off (1 = normal, 0 = none) */
+  erosion?: number;
 }
+
+// Erosion: water spreading across the flat or running down a channel is harmless; water pouring over an
+// edge scours. "Pouring" = the water surface drops away steeply to a wet neighbour (a channel's surface
+// slope is a few percent, an overtopped berm's back face is tens of percent). The sand it picks up rides
+// with the flow and settles where it slows, so an overtopped berm gets a notch cut in it that the sand's
+// own slumping widens into a breach, and the washed-out sand fans out downstream.
+// S0: surface slope below which nothing moves; KC: carrying capacity per unit discharge x excess slope;
+// KE / KD: how fast sand is picked up / dropped toward that capacity (per second).
+export const EROSION = { S0: 0.15, KC: 4, KE: 3, KD: 1.5 };
 
 // G: gravity; FRICTION: how fast flow loses speed (per second) — low enough that a swale really carries water
 const G = 9.0, FRICTION = 0.3;
@@ -27,6 +38,21 @@ export class Water {
   readonly w: Float32Array;       // depth
   private fl: Float32Array; private fr: Float32Array; private fu: Float32Array; private fd: Float32Array;
   private drain: Uint8Array;
+  /** cells where water is poured in (and a margin round them): no scouring there, it's the source's doing */
+  private calm: Uint8Array;
+  /** sand carried in the water (as a height of sand), and scratch for moving it */
+  readonly sed: Float32Array;
+  private sed2: Float32Array;
+  private live: Uint8Array;
+  private nb = new Int32Array(4); private out = new Float32Array(4);
+  /** flow velocity per cell (units/s), worked out while eroding */
+  readonly vx: Float32Array; readonly vz: Float32Array;
+  erosion = 1;
+  /** total sand washed off, and where (net cut minus fill per cell), for tuning */
+  eroded = 0;
+  readonly scour: Float32Array;
+  /** the hardest any one cell was cut this step (height per second): a wall being washed out */
+  maxCut = 0;
   private edgeCells: { k: number; s: Extract<Source, { kind: 'edge' }> }[] = [];
   private inflows: { ks: number[]; rate: number }[] = [];
   private hoseCells: { ks: number[]; rate: number }[] = [];
@@ -43,6 +69,9 @@ export class Water {
     this.w = new Float32Array(N);
     this.fl = new Float32Array(N); this.fr = new Float32Array(N); this.fu = new Float32Array(N); this.fd = new Float32Array(N);
     this.drain = new Uint8Array(N);
+    this.calm = new Uint8Array(N);
+    this.scour = new Float32Array(N);
+    this.sed = new Float32Array(N); this.sed2 = new Float32Array(N); this.live = new Uint8Array(N); this.vx = new Float32Array(N); this.vz = new Float32Array(N);
     this.geo = new THREE.PlaneGeometry(t.size, t.size, t.n - 1, t.n - 1);
     this.geo.rotateX(-Math.PI / 2);
     this.colors = new Float32Array(N * 4);
@@ -56,11 +85,13 @@ export class Water {
 
   reset(f: Flood | null) {
     this.w.fill(0); this.fl.fill(0); this.fr.fill(0); this.fu.fill(0); this.fd.fill(0); this.drain.fill(0);
+    this.sed.fill(0); this.vx.fill(0); this.vz.fill(0); this.eroded = 0; this.scour.fill(0); this.calm.fill(0);
     this.edgeCells = []; this.hoseCells = []; this.inflows = []; this.rain = 0; this.soak = 0; this.active = false; this.time = 0;
     this.mesh.visible = !!f;
     if (!f) return;
     const t = this.t, n = t.n;
     this.soak = f.soak ?? 0;
+    this.erosion = f.erosion ?? 1;
     for (const s of f.sources) {
       if (s.kind === 'rain') this.rain += s.rate;
       else if (s.kind === 'hose') {
@@ -84,6 +115,12 @@ export class Water {
         else this.inflows.push({ ks, rate: s.rate });
       }
     }
+    const near = (k: number, r: number) => {
+      const i0 = k % n, j0 = (k / n) | 0;
+      for (let j = Math.max(0, j0 - r); j <= Math.min(n - 1, j0 + r); j++) for (let i = Math.max(0, i0 - r); i <= Math.min(n - 1, i0 + r); i++) this.calm[t.idx(i, j)] = 1;
+    };
+    for (const e of this.edgeCells) near(e.k, 12);   // the held river level makes a steep surface near the edge: not real scour
+    for (const f2 of [...this.hoseCells, ...this.inflows]) for (const k of f2.ks) near(k, 3);
     for (const r of f.drains ?? [])
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const x = t.wx(i), z = t.wz(j);
@@ -99,6 +136,60 @@ export class Water {
     this.time += dt;
     const sub = 4, h = dt / sub;
     for (let s = 0; s < sub; s++) this.substep(h);
+    if (this.erosion > 0) this.erode(dt);
+  }
+
+  /** pick sand up where water pours over an edge, carry it with the flow, drop it where it slows */
+  private erode(dt: number) {
+    const t = this.t, n = t.n, w = this.w, h = t.h, l = t.cell, sd = this.sed, vx = this.vx, vz = this.vz, live = this.live;
+    const { S0, KC, KE, KD } = EROSION;
+    this.maxCut = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      const outflow = this.fl[k] + this.fr[k] + this.fu[k] + this.fd[k];
+      // a sheet racing down a face is barely a millimetre deep but still moving: count it by its flow
+      live[k] = !t.solid[k] && (w[k] > 0.002 || w[k] > 0.0002 && outflow > 1e-5) ? 1 : 0;
+      if (!live[k]) {
+        // dried up (or under a wall): whatever it carried settles here
+        if (sd[k] > 0) { if (!t.solid[k]) { h[k] += sd[k]; this.scour[k] -= sd[k]; } sd[k] = 0; }
+        vx[k] = vz[k] = 0; continue;
+      }
+      // flow through the cell from the pipes either side of it
+      const qx = 0.5 * ((i > 0 ? this.fr[k - 1] : 0) - this.fl[k] + this.fr[k] - (i < n - 1 ? this.fl[k + 1] : 0));
+      const qz = 0.5 * ((j > 0 ? this.fd[k - n] : 0) - this.fu[k] + this.fd[k] - (j < n - 1 ? this.fu[k + n] : 0));
+      const d = Math.max(w[k], 0.002);
+      vx[k] = qx / (l * d); vz[k] = qz / (l * d);
+      // steepest drop of the water surface to a wet neighbour, or of the bed where water pours over a lip onto
+      // dry sand; not across walls or into drains
+      const sk = h[k] + w[k];
+      let drop = 0;
+      const nb = this.nb, out = this.out;   // scratch, no allocation per cell
+      nb[0] = i > 0 ? k - 1 : -1; nb[1] = i < n - 1 ? k + 1 : -1; nb[2] = j > 0 ? k - n : -1; nb[3] = j < n - 1 ? k + n : -1;
+      out[0] = this.fl[k]; out[1] = this.fr[k]; out[2] = this.fu[k]; out[3] = this.fd[k];
+      for (let a = 0; a < 4; a++) {
+        const q = nb[a];
+        if (q < 0 || t.solid[q] || this.drain[q]) continue;
+        if (w[q] > 0.002) drop = Math.max(drop, sk - h[q] - w[q]);
+        else if (out[a] > 1e-5) drop = Math.max(drop, h[k] - h[q]);
+      }
+      const slope = Math.min(1, drop / l);
+      // stream power: how much water goes through (per unit width) x how steeply it falls
+      const unitQ = Math.min(0.1, outflow / l);
+      const cap = this.drain[k] || this.calm[k] ? 0 : KC * this.erosion * unitQ * Math.max(0, slope - S0);
+      if (sd[k] < cap) { const e = Math.min(KE * (cap - sd[k]) * dt, h[k], 0.004); h[k] -= e; sd[k] += e; this.eroded += e; this.scour[k] += e; this.maxCut = Math.max(this.maxCut, e / dt); }
+      else { const dep = Math.min(sd[k], KD * (sd[k] - cap) * dt); h[k] += dep; sd[k] -= dep; this.scour[k] -= dep; }
+    }
+    // carry it along: look back upstream along the flow (semi-Lagrangian), sand in drains is gone
+    const s2 = this.sed2, VMAX = 6;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      if (!live[k] || this.drain[k]) { s2[k] = 0; continue; }
+      const ux = Math.max(-VMAX, Math.min(VMAX, vx[k])), uz = Math.max(-VMAX, Math.min(VMAX, vz[k]));
+      const x = Math.min(n - 1.001, Math.max(0, i - ux * dt / l)), z = Math.min(n - 1.001, Math.max(0, j - uz * dt / l));
+      const i0 = x | 0, j0 = z | 0, fx = x - i0, fz = z - j0, k0 = j0 * n + i0;
+      s2[k] = (sd[k0] * (1 - fx) + sd[k0 + 1] * fx) * (1 - fz) + (sd[k0 + n] * (1 - fx) + sd[k0 + n + 1] * fx) * fz;
+    }
+    this.sed.set(s2);
   }
 
   private substep(dt: number) {
@@ -177,8 +268,11 @@ export class Water {
       const d = w[k];
       pos.setY(k, d > 0.004 ? h[k] + d : h[k] - 0.02);
       const deep = Math.min(1, d / 0.25);
-      c[k * 4] = 0.28 - deep * 0.2; c[k * 4 + 1] = 0.56 - deep * 0.26; c[k * 4 + 2] = 0.78 - deep * 0.22;
-      c[k * 4 + 3] = d > 0.004 ? 0.6 + deep * 0.3 : 0;
+      // water carrying sand runs muddy: you can see where a wall is being cut
+      const mud = Math.min(1, this.sed[k] / 0.006);
+      const r = 0.28 - deep * 0.2, g = 0.56 - deep * 0.26, b = 0.78 - deep * 0.22;
+      c[k * 4] = r + (0.62 - r) * mud; c[k * 4 + 1] = g + (0.47 - g) * mud; c[k * 4 + 2] = b + (0.3 - b) * mud;
+      c[k * 4 + 3] = d > 0.004 ? 0.6 + deep * 0.3 + mud * 0.1 : 0;
     }
     pos.needsUpdate = true;
     (this.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;

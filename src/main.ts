@@ -829,7 +829,7 @@ function flooded() {
   sfx.stall(); peopleEvent('wreck');
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">FLOODED!</div>
-    <p>The water got through. Water finds the lowest way past: bank your walls higher than the flood, close the gaps at the ends, and give it somewhere easier to go — a channel to the drain.</p>
+    <p>The water got through. It finds the lowest way past, and water pouring over a sand wall cuts straight through it (watch for muddy water). Bank your walls higher than the flood, close the gaps at the ends, and give it somewhere easier to go: a channel to the drain.</p>
     <p><button class="btn" id="bRetry">Retry</button><button class="btn" id="bMenu">Menu</button></p>`;
   $('result').classList.add('show');
   $('bRetry').onclick = () => startLevel(level!);
