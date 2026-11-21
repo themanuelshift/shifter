@@ -63,11 +63,21 @@ export class PoolToy implements Toy {
       const steel = toyMat(0x3a3f44, 0.5);
       for (let k = 0; k <= 4; k++) { const bar = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, r.z1 - r.z0), steel); bar.position.set(r.x0 + (r.x1 - r.x0) * k / 4, y, gz); g.add(bar); }
     }
+    // the pool's edge: a ring of little floats, so you can see where it is (and how big) before there's water in it
+    for (let k = 0; k < 14; k++) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), toyMat(k % 2 ? 0xffffff : 0x2f86d8, 0.3));
+      b.userData.ring = (k / 14) * Math.PI * 2; b.castShadow = true; g.add(b); this.floats.push(b);
+    }
     for (const f of this.figs) g.add(f.root);
     this.place();
   }
 
+  private floats: THREE.Mesh[] = [];
   private place() {
+    for (const b of this.floats) {
+      const a = b.userData.ring as number, x = this.d.pool[0] + Math.cos(a) * (this.d.poolR + 0.08), z = this.d.pool[1] + Math.sin(a) * (this.d.poolR + 0.08);
+      b.position.set(x, Math.max(this.c.terrain.heightAt(x, z), this.c.terrain.heightAt(x, z) + this.c.water.depthAt(x, z)) + 0.04, z);
+    }
     const t = this.c.terrain, p = this.d.picnic, mx = (p.x0 + p.x1) / 2, mz = (p.z0 + p.z1) / 2;
     this.blanket?.position.set(mx, t.heightAt(mx, mz) + 0.012, mz);
     this.blanket?.parent?.children.forEach(o => { const q = o.userData.picnic as [number, number] | undefined; if (q) o.position.set(mx + q[0], t.heightAt(mx + q[0], mz + q[1]) + 0.05, mz + q[1]); });

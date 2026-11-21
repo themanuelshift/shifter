@@ -12,6 +12,7 @@ import { Cockpit } from './cockpit';
 import { Water, FloodMeter, type Flood } from './water';
 import { Rain } from './rain';
 import { makeToy, type Toy, type ToyCtx } from './toys';
+import { CHAPTERS, chapterOpen, toOpen } from './chapters';
 import { Autopilot, hasPlan, loadPlan } from './autopilot';
 import { stageOf, payFor, fmtMoney, STAGES, UPGRADES, applyUpgrades, extraSticks } from './career';
 import { peopleUpdate, peopleEvent } from './people';
@@ -816,8 +817,8 @@ function win() {
   if (st === 3) tryAward('three_star');
   store(save);
   const idx = LEVELS.indexOf(level);
-  const next = LEVELS[idx + 1];
-  const nextOpen = next && (save.unlockAll || save.xp >= next.needXp);
+  const next = LEVELS.slice(idx + 1).find(l => !!l.toy === !!level!.toy);
+  const nextOpen = next && (next.toy ? chapterOpen(next.chapter ?? 1, LEVELS, l => !!save.levels[l.id], !!save.unlockAll) : save.unlockAll || save.xp >= next.needXp);
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">JOB DONE!</div>
     <div style="font-size:42px;margin:8px 0">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div>
@@ -897,6 +898,7 @@ function rollovers() {
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
+const TOY_ICON: Record<string, string> = { marble: '🔮', truck: '🚙', train: '🚂', climb: '🧗', siege: '🎈', pool: '🏊' };
 const MACHINES = [
   { name: 'Toy Dozer', icon: '🚜', need: 0, note: 'Pushes. Blade cuts & grades.' },
   { name: 'Toy Excavator', icon: '🦾', need: firstNeedFor('excavator'), note: 'Digs deep, lifts over walls. Aim with the mouse / right stick.' },
@@ -921,6 +923,44 @@ function judgeBar() {
       <div class="chips">${chips}</div></div>`;
 }
 
+// which menu you're in: the toy box (the game) or the grown-up jobs (the older career mode)
+let menuMode: 'play' | 'grown' = 'play';
+
+function playMenu() {
+  const done = (l: Level) => !!save.levels[l.id];
+  const chapters = CHAPTERS.map(ch => {
+    const scenes = LEVELS.map((l, i) => [l, i] as const).filter(([l]) => l.toy && (l.chapter ?? 1) === ch.n);
+    if (!scenes.length) return '';
+    const open = chapterOpen(ch.n, LEVELS, done, !!save.unlockAll);
+    const prev = LEVELS.filter(l => l.toy && (l.chapter ?? 1) === ch.n - 1);
+    const need = toOpen(prev) - prev.filter(done).length;
+    const cards = scenes.map(([l, i]) => {
+      const st = save.levels[l.id]?.stars ?? 0;
+      return `<button class="card ${open ? '' : 'locked'}" data-i="${i}" ${open ? '' : 'disabled'}>
+        <div class="tier">${TOY_ICON[l.toy!.kind]} ${(l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => CREW_ICON[c.kind]).join('')}</div>
+        <div class="t">${open ? '' : '🔒 '}${l.title}</div>
+        <div class="d">${l.blurb}</div>
+        <div class="s">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div></button>`;
+    }).join('');
+    return `<div class="tierhead ${open ? '' : 'locked'}"><b>${open ? '' : '🔒 '}Chapter ${ch.n} · ${ch.icon} ${ch.title}</b> — ${open ? ch.blurb : `clear ${need} more in chapter ${ch.n - 1} to open it`}</div>
+      <div class="cards">${cards}</div>`;
+  }).join('');
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
+      <div><h1 class="logo">SHIFTER</h1><div class="by">a tiny earthmoving puzzler by The Manuel Shift · Game Off 2026</div></div>
+    </div>
+    <p style="margin:6px 0 0">Shape the sandbox with your toy machines, then press <kbd>G</kbd>: <b>Let's see!</b> Your toys play it out, and the sand has to work.</p>
+    ${chapters}
+    <div class="judgebar" style="margin-top:18px"><div><b>When I grow up…</b> The real machines: jobs for the neighbours, apprentice work on a building site, and the floods.</div>
+      <button class="btn" id="bGrown">🏗 Grown-up jobs ▶</button></div>
+    <h3>Controls</h3>
+    <div class="controls">
+      <div><kbd>W</kbd><kbd>S</kbd> forward/back · <kbd>A</kbd><kbd>D</kbd> turn — or left stick · <kbd>Space</kbd>/<kbd>LMB</kbd> cut or scoop · <kbd>Shift</kbd>/<kbd>RMB</kbd> lift or dump</div>
+      <div><kbd>G</kbd> / L3 — <b>Let's see!</b> (again to stop) · <kbd>Q</kbd> <kbd>E</kbd> shift gear · <kbd>Tab</kbd> switch machine · <kbd>F</kbd> plant a popsicle stick</div>
+      <div><kbd>Z</kbd> <kbd>X</kbd> rotate the camera · <kbd>C</kbd> kid's-eye view · <kbd>R</kbd> restart · <kbd>Esc</kbd> pause · <kbd>M</kbd> music</div>
+    </div>`;
+}
+
 function openMenu() {
   state = 'menu';
   $('result').classList.remove('show');
@@ -938,7 +978,7 @@ function openMenu() {
   };
   // jobs grouped by career stage: playing in the sandbox, chores for pocket money, neighbourhood jobs, apprentice, operator
   const cards = STAGES.map(st => {
-    const jobs = LEVELS.map((l, i) => [l, i] as const).filter(([l]) => (l.stage ?? 'play') === st.id);
+    const jobs = LEVELS.map((l, i) => [l, i] as const).filter(([l]) => !l.toy && (l.stage ?? 'play') === st.id);
     if (!jobs.length) return '';
     const open = save.unlockAll || save.xp >= Math.min(...jobs.map(([l]) => l.needXp));
     return `<div class="tierhead ${open ? '' : 'locked'}"><b>${open ? '' : '🔒 '}${st.title}</b> · ${st.tier}${st.money ? ` · paid in ${st.money.toLowerCase()}` : ''} — ${st.blurb}</div>
@@ -957,9 +997,10 @@ function openMenu() {
       <div class="t">${mc.icon} ${mc.name}</div><div class="d">${machineLocked(mc.need) ? `🔒 ${mc.need} veterancy · ` : ''}${mc.note}</div></div>`).join('');
   const patches = Object.entries(PATCHES).map(([id, p]) =>
     `<span class="patch ${save.patches.includes(id) ? '' : 'off'}" title="${p.desc}">${p.icon} ${p.name}</span>`).join('');
-  $('menuPanel').innerHTML = `
+  $('menuPanel').innerHTML = menuMode === 'play' ? playMenu() : `
+    <p style="margin:0 0 8px"><button class="btn" id="bPlaytime" style="font-size:14px;padding:6px 12px">◀ Back to the toy box</button></p>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
-      <div><h1 class="logo">SHIFTER</h1><div class="by">a tiny earthmoving puzzler by The Manuel Shift · Game Off 2026</div></div>
+      <div><h1 class="logo">GROWN-UP JOBS</h1><div class="by">when I grow up… the real machines, the career, the floods</div></div>
       <div><div class="xp">VETERANCY ${save.xp}</div>${save.cash ? `<div class="xp" style="background:#2f7d32;color:#fff;margin-top:6px">BANK ${fmtMoney(save.cash)}</div>` : ''}</div>
     </div>
     ${judgeBar()}
@@ -990,6 +1031,8 @@ function openMenu() {
     sfx.place(); toast(`${u.icon} ${u.name} fitted!`);
     openMenu();
   });
+  document.getElementById('bGrown')?.addEventListener('click', () => { menuMode = 'grown'; sfx.shift(); openMenu(); $('menuPanel').scrollTop = 0; });
+  document.getElementById('bPlaytime')?.addEventListener('click', () => { menuMode = 'play'; sfx.shift(); openMenu(); $('menuPanel').scrollTop = 0; });
   document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); sfx.place(); openMenu(); });
   document.getElementById('relockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = false; store(save); openMenu(); });
   document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-go]').forEach(b => {

@@ -117,6 +117,7 @@ export class TrainToy implements Toy {
   private kink(s: number) { return Math.abs(this.grade(s + 0.25) - this.grade(s - 0.25)); }
 
   private drawTrack() {
+    if (!this.rails) return;   // headless (no visuals)
     const pos: number[] = [], idx: number[] = [], px = -this.dir.y, pz = this.dir.x;
     const n = this.prof.length;
     for (const off of [-0.1, 0.1]) {
