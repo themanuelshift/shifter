@@ -828,6 +828,18 @@ function bossTick(dt: number) {
     }
     return;
   }
+  // the levee giving way: a warning first, then the ground goes
+  const sl = water.nextSlump();
+  if (sl) {
+    const t0 = water.time, t1 = t0 + dt;
+    if (t0 < sl.at - 8 && t1 >= sl.at - 8) { showMsg('THE LEVEE IS CRACKING!', 3); rumble(0.4, 0.3, 600); shake = Math.max(shake, 0.06); }
+    if (t0 < sl.at && t1 >= sl.at) { showMsg('LEVEE COLLAPSE!', 2.5); shake = Math.max(shake, 0.22); rumble(1, 0.8, 900); peopleEvent('wreck'); sfx.stall(); }
+    if (t1 >= sl.at - 8 && t1 < sl.at + sl.dur) {
+      // dust and spray off the failing bank
+      const x = sl.x0 + Math.random() * (sl.x1 - sl.x0), z = sl.z0 + Math.random() * (sl.z1 - sl.z0);
+      if (Math.random() < dt * (t1 < sl.at ? 3 : 12)) fx.dust(x, terrain.heightAt(x, z), z, t1 < sl.at ? 2 : 4, 0.8);
+    }
+  }
   water.step(dt);
   const failed = meter!.update(dt, water);
   b.protect.forEach((_, i) => {

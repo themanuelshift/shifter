@@ -206,7 +206,8 @@ function run(ops: any[]) {
       sticks.building = true; sticks.ang = op[3]; const m = crew[0]; sticks.aimAt(op[1], op[2], 0, m.pos.x, m.pos.y);
       const r = sticks.act(); if (!r && V) console.log('stick failed at', op[1], op[2], sticks.mode); if (r) book.rebase(r.x, r.z);
       sticks.building = false;
-    } else if (k === 'rep') for (let n = 0; n < op[1] && !done(); n++) { run(op[2]); if (V) console.log(`  rep ${n + 1} t=${time.toFixed(0)} ${pct()}${book.rules.length ? " rules " + book.level.map(v => Math.round(v * 100)) : ""}`); }
+    } else if (k === 'wait') { while (time < op[1] && !done()) tick(null, IDLE); }
+    else if (k === 'rep') for (let n = 0; n < op[1] && !done(); n++) { run(op[2]); if (V) console.log(`  rep ${n + 1} t=${time.toFixed(0)} ${pct()}${book.rules.length ? " rules " + book.level.map(v => Math.round(v * 100)) : ""}`); }
   }
 }
 run(plan);

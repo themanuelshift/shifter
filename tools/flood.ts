@@ -44,7 +44,9 @@ const channel = (s: Seg & { floorA: number; floorB: number }) => {
 };
 // a levee/plug: fill up to an absolute top, with sand-like side slopes beyond the crest half-width
 const fillTo = (s: Seg & { top: number }) => along({ ...s, w: s.w + 0.6 }, (k, d) => { t.h[k] = Math.max(t.h[k], s.top - Math.max(0, d - s.w) * 0.62); });
-type Op = ['berm', Seg] | ['channel', Seg & { floorA: number; floorB: number }] | ['fill', Seg & { top: number }];
+type Op = ['berm', Seg] | ['channel', Seg & { floorA: number; floorB: number }] | ['fill', Seg & { top: number }] | ['wall', Seg] | ['at', number, Op];
+// a planted barrier/stick: solid cells, sand under it shoved aside (dropped here), top at the stick height
+const wall = (s: Seg) => along({ ...s, w: 0.08 }, (k) => { t.solid[k] = 1; t.h[k] = 0; wallTop[k] = 0.7; });
 const S = (ax: number, az: number, bx: number, bz: number, w: number, extra: object = {}) => ({ ax, az, bx, bz, w, dh: 0, ...extra });
 const DEF: Record<string, Record<string, Op[]>> = {
   hose: {
@@ -57,15 +59,20 @@ const DEF: Record<string, Record<string, Op[]>> = {
     berm: [['fill', S(-0.5, -2.6, -1.0, 5.0, 0.15, { top: 0.72 })]],
   },
   dambreak: {
-    plugs: [['fill', S(-3.0, -3.6, -3.0, -1.2, 0.3, { top: 0.78 })], ['fill', S(-3.0, 1.9, -3.0, 3.7, 0.3, { top: 0.78 })]],
-    low: [['fill', S(-3.0, -3.6, -3.0, -1.2, 0.3, { top: 0.6 })], ['fill', S(-3.0, 1.9, -3.0, 3.7, 0.3, { top: 0.6 })]],
-    plug1: [['fill', S(-3.0, -3.6, -3.0, -1.2, 0.3, { top: 0.78 })]],
-    pit: [['fill', S(-3.0, -3.6, -3.0, -1.2, 0.3, { top: 0.78 })], ['fill', S(-2.0, 2.0, 3.6, 2.6, 0.15, { top: 0.62 })], ['channel', S(-2.4, 3.2, 2.0, 4.4, 0.3, { floorA: 0.42, floorB: 0.3 })]],
+    barriers: [['wall', S(-3.0, -3.2, -3.0, -2.0, 0)], ['wall', S(-3.0, 2.3, -3.0, 3.5, 0)]],
+    plugs: [['fill', S(-3.0, -4.1, -3.0, -1.1, 0.3, { top: 0.72 })], ['fill', S(-3.0, 1.7, -3.0, 4.1, 0.3, { top: 0.72 })]],
+    mixed: [['wall', S(-3.0, -3.2, -3.0, -2.0, 0)], ['fill', S(-3.0, -4.1, -3.0, -3.1, 0.3, { top: 0.72 })], ['fill', S(-3.0, -2.1, -3.0, -1.1, 0.3, { top: 0.72 })],
+      ['fill', S(-3.0, 1.7, -3.0, 4.1, 0.3, { top: 0.72 })]],
+    reserve: [['fill', S(-3.0, -4.1, -3.0, -1.1, 0.3, { top: 0.72 })], ['fill', S(-3.0, 1.7, -3.0, 4.1, 0.3, { top: 0.72 })], ['at', 33, ['wall', S(-3.0, -0.6, -3.0, 0.6, 0)]]],
+    react: [['fill', S(-3.0, -4.1, -3.0, -1.1, 0.3, { top: 0.72 })], ['fill', S(-3.0, 1.7, -3.0, 4.1, 0.3, { top: 0.72 })], ['at', 40, ['fill', S(-2.6, -1.0, -2.6, 1.0, 0.3, { top: 0.72 })]]],
   },
 };
-for (const op of DEF[id]?.[def] ?? []) {
-  if (op[0] === 'berm') berm(op[1]); else if (op[0] === 'channel') channel(op[1]); else fillTo(op[1]);
-}
+const later: [number, Op][] = [];
+const applyOp = (op: Op): void => {
+  if (op[0] === 'at') { later.push([op[1], op[2]]); return; }
+  if (op[0] === 'berm') berm(op[1]); else if (op[0] === 'channel') channel(op[1]); else if (op[0] === 'wall') wall(op[1]); else fillTo(op[1]);
+};
+for (const op of DEF[id]?.[def] ?? []) applyOp(op);
 let moved = 0; for (let k = 0; k < t.h.length; k++) moved += Math.abs(t.h[k] - h0[k]); moved *= CELL * CELL / 2;
 if (def !== 'none') console.log(`defence ${def}: ~${moved.toFixed(2)} vol of sand moved, net ${(t.totalSand() - sand0).toFixed(2)}`);
 
@@ -91,6 +98,7 @@ let worst = 0, failedAt = -1;
 const meter = new FloodMeter(b.protect, tol);
 let maxU = 0, cutHi = 0;
 for (let f = 0; f <= b.hold * 60 * 1.5; f++) {
+  for (const [at, op] of later) if (Math.abs(f / 60 - at) < 0.5 / 60) applyOp(op);   // things done during the flood
   water.step(dt);
   for (let r = 0; r < 3; r++) t.relax();   // the sand slumps, as in the game
   cutHi = Math.max(cutHi, water.maxCut);

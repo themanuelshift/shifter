@@ -410,12 +410,13 @@ export const LEVELS: Level[] = [
   {
     id: 'dambreak',
     title: 'Dam Break',
-    blurb: "FINALE: The dam upstream has failed and the river is rising against the old levee. It's already breached in two places, and the low ground runs straight into town. Plug the breaches higher than the flood will reach (or cut the water a way into the old gravel pit) and hold the river back till the crews upstream get it under control.",
+    blurb: "FINALE: The dam upstream has failed and the river is rising against the old levee. It's already breached in two places, and the low ground runs straight into town. Plug the breaches higher than the flood will reach (or cut the water a way into the old gravel pit) and hold the river back till the crews upstream get it under control. Two concrete barriers won't close a breach on their own, and that old levee won't hold forever: keep something in reserve.",
     tier: 'Job Site',
     stage: 'bigtime', pay: 600,
     needXp: 440,
     par: 140,
-    sticks: 4,
+    sticks: 2,
+    exactSticks: true,
     spawn: { x: -0.8, z: -3.0, heading: -Math.PI / 2 },
     crew: [
       { kind: 'dozer', x: -0.8, z: -3.0, heading: -Math.PI / 2 },
@@ -429,6 +430,8 @@ export const LEVELS: Level[] = [
       flood: {
         sources: [{ kind: 'edge', side: 'w', level: 0.5, rise: 0.0022, from: -6.4, to: 6.4 }],
         drains: [{ x0: 1.6, z0: 4.0, x1: 3.0, z1: 5.2 }], soak: 0.0008,
+        // halfway through the hold the levee gives way between the two breaches
+        slumps: [{ at: 28, dur: 3, x0: -3.9, z0: -0.45, x1: -2.1, z1: 0.45, floor: 0.5 }],
       },
       protect: [{ x0: 5.0, z0: -2.6, x1: 6.1, z1: 2.6, label: 'Keep the town dry' }],
       tolerance: 0.1,
@@ -443,7 +446,7 @@ export const LEVELS: Level[] = [
       const br = (zc: number, half: number, floor: number) => {
         const e = Math.abs(z - zc); return e < half ? floor : e < half + 0.4 ? floor + (e - half) / 0.4 * (0.82 - floor) : 9;
       };
-      crest = Math.min(crest, br(-2.4, 0.7, 0.46), br(2.8, 0.5, 0.5));
+      crest = Math.min(crest, br(-2.6, 1.0, 0.46), br(2.9, 0.7, 0.5));
       h = Math.max(h, crest);
       h += mound(x, z, -0.6, -4.4, 1.3, 0.35) + mound(x, z, -0.4, 3.6, 1.1, 0.3);   // spoil heaps
       if (x > 1.6 && x < 3.0 && z > 4.0 && z < 5.2) h -= 0.22;                         // the old gravel pit

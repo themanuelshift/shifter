@@ -13,8 +13,13 @@ export type Source =
   | { kind: 'inflow'; side: Side; rate: number; from: number; to: number };               // runoff pouring in along part of an edge, volume per second
 type Side = 'n' | 's' | 'e' | 'w';
 
+/** part of a bank giving way partway through the flood: the ground in the rectangle sinks to `floor`
+ *  over `dur` seconds (with sandy slopes round it), `at` seconds after the water arrives */
+export interface Slump { at: number; dur: number; x0: number; z0: number; x1: number; z1: number; floor: number }
+
 export interface Flood {
   sources: Source[];
+  slumps?: Slump[];
   drains?: Rect[];
   /** depth per second the sand soaks away (only where it's wet) */
   soak?: number;
@@ -91,6 +96,7 @@ export class Water {
     if (!f) return;
     const t = this.t, n = t.n;
     this.soak = f.soak ?? 0;
+    this.slumps = f.slumps ?? [];
     this.erosion = f.erosion ?? 1;
     for (const s of f.sources) {
       if (s.kind === 'rain') this.rain += s.rate;
@@ -131,13 +137,33 @@ export class Water {
   /** the water surface (or the wall top, for solid cells) */
   private surf(k: number) { return this.t.solid[k] ? Math.max(this.wallTop[k], 9) : this.t.h[k] + this.w[k]; }
 
+  private slumps: Slump[] = [];
+
   step(dt: number) {
     if (!this.active) return;
     this.time += dt;
+    for (const s of this.slumps) if (this.time >= s.at && this.time <= s.at + s.dur + dt) this.slump(s, dt);
     const sub = 4, h = dt / sub;
     for (let s = 0; s < sub; s++) this.substep(h);
     if (this.erosion > 0) this.erode(dt);
   }
+
+  /** the bank sinks: lower the ground toward the slump's floor (planted walls stand firm) */
+  private slump(s: Slump, dt: number) {
+    const t = this.t, n = t.n, drop = Math.max(0.05, 0.9 / s.dur) * dt, edge = 0.5;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = t.wx(i), z = t.wz(j);
+      const dx = Math.max(0, s.x0 - x, x - s.x1), dz = Math.max(0, s.z0 - z, z - s.z1), d = Math.hypot(dx, dz);
+      if (d > edge * 3) continue;
+      const k = t.idx(i, j);
+      if (t.solid[k]) continue;
+      const target = s.floor + d * 0.6;
+      if (t.h[k] > target) t.h[k] = Math.max(target, t.h[k] - drop);
+    }
+  }
+
+  /** seconds until the next slump, or how long since the last one started (negative), for the HUD */
+  nextSlump(): Slump | null { return this.slumps.find(s => this.time < s.at + s.dur) ?? null; }
 
   /** pick sand up where water pours over an edge, carry it with the flow, drop it where it slows */
   private erode(dt: number) {
