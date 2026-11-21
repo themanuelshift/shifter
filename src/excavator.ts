@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
-import { Tracked, Gear, Cam, wrap, clamp } from './machine';
+import { Tracked, Gear, Cam, wrap, clamp, upgrades } from './machine';
 import { Rock, ROCK_LIFT_MAX } from './rocks';
 
 // Excavator: the tracks drive like the dozer; the house swings to the aim point and the arm reaches for it.
@@ -22,6 +22,8 @@ const L1 = 1.0, L2 = 0.85;
 
 export class Excavator extends Tracked {
   readonly kind = 'excavator';
+  /** bucket volume, with the shop's big bucket */
+  private get cap() { return CAP * upgrades.bucket; }
   title = 'Toy Excavator';
   readonly baseName = 'Excavator';
   readonly icon = '🦾';
@@ -72,7 +74,7 @@ export class Excavator extends Tracked {
   protected modelDims() { return { L1, L2 }; }
   /** arm out and a loaded bucket raise the centre of mass: less lean before it goes */
   protected tipLimits() {
-    const out = Math.max(0, this.reach - 1.0) * 0.12 + (this.fill / 0.03) * 0.06 + (this.held ? 0.08 : 0);
+    const out = Math.max(0, this.reach - 1.0) * 0.12 + (this.fill / this.cap) * 0.06 + (this.held ? 0.08 : 0);
     return { roll: 0.58 - out, pitch: 0.66 - out };
   }
   protected onRolled() {
@@ -124,7 +126,7 @@ export class Excavator extends Tracked {
     // a rock under the bucket? small ones can be grabbed
     const rockHere = this.rocks?.nearest(bx, bz, 0.05) ?? null;
     const grabbing = inp.cut && !swamped && this.fill === 0 && !this.held && rockHere !== null && rockHere.r <= ROCK_LIFT_MAX;
-    this.digging = inp.cut && !swamped && this.fill < CAP && !overWall;
+    this.digging = inp.cut && !swamped && this.fill < this.cap && !overWall;
     this.dumping = inp.raise && !swamped && this.fill > 0;
     const carryY = Math.max(surf + 0.35, this.groundY + 0.55) + (this.held ? this.held.r : 0);
     const wantY = grabbing ? surf - 0.02 : this.digging ? surf - 0.03 : carryY;
@@ -135,7 +137,7 @@ export class Excavator extends Tracked {
     this.hint = '';
     if (grabbing && rockHere && by <= surf + 0.04) {
       this.rocks!.lift(rockHere);
-      this.held = rockHere; this.fill = CAP;
+      this.held = rockHere; this.fill = this.cap;
       this.emitAt('dig', { x: bx, y: surf, z: bz }, 0.002);
     }
     if (inp.cut && rockHere && rockHere.r > ROCK_LIFT_MAX) this.hint = 'Too heavy for the bucket — shove it with the dozer in 1st';
@@ -151,7 +153,7 @@ export class Excavator extends Tracked {
       }
     }
     if (this.digging && by <= surf + 0.05) {
-      const take = this.scoop(bx, bz, g.dig * dt, CAP - this.fill);
+      const take = this.scoop(bx, bz, g.dig * dt, this.cap - this.fill);
       this.fill += take;
       if (take > 0) this.emitAt('dig', { x: bx, y: surf, z: bz }, take);
       this.rpm = Math.min(1, this.rpm + dt * 2);
@@ -169,12 +171,12 @@ export class Excavator extends Tracked {
       if (this.drop(bx, bz, slop)) { this.fill -= slop; this.spilled += slop; if (Math.random() < 0.3) this.emitAt('dump', { x: bx, y: by, z: bz }, slop); }
       this.hint = 'Sand is slopping out of the bucket — slow down, or load a truck';
     }
-    if (inp.cut && this.fill >= CAP) this.hint = 'Bucket full — swing and dump (Shift / RMB / LT)';
+    if (inp.cut && this.fill >= this.cap) this.hint = 'Bucket full — swing and dump (Shift / RMB / LT)';
     if (inp.cut && overWall && !rockHere && !this.held) this.hint = "Can't dig through a wall";
     if (this.gear === 0 && Math.abs(throttle) > 0.5) this.emptyRun += dt; else this.emptyRun = 0;
     if (this.emptyRun > 2.5) this.hint = 'Long drive? Shift up to travel (E / RB)';
 
-    this.meter = this.fill / CAP;
+    this.meter = this.fill / this.cap;
     this.curl += ((this.dumping ? -1.1 : this.digging ? 0.2 : 0.75) - this.curl) * Math.min(1, dt * 6);
     this.pose(dt);
   }
@@ -242,7 +244,7 @@ export class Excavator extends Tracked {
     this.setCtl('boom', -(this.bucket.y - this.ctlPrev.y) * inv / 1.2);
     this.setCtl('bucket', (this.curl - this.ctlPrev.curl) * inv / 2);
     this.ctlPrev = { reach: this.reach, y: this.bucket.y, curl: this.curl };
-    const f = this.fill / CAP;
+    const f = this.fill / this.cap;
     this.load3d.visible = f > 0.02 && !this.held;
     this.load3d.scale.set(1, Math.max(0.05, f), 1);
   }

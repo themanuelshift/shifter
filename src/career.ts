@@ -35,3 +35,23 @@ export function payFor(stage: StageId, basePay: number, stars: number) {
 }
 
 export const fmtMoney = (n: number) => '$' + n.toLocaleString('en-US');
+
+/** the gear shop: money buys permanent upgrades for every machine of that kind */
+export interface Upgrade { id: 'sticks' | 'blade' | 'grip' | 'turbo' | 'bucket'; name: string; icon: string; desc: string; price: number; stage: StageId }
+export const UPGRADES: Upgrade[] = [
+  { id: 'sticks', name: 'Extra walls', icon: '🪵', desc: 'Two more retaining walls on every job that has them.', price: 40, stage: 'allowance' },
+  { id: 'blade', name: 'Wide blade', icon: '🟧', desc: 'Dozer blade a fifth wider: more sand every push.', price: 150, stage: 'neighbourhood' },
+  { id: 'grip', name: 'Grouser tracks', icon: '⛓️', desc: 'Bite into steeper slopes before the tracks spin.', price: 400, stage: 'neighbourhood' },
+  { id: 'turbo', name: 'Turbo', icon: '💨', desc: 'Every machine 15% quicker in every gear.', price: 1200, stage: 'apprentice' },
+  { id: 'bucket', name: 'Big bucket', icon: '🪣', desc: 'Excavator bucket holds a third more.', price: 2500, stage: 'apprentice' },
+];
+
+/** set the machines' multipliers from what's been bought */
+export function applyUpgrades(owned: string[], u: { speed: number; blade: number; bucket: number; grip: number }) {
+  const has = (id: Upgrade['id']) => owned.includes(id);
+  u.blade = has('blade') ? 1.2 : 1;
+  u.grip = has('grip') ? 1.25 : 1;
+  u.speed = has('turbo') ? 1.15 : 1;
+  u.bucket = has('bucket') ? 1.35 : 1;
+}
+export const extraSticks = (owned: string[], base: number) => base > 0 && owned.includes('sticks') ? base + 2 : base;

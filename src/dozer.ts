@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { Frame } from './input';
-import { Tracked, Gear, Cam } from './machine';
+import { Tracked, Gear, Cam, upgrades } from './machine';
 import { Rock, rockMass } from './rocks';
 
 // "Easy realism": 1st crawls but never stalls; 3rd flies on empty runs but stalls if you shove a pile with it.
@@ -31,6 +31,8 @@ export class Dozer extends Tracked {
   load = 0;             // ratio of pile resistance to gear torque
   private lug = 0;
   private bladeMesh = new THREE.Group();
+  /** blade width, with the shop's wide blade */
+  private get bw() { return BLADE_W * upgrades.blade; }
 
   constructor(t: Terrain) {
     super(t);
@@ -84,7 +86,7 @@ export class Dozer extends Tracked {
       for (const r of pushing) {
         const dx = r.x - this.pos.x, dz = r.z - this.pos.y;
         let l = dx * c - dz * s;
-        const edge = BLADE_W / 2 - r.r * 0.3;
+        const edge = this.bw / 2 - r.r * 0.3;
         const skate = r.r > 0.33 ? 0.2 : r.r > 0.26 ? 0.35 : 0.55;     // heavy rocks barely slide along the blade
         if (Math.abs(l) > edge) l += Math.sign(l) * step * skate;
         const fNow = dx * s + dz * c - step;
@@ -98,6 +100,7 @@ export class Dozer extends Tracked {
     this.follow(dt);
     this.poseMesh(dt, 1 + this.load);
     this.bladeMesh.position.y = this.bladeY;
+    this.bladeMesh.scale.x = upgrades.blade;
     this.setCtl('blade', this.blade === 'cut' ? 1 : this.blade === 'raise' ? -1 : 0);   // right joystick: forward lowers
   }
 
@@ -109,7 +112,7 @@ export class Dozer extends Tracked {
       if (r.held) continue;
       const dx = r.x - this.pos.x, dz = r.z - this.pos.y;
       const f = dx * s + dz * c, l = dx * c - dz * s;
-      if (f - r.r * 0.85 < BLADE_F1 + 0.08 && f > BLADE_F0 && Math.abs(l) < BLADE_W / 2 + r.r * 0.4) out.push(r);
+      if (f - r.r * 0.85 < BLADE_F1 + 0.08 && f > BLADE_F0 && Math.abs(l) < this.bw / 2 + r.r * 0.4) out.push(r);
     }
     return out;
   }
@@ -118,22 +121,22 @@ export class Dozer extends Tracked {
   markBlade(mask: Uint8Array) {
     mask.fill(0);
     if (this.blade === 'raise') return;
-    this.forCells(BLADE_F0 - 0.04, BLADE_F1, -BLADE_W / 2, BLADE_W / 2, k => { mask[k] = 1; });
+    this.forCells(BLADE_F0 - 0.04, BLADE_F1, -this.bw / 2, this.bw / 2, k => { mask[k] = 1; });
   }
 
   private measurePile(bottom: number) {
     let s = 0;
-    this.forCells(BLADE_F0, DEPOSIT_F1 + 0.15, -BLADE_W / 2, BLADE_W / 2, k => { s += Math.max(0, this.t.h[k] - bottom); });
+    this.forCells(BLADE_F0, DEPOSIT_F1 + 0.15, -this.bw / 2, this.bw / 2, k => { s += Math.max(0, this.t.h[k] - bottom); });
     return s * this.t.cell * this.t.cell;
   }
 
   private doBlade(bottom: number, spill: number) {
     const h = this.t.h;
     const ahead: number[] = [], sides: number[] = [];
-    this.forCells(BLADE_F1, DEPOSIT_F1, -BLADE_W / 2, BLADE_W / 2, k => ahead.push(k));
+    this.forCells(BLADE_F1, DEPOSIT_F1, -this.bw / 2, this.bw / 2, k => ahead.push(k));
     if (!ahead.length) return; // blade against a wall: nothing moves
     let carry = 0;
-    this.forCells(BLADE_F0, BLADE_F1, -BLADE_W / 2, BLADE_W / 2, k => {
+    this.forCells(BLADE_F0, BLADE_F1, -this.bw / 2, this.bw / 2, k => {
       const ex = h[k] - bottom;
       if (ex > 0) { h[k] -= ex; carry += ex; }
     });
@@ -147,10 +150,10 @@ export class Dozer extends Tracked {
       });
     }
     if (carry <= 0) return;
-    const lip = this.local(0.72, (Math.random() - 0.5) * BLADE_W);
+    const lip = this.local(0.72, (Math.random() - 0.5) * this.bw);
     this.emitAt('cut', { x: lip.x, y: bottom + 0.12, z: lip.z }, carry);
-    this.forCells(BLADE_F0 - 0.1, BLADE_F1 + 0.05, -BLADE_W / 2 - 0.2, -BLADE_W / 2, k => sides.push(k));
-    this.forCells(BLADE_F0 - 0.1, BLADE_F1 + 0.05, BLADE_W / 2, BLADE_W / 2 + 0.2, k => sides.push(k));
+    this.forCells(BLADE_F0 - 0.1, BLADE_F1 + 0.05, -this.bw / 2 - 0.2, -this.bw / 2, k => sides.push(k));
+    this.forCells(BLADE_F0 - 0.1, BLADE_F1 + 0.05, this.bw / 2, this.bw / 2 + 0.2, k => sides.push(k));
     // The pile in front of the blade can only get so tall before it rolls off the ends.
     // Pour into the cells ahead up to that height, overflow round the blade ends, and whatever
     // still won't fit stays on the blade — which shows up as load and stalls you against a wall.
@@ -162,7 +165,7 @@ export class Dozer extends Tracked {
     rest = pour(h, sides, carry * sp + rest, top + 0.05);
     if (rest > 1e-6) {
       const strip: number[] = [];
-      this.forCells(BLADE_F0, BLADE_F1, -BLADE_W / 2, BLADE_W / 2, k => strip.push(k));
+      this.forCells(BLADE_F0, BLADE_F1, -this.bw / 2, this.bw / 2, k => strip.push(k));
       if (strip.length) for (const k of strip) h[k] += rest / strip.length;
       else for (const k of ahead) h[k] += rest / ahead.length;
     }

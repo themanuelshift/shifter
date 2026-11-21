@@ -10,10 +10,10 @@ import { Sticks } from './sticks';
 import { Rocks } from './rocks';
 import { Cockpit } from './cockpit';
 import { Water, FloodMeter, type Flood } from './water';
-import { stageOf, payFor, fmtMoney, STAGES } from './career';
+import { stageOf, payFor, fmtMoney, STAGES, UPGRADES, applyUpgrades, extraSticks } from './career';
 import { peopleUpdate, peopleEvent } from './people';
 import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
-import { mat } from './machine';
+import { mat, upgrades } from './machine';
 import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
 import { LEVELS, Level, GRID, CELL, Wall, GRADE_LIFT } from './levels';
@@ -398,6 +398,7 @@ let goalProgress: number[] = [];
 let camTarget = new THREE.Vector3();
 let zoom = 1;
 const save = load();
+applyUpgrades(save.upgrades ?? [], upgrades);
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -421,7 +422,7 @@ function startLevel(l: Level) {
   bossPhase = l.boss ? 'warn' : 'none'; bossT = l.boss?.warning ?? 0; worstWet = 0;
   meter = l.boss ? new FloodMeter(l.boss.protect, l.boss.tolerance ?? 0.12) : null;
   camYaw = camYawTarget = 0;
-  sticks.reset(l.sticks ?? 0);
+  sticks.reset(extraSticks(save.upgrades ?? [], l.sticks ?? 0));
   zoneOf.fill(0);
   l.goals.forEach((g, gi) => {
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
@@ -612,17 +613,26 @@ function openMenu() {
     const s = save.levels[l.id]?.stars ?? 0;
     const crewIcons = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => ({ dozer: '🚜', excavator: '🦾', truck: '🚚', wagon: '🛒', skid: '🚧' })[c.kind]).join('');
     return `<button class="card ${locked ? 'locked' : ''}" data-i="${i}" ${locked ? 'disabled' : ''}>
-      <div class="tier">job ${LEVELS.filter(x => x.tier === l.tier).indexOf(l) + 1} · ${crewIcons}${l.rocks ? ' 🪨' : ''}${l.sticks ? ' 🪵' : ''}</div>
+      <div class="tier">${l.boss ? '<b style="color:#e0402a">⚠ BOSS</b>' : `job ${LEVELS.filter(x => (x.stage ?? 'play') === (l.stage ?? 'play') && !x.boss).indexOf(l) + 1}`} · ${crewIcons}${l.rocks ? ' 🪨' : ''}${l.sticks ? ' 🪵' : ''}</div>
       <div class="t">${locked ? '🔒 ' : ''}${l.title}</div>
       <div class="d">${locked ? `Needs ${l.needXp} veterancy` : l.blurb}</div>
       <div class="s">${'⭐'.repeat(s)}${'☆'.repeat(3 - s)}</div></button>`;
   };
-  const cards = TIER_ORDER.map(tid => {
-    const jobs = LEVELS.map((l, i) => [l, i] as const).filter(([l]) => l.tier === tid);
+  // jobs grouped by career stage: playing in the sandbox, chores for pocket money, neighbourhood jobs, apprentice, operator
+  const cards = STAGES.map(st => {
+    const jobs = LEVELS.map((l, i) => [l, i] as const).filter(([l]) => (l.stage ?? 'play') === st.id);
     if (!jobs.length) return '';
     const open = save.unlockAll || save.xp >= Math.min(...jobs.map(([l]) => l.needXp));
-    return `<div class="tierhead ${open ? '' : 'locked'}"><b>${open ? '' : '🔒 '}${tid}</b> — ${THEMES[tid].blurb}</div>
+    return `<div class="tierhead ${open ? '' : 'locked'}"><b>${open ? '' : '🔒 '}${st.title}</b> · ${st.tier}${st.money ? ` · paid in ${st.money.toLowerCase()}` : ''} — ${st.blurb}</div>
       <div class="cards">${jobs.map(([l, i]) => card(l, i)).join('')}</div>`;
+  }).join('');
+  const cash = save.cash ?? 0, owned = save.upgrades ?? [];
+  const shop = UPGRADES.map(u => {
+    const st = stageOf(u.stage), have = owned.includes(u.id), open = save.unlockAll || save.xp >= st.needXp;
+    return `<button class="card ${have || !open ? 'locked' : ''}" data-buy="${u.id}" ${have || !open || cash < u.price ? 'disabled' : ''}>
+      <div class="t">${u.icon} ${u.name}</div>
+      <div class="d">${open ? u.desc : `🔒 Unlocks at ${st.title}`}</div>
+      <div class="s">${have ? '✅ fitted' : fmtMoney(u.price) + (open && cash < u.price ? ' · save up' : '')}</div></button>`;
   }).join('');
   const machines = MACHINES.map(mc => `<div class="card ${save.xp < mc.need || mc.note.includes('soon') ? 'locked' : ''}" style="cursor:default">
       <div class="t">${mc.icon} ${mc.name}</div><div class="d">${save.xp < mc.need ? `🔒 ${mc.need} veterancy · ` : ''}${mc.note}</div></div>`).join('');
@@ -631,10 +641,11 @@ function openMenu() {
   $('menuPanel').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
       <div><h1 class="logo">SHIFTER</h1><div class="by">a tiny earthmoving puzzler by The Manuel Shift · Game Off 2026</div></div>
-      <div class="xp">VETERANCY ${save.xp}</div>
+      <div><div class="xp">VETERANCY ${save.xp}</div>${save.cash ? `<div class="xp" style="background:#2f7d32;color:#fff;margin-top:6px">BANK ${fmtMoney(save.cash)}</div>` : ''}</div>
     </div>
     <h3>Jobs</h3>${cards}
     <h3>Garage</h3><div class="cards">${machines}</div>
+    <h3>Gear shop</h3><div class="cards">${shop}</div>
     <h3>Hi-Vis Patches</h3><div class="patches">${patches}</div>
     <h3>Controls</h3>
     <div class="controls">
@@ -652,6 +663,14 @@ function openMenu() {
     </div>`;
   $('menuPanel').insertAdjacentHTML('beforeend', save.unlockAll ? '' :
     `<p style="margin-top:16px;font-size:13px;opacity:.75">Short on time judging the jam? <a href="#" id="unlockAll">🔓 Unlock every job</a> — veterancy still counts for bragging.</p>`);
+  document.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach(b => b.onclick = () => {
+    const u = UPGRADES.find(x => x.id === b.dataset.buy)!;
+    if ((save.cash ?? 0) < u.price || (save.upgrades ?? []).includes(u.id)) return;
+    save.cash = (save.cash ?? 0) - u.price; save.upgrades = [...(save.upgrades ?? []), u.id];
+    applyUpgrades(save.upgrades, upgrades); store(save);
+    sfx.place(); toast(`${u.icon} ${u.name} fitted!`);
+    openMenu();
+  });
   document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); openMenu(); });
   $('menu').classList.add('show');
   document.querySelectorAll<HTMLButtonElement>('#menuPanel .card[data-i]').forEach(b => {
@@ -1035,4 +1054,4 @@ addEventListener('resize', () => {
 
 // debug hook for automated play-testing
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
-  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };
+  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), openMenu, save, goals: () => goalProgress };
