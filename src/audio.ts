@@ -366,6 +366,49 @@ export function grind(level: number, on: boolean) {
   if (grindSrc) grindSrc.playbackRate.setTargetAtTime(0.85 + Math.min(0.3, level), ctx.currentTime, 0.1);
 }
 
+// ───────── water: rain hiss, sloshing when a machine wades, running water while a flood is on ─────────
+type WLoop = { g: GainNode; level: number };
+let wLoops: { rain: WLoop; wade: WLoop; flow: WLoop } | null = null;
+function noiseLoop(filters: [BiquadFilterType, number, number][], lfoHz = 0, lfoDepth = 0): WLoop {
+  const c = ctx!, n = c.sampleRate * 3, buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+  let node: AudioNode = src;
+  for (const [type, f, q] of filters) { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; node.connect(b); node = b; }
+  const wob = c.createGain(); wob.gain.value = 1 - lfoDepth;
+  if (lfoHz) { const o = c.createOscillator(), og = c.createGain(); o.frequency.value = lfoHz; og.gain.value = lfoDepth; o.connect(og); og.connect(wob.gain); o.start(); }
+  const g = c.createGain(); g.gain.value = 0;
+  node.connect(wob); wob.connect(g); g.connect(master); src.start();
+  return { g, level: 0 };
+}
+/** call every frame: rain 0..1, wade 0..1 (how hard a machine is ploughing through water), flow 0..1 */
+export function waterSound(rain: number, wade: number, flow: number, on: boolean) {
+  if (!ctx) return;
+  if (!wLoops) {
+    if (!on || rain + wade + flow <= 0) return;
+    wLoops = {
+      rain: noiseLoop([['highpass', 1400, 0.5], ['lowpass', 7500, 0.5]], 0.3, 0.15),
+      wade: noiseLoop([['lowpass', pack === 'big' ? 420 : 700, 0.8]], 2.3, 0.6),
+      flow: noiseLoop([['bandpass', pack === 'kid' ? 1800 : 900, 0.6]], 0.7, 0.35),
+    };
+  }
+  const big = pack === 'big' ? 1.3 : 1;
+  const set = (l: WLoop, want: number) => { l.level += (want - l.level) * 0.08; l.g.gain.setTargetAtTime(l.level, ctx!.currentTime, 0.05); };
+  set(wLoops.rain, on ? rain * 0.13 : 0);
+  set(wLoops.wade, on ? wade * 0.32 * big : 0);
+  set(wLoops.flow, on ? flow * 0.06 : 0);
+}
+/** something hit the water: size 0..1 */
+export function splash(size: number) {
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  if (now - (lastPlayed.splash ?? -9) < 0.09) return;
+  lastPlayed.splash = now;
+  const v = Math.min(1, size), low = pack === 'big' ? 0.6 : pack === 'small' ? 0.8 : 1;
+  noise(0.18 + v * 0.35, (900 + Math.random() * 700) * low, 0.12 + v * 0.3, 'bandpass', 0.9);
+  if (v > 0.35) noise(0.3 + v * 0.3, 260 * low, v * 0.35, 'lowpass', 0.7);   // the deeper "plunk" of a big load
+}
+
 // ───────── one-shots ─────────
 
 function env(g: GainNode, t: number, a: number, peak: number, hold: number, rel: number) {
@@ -487,7 +530,7 @@ function jingle(vol: number, delay = 0) {
   [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.35, 0.15 * vol, 'triangle', delay + i * 0.12));
 }
 
-const lastPlayed: Partial<Record<Ev, number>> = {};
+const lastPlayed: Partial<Record<Ev | 'splash', number>> = {};
 const MIN_GAP: Partial<Record<Ev, number>> = { slide: 1.4, plop: 0.35, tip: 1.2, clunk: 0.15 };
 function play(ev: Ev, a?: number) {
   if (!ctx) return;
@@ -560,6 +603,7 @@ function levelRms(b: AudioBuffer, target: number): AudioBuffer {
 
 function resetNodes() {
   grains = []; nextGrain = 0; loopGain = null; loopPack = null;
+  wLoops = null;
   sandSrc = null; sandGain = null; sandPack = null; sandLevel = 0;
   grindSrc = null; grindGain = null; grindPack = null; grindLevel = 0;
   revSrc = null; revGain = null; cur = null;

@@ -147,6 +147,9 @@ export class Water {
     }
   }
 
+  /** where water pours in (edge and runoff cells), for spray and foam */
+  sourceCells(): number[] { return [...this.edgeCells.map(e => e.k), ...this.inflows.flatMap(f => f.ks)]; }
+
   depthAt(x: number, z: number) {
     const t = this.t, i = Math.round(t.gi(x)), j = Math.round(t.gi(z));
     if (!t.inBounds(i, j)) return 0;

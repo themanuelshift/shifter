@@ -10,15 +10,16 @@ import { Sticks } from './sticks';
 import { Rocks } from './rocks';
 import { Cockpit } from './cockpit';
 import { Water, FloodMeter, type Flood } from './water';
+import { Rain } from './rain';
 import { stageOf, payFor, fmtMoney, STAGES, UPGRADES, applyUpgrades, extraSticks } from './career';
 import { peopleUpdate, peopleEvent } from './people';
 import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
-import { mat, upgrades } from './machine';
+import { mat, upgrades, world } from './machine';
 import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
 import { LEVELS, Level, GRID, CELL, Wall, GRADE_LIFT } from './levels';
 import { load, store, award, PATCHES } from './progress';
-import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind } from './audio';
+import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind, waterSound, splash } from './audio';
 import { musicTier, musicUpdate } from './music';
 import { initLook } from './look';
 
@@ -152,7 +153,8 @@ function makeDino() {
   return g;
 }
 
-const fx = new Particles((x, z) => terrain.heightAt(x, z));
+// particles land on the water surface when there is water
+const fx = new Particles((x, z) => terrain.heightAt(x, z) + (water?.mesh.visible ? water.depthAt(x, z) : 0));
 scene.add(fx.mesh, fx.puffs.mesh);
 const sticks = new Sticks(terrain, wallTop);
 scene.add(sticks.group);
@@ -162,6 +164,14 @@ for (const mc of ALL) mc.rocks = rocks;
 rocks.obstacles = () => crew;
 const water = new Water(terrain, wallTop);
 scene.add(water.mesh);
+const rain = new Rain();
+scene.add(rain.group);
+/** garden hoses spraying on a boss job: where the nozzle is and which way it points */
+const hoseJets: { x: number; y: number; z: number; dx: number; dz: number }[] = [];
+// the storm dims the day: the look's lighting for this tier, captured when the tier is applied
+const hemiLight = scene.children.find((o): o is THREE.HemisphereLight => (o as THREE.HemisphereLight).isHemisphereLight)!;
+let lightBase = { sun: 3, hemi: 0.9, env: 1, exposure: 1, sat: 1, fog: new THREE.Color(), bg: new THREE.Color() };
+const STORM_GREY = new THREE.Color(0x8d969e);
 // boss jobs: a warning countdown, then the water comes and the defences have to hold
 let bossPhase: 'none' | 'warn' | 'flood' = 'none', bossT = 0, worstWet = 0, meter: FloodMeter | null = null;
 excavator.rockCatcher = (x, z, y, r) => haulers().some(h => h.catchRock(x, z, y, r));
@@ -208,10 +218,13 @@ function applyTheme(t: Theme) {
   decor.position.y = lift;
   look.setTier(t, decor);
   for (const c of scene.children) if ((c as THREE.Object3D).userData.scenery) (c as THREE.Object3D).position.y = lift;
+  lightBase = { sun: sun.intensity, hemi: hemiLight.intensity, env: scene.environmentIntensity, exposure: look.post.grade.exposure,
+    sat: look.post.grade.saturation, fog: (scene.fog as THREE.Fog).color.clone(), bg: (scene.background as THREE.Color).clone() };
 }
 const C_DRY = new THREE.Color(0xeccf95), C_WET = new THREE.Color(0xa77c4c), C_OK = new THREE.Color(0x7fcf6a), C_TODO = new THREE.Color(0xf0904a);
 const tmp = new THREE.Color();
 
+const wetSplash: number[] = [];
 function syncTerrain(level: Level | null) {
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const h = terrain.h;
@@ -228,6 +241,8 @@ function syncTerrain(level: Level | null) {
       pos.setY(k, n ? Math.min(sum / n, wallTop[k] - 0.02) : Math.min(pos.getY(k), wallTop[k]));
     } else pos.setY(k, h[k]);
     if (marks[k] > 0 && Math.abs(h[k] - prevH[k]) > 0.012) marks[k] *= 0.3;
+    // sand dropped or shoved into standing water throws a splash
+    if (wetSplash.length < 6 && water.w[k] > 0.015 && h[k] - prevH[k] > 0.008 && Math.random() < 0.3) wetSplash.push(k);
     prevH[k] = h[k];
     const t = Math.min(1, Math.max(0, (h[k] - 0.05) / 0.55));
     tmp.copy(C_WET).lerp(C_DRY, t);
@@ -254,6 +269,7 @@ const wallMats: Record<Wall['kind'], THREE.Material> = {
 
 function buildLevelVisuals(level: Level) {
   levelGroup.clear();
+  hoseJets.length = 0;
   for (const p of level.props ?? []) {
     const d = makeDino(); d.scale.setScalar(1.5); d.position.set(p.x, 0.0, p.z); d.rotation.y = p.heading; levelGroup.add(d);
   }
@@ -353,6 +369,8 @@ function floodMarkers(f: Flood) {
       const dx = ground(s.x - 0.3, s.z) - ground(s.x + 0.3, s.z), dz = ground(s.x, s.z - 0.3) - ground(s.x, s.z + 0.3);
       hose.rotation.y = Math.atan2(-dz, dx);
       hose.position.set(s.x, ground(s.x, s.z), s.z);
+      const a = hose.rotation.y;
+      hoseJets.push({ x: s.x + Math.cos(a) * 0.3, y: ground(s.x, s.z) + 0.07, z: s.z - Math.sin(a) * 0.3, dx: Math.cos(a), dz: -Math.sin(a) });
       hose.traverse(o => { o.castShadow = true; });
       g.add(hose);
     } else if (s.kind === 'edge' || s.kind === 'inflow') {
@@ -419,6 +437,8 @@ function startLevel(l: Level) {
   for (const [x, z, r] of l.rocks ?? []) rocks.add(x, z, r);
   marks.fill(0); prevH.set(terrain.h); fx.clear(); shake = 0;
   water.reset(l.boss?.flood ?? null);
+  rain.clear();
+  world.waterDepth = l.boss ? (x, z) => water.depthAt(x, z) : () => 0;
   bossPhase = l.boss ? 'warn' : 'none'; bossT = l.boss?.warning ?? 0; worstWet = 0;
   meter = l.boss ? new FloodMeter(l.boss.protect, l.boss.tolerance ?? 0.12) : null;
   camYaw = camYawTarget = 0;
@@ -759,6 +779,10 @@ function rockFx() {
       rumble(Math.min(1, e.energy * 3), 0.3, 120 + big * 200);
     }
     if (e.kind === 'rock' && e.energy > 0.05) fx.clods(e.x, e.y + 0.1, e.z, 3, 0, 0, 0.8);
+    if (water.mesh.visible && water.depthAt(e.x, e.z) > 0.02 && e.energy > 0.005) {
+      fx.splash(e.x, terrain.heightAt(e.x, e.z) + water.depthAt(e.x, e.z), e.z, 6 + Math.floor(Math.min(1, e.energy * 5) * 14), 0, 0, 1 + Math.min(1, e.energy * 3));
+      splash(Math.min(1, e.energy * 4));
+    }
     if (e.kind === 'machine') rockStrike(e.energy);
   }
   rocks.events.length = 0;
@@ -810,6 +834,66 @@ function flooded() {
   $('result').classList.add('show');
   $('bRetry').onclick = () => startLevel(level!);
   $('bMenu').onclick = openMenu;
+}
+
+/** rain, spray, splashes and water sounds; also dims the light while it pours */
+let stormLvl = 0;
+function waterFx(dt: number) {
+  const b = level?.boss, flooding = !!b && water.mesh.visible;
+  // rain: drizzles in over the last 15s of the warning, pours during the flood, eases off after
+  const rainy = !!b?.flood.sources.some(s => s.kind === 'rain');
+  const want = !rainy ? 0 : state === 'play' ? (bossPhase === 'flood' ? 1 : bossT < 15 ? 0.6 * (1 - bossT / 15) : 0) : state === 'result' ? 0.25 : 0;
+  stormLvl += (want - stormLvl) * Math.min(1, dt * 0.5);
+  rain.intensity = stormLvl;
+  rain.update(dt, camTarget.x, camTarget.y, camTarget.z,
+    (x, z) => terrain.heightAt(x, z) + water.depthAt(x, z), (x, z) => water.depthAt(x, z) > 0.006);
+  const s = stormLvl;
+  sun.intensity = lightBase.sun * (1 - 0.6 * s);
+  hemiLight.intensity = lightBase.hemi * (1 - 0.25 * s);
+  scene.environmentIntensity = lightBase.env * (1 - 0.35 * s);
+  look.post.grade.exposure = lightBase.exposure * (1 - 0.12 * s);
+  look.post.grade.saturation = lightBase.sat * (1 - 0.25 * s);
+  (scene.fog as THREE.Fog).color.copy(lightBase.fog).lerp(STORM_GREY, 0.55 * s);
+  (scene.background as THREE.Color).copy(lightBase.bg).lerp(STORM_GREY, 0.55 * s);
+
+  let wade = 0;
+  if (flooding && water.active) {
+    // machines ploughing through water: spray off the tracks and a bow wave
+    for (const c of crew) {
+      const d = c.wading, sp = Math.abs(c.v);
+      if (d < 0.012 || sp < 0.03) continue;
+      const amt = Math.min(1, sp * 1.6) * Math.min(1, d / 0.08);
+      wade = Math.max(wade, amt);
+      if (Math.random() > dt * 40 * amt) continue;
+      const fx0 = Math.sin(c.heading), fz0 = Math.cos(c.heading), dir = Math.sign(c.v);
+      const y = c.groundY + d;
+      for (const side of [-1, 1]) {
+        const x = c.pos.x + fx0 * 0.42 * dir + fz0 * 0.3 * side, z = c.pos.y + fz0 * 0.42 * dir - fx0 * 0.3 * side;
+        fx.splash(x, y, z, 1 + Math.floor(amt * 3), fz0 * side * 0.6 + fx0 * dir * 0.5, -fx0 * side * 0.6 + fz0 * dir * 0.5, 0.6 + amt * 0.6);
+      }
+    }
+    // hoses spray an arc of water
+    for (const j of hoseJets) {
+      for (let k = 0; k < 4; k++) fx.spawn({ x: j.x, y: j.y, z: j.z,
+        vx: j.dx * (1.8 + Math.random() * 0.6) + (Math.random() - 0.5) * 0.3, vy: 1.3 + Math.random() * 0.4, vz: j.dz * (1.8 + Math.random() * 0.6) + (Math.random() - 0.5) * 0.3,
+        size: 0.016 + Math.random() * 0.014, life: 1, gravity: 7, drag: 0.2, grow: 0, ground: true, color: Math.random() < 0.5 ? 0xe2f3ff : 0xa9d6f2 });
+    }
+    // runoff and the river front: a little white water where it pours in
+    const src = water.sourceCells();
+    if (src.length) for (let k = 0; k < 2; k++) if (Math.random() < dt * 25) {
+      const c = src[Math.floor(Math.random() * src.length)], i = c % GRID, j = (c / GRID) | 0, x = terrain.wx(i), z = terrain.wz(j);
+      fx.splash(x, terrain.h[c] + water.w[c], z, 2, 0, 0, 0.6, 0.018);
+    }
+  }
+  // sand dumped or pushed into the water
+  for (const k of wetSplash) {
+    const i = k % GRID, j = (k / GRID) | 0, x = terrain.wx(i), z = terrain.wz(j);
+    fx.splash(x, terrain.h[k] + water.w[k], z, 4, 0, 0, 0.9);
+    splash(0.3 + Math.random() * 0.3);
+  }
+  wetSplash.length = 0;
+  const flow = flooding && water.active ? 1 : 0;
+  waterSound(rain.intensity, wade, flow, state === 'play' && focused || state === 'result');
 }
 
 // ---------- main loop ----------
@@ -1034,6 +1118,7 @@ function frame(now: number) {
     camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
     shake *= Math.exp(-dt * 9);
   }
+  waterFx(dt);
   fx.update(dt);
   peopleUpdate(dt, new THREE.Vector3(m.pos.x, m.groundY, m.pos.y));
   sun.target.position.copy(camTarget); sun.position.copy(camTarget).add(new THREE.Vector3(-8, 9, 3));

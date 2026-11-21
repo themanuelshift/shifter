@@ -15,6 +15,9 @@ export interface Cam { fwd: THREE.Vector2; right: THREE.Vector2 }
 /** things that happened this frame, for particles / sound / shake (drained by main) */
 export interface FxEvent { type: 'cut' | 'shift' | 'stall' | 'dig' | 'dump' | 'horn' | 'tip' | 'roll'; x: number; y: number; z: number; a: number; dx: number; dz: number }
 
+/** what the machines can feel of the world beyond the sand: water depth (the game sets this while a flood is on) */
+export const world = { waterDepth: (_x: number, _z: number) => 0 };
+
 /** gear bought in the shop (see career.ts): multipliers every machine reads; all 1 = stock */
 export const upgrades = { speed: 1, blade: 1, bucket: 1, grip: 1 };
 
@@ -58,6 +61,8 @@ export abstract class Tracked {
   protected hull = 0.32;
   /** multiplies the gear's climb limit (a loaded truck climbs worse) */
   protected climbMul = 1;
+  /** depth of water under the machine: wading drags it down, up to about a third of its speed near hull depth */
+  wading = 0;
   /** other machines on the job, for collisions */
   others: () => Tracked[] = () => [];
   rocks: Rocks | null = null;
@@ -259,7 +264,9 @@ export abstract class Tracked {
   /** accelerate toward throttle*speed*factor and move, respecting walls and climb limits */
   protected drive(dt: number, throttle: number, factor: number, onMoved?: () => void, preMove?: (nx: number, nz: number, step: number) => void) {
     const g = this.gears[this.gear];
-    const target = throttle * g.speed * factor * upgrades.speed;
+    this.wading = world.waterDepth(this.pos.x, this.pos.y);
+    const wade = 1 - 0.65 * Math.min(1, this.wading / (this.hull * 0.8));
+    const target = throttle * g.speed * factor * upgrades.speed * wade;
     const accel = throttle === 0 ? 6 : 3.5 - this.gear * 0.6;
     this.v += clamp(target - this.v, -accel * dt * 1.6, accel * dt);
     this.blocked = false;

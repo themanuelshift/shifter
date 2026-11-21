@@ -18,7 +18,7 @@ import { Truck } from '../src/truck';
 import { SkidSteer } from '../src/skid';
 import { Rocks } from '../src/rocks';
 import { Sticks } from '../src/sticks';
-import { Tracked } from '../src/machine';
+import { Tracked, world } from '../src/machine';
 import { LEVELS, GRID, CELL } from '../src/levels';
 import { Water, FloodMeter } from '../src/water';
 
@@ -64,6 +64,7 @@ const B = L.boss;
 const water = B ? new Water(t, wallTop) : null;
 water?.reset(B!.flood);
 const meter = B ? new FloodMeter(B.protect, B.tolerance ?? 0.12) : null;
+if (water) world.waterDepth = (x, z) => water.depthAt(x, z);   // machines wade slower, as in the game
 let floodedAt = -1, planDone = -1;
 
 // goals, same rules as the game

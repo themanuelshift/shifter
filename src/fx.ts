@@ -83,6 +83,19 @@ export class Particles {
     }
   }
 
+  /** water thrown up: pale blue droplets that arc and drop back in (dirX/dirZ: which way they're flung) */
+  splash(x: number, y: number, z: number, count: number, dirX = 0, dirZ = 0, speed = 1, size = 0.022) {
+    for (let k = 0; k < count; k++) {
+      const a = Math.random() * Math.PI * 2, r = 0.35 + Math.random() * 0.65;
+      this.spawn({ x: x + (Math.random() - 0.5) * 0.06, y: y + 0.01, z: z + (Math.random() - 0.5) * 0.06,
+        vx: (dirX * (0.5 + Math.random() * 0.8) + Math.cos(a) * r * 0.7) * speed,
+        vy: (0.9 + Math.random() * 1.1) * speed,
+        vz: (dirZ * (0.5 + Math.random() * 0.8) + Math.sin(a) * r * 0.7) * speed,
+        size: size * (0.5 + Math.random() * 0.9), life: 0.9, gravity: 7, drag: 0.5, grow: 0, ground: true,
+        color: jitter(Math.random() < 0.55 ? 0xe2f3ff : 0xa9d6f2, 0.03) });
+    }
+  }
+
   /** exhaust: soft see-through puffs that swell and fade (solid little blobs read as flying rocks) */
   readonly puffs = new Puffs();
   smoke(x: number, y: number, z: number, black = 0, count = 1) {
