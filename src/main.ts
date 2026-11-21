@@ -777,6 +777,22 @@ const MACHINES = [
   { name: 'Wagon', icon: '🛒', need: firstNeedFor('wagon'), note: 'Small, quick hauler. Fill it with the skid steer or excavator.' },
 ];
 
+/** top of the menu: jam judges (or anyone short on time) can open everything, then jump straight to the highlights */
+const HIGHLIGHTS: [string, string][] = [['dino', 'first excavator'], ['hose', 'first water boss'], ['garden', 'the backyard'],
+  ['clearing', 'real iron'], ['livewires', 'a site puzzle'], ['dambreak', 'the finale']];
+function judgeBar() {
+  if (!save.unlockAll) return `<div class="judgebar">
+      <div><b>Jam judge, or short on time?</b> The career opens up job by job. Skip the climb and open every job, machine and gear upgrade now.</div>
+      <button class="btn" id="unlockAll">🔓 Unlock everything</button></div>`;
+  const chips = HIGHLIGHTS.map(([id, what]) => {
+    const i = LEVELS.findIndex(l => l.id === id);
+    return i < 0 ? '' : `<button class="chip" data-go="${i}"><b>${LEVELS[i].title}</b><span>${what}</span></button>`;
+  }).join('');
+  return `<div class="judgebar open">
+      <div><b>Everything's unlocked.</b> Jump to the highlights, or play any job below. <a href="#" id="relockAll">Lock it again</a></div>
+      <div class="chips">${chips}</div></div>`;
+}
+
 function openMenu() {
   state = 'menu';
   $('result').classList.remove('show');
@@ -808,8 +824,9 @@ function openMenu() {
       <div class="d">${open ? u.desc : `🔒 Unlocks at ${st.title}`}</div>
       <div class="s">${have ? '✅ fitted' : fmtMoney(u.price) + (open && cash < u.price ? ' · save up' : '')}</div></button>`;
   }).join('');
-  const machines = MACHINES.map(mc => `<div class="card ${save.xp < mc.need || mc.note.includes('soon') ? 'locked' : ''}" style="cursor:default">
-      <div class="t">${mc.icon} ${mc.name}</div><div class="d">${save.xp < mc.need ? `🔒 ${mc.need} veterancy · ` : ''}${mc.note}</div></div>`).join('');
+  const machineLocked = (need: number) => !save.unlockAll && save.xp < need;
+  const machines = MACHINES.map(mc => `<div class="card ${machineLocked(mc.need) || mc.note.includes('soon') ? 'locked' : ''}" style="cursor:default">
+      <div class="t">${mc.icon} ${mc.name}</div><div class="d">${machineLocked(mc.need) ? `🔒 ${mc.need} veterancy · ` : ''}${mc.note}</div></div>`).join('');
   const patches = Object.entries(PATCHES).map(([id, p]) =>
     `<span class="patch ${save.patches.includes(id) ? '' : 'off'}" title="${p.desc}">${p.icon} ${p.name}</span>`).join('');
   $('menuPanel').innerHTML = `
@@ -817,6 +834,7 @@ function openMenu() {
       <div><h1 class="logo">SHIFTER</h1><div class="by">a tiny earthmoving puzzler by The Manuel Shift · Game Off 2026</div></div>
       <div><div class="xp">VETERANCY ${save.xp}</div>${save.cash ? `<div class="xp" style="background:#2f7d32;color:#fff;margin-top:6px">BANK ${fmtMoney(save.cash)}</div>` : ''}</div>
     </div>
+    ${judgeBar()}
     <h3>Jobs</h3>${cards}
     <h3>Garage</h3><div class="cards">${machines}</div>
     <h3>Gear shop</h3><div class="cards">${shop}</div>
@@ -835,8 +853,6 @@ function openMenu() {
       <div><kbd>R</kbd> / Y — restart · <kbd>Esc</kbd> — menu · wheel — zoom · <kbd>P</kbd> — graphics quality</div>
       <div><kbd>M</kbd> / d-pad ▲ — music on/off</div>
     </div>`;
-  $('menuPanel').insertAdjacentHTML('beforeend', save.unlockAll ? '' :
-    `<p style="margin-top:16px;font-size:13px;opacity:.75">Short on time judging the jam? <a href="#" id="unlockAll">🔓 Unlock every job</a> — veterancy still counts for bragging.</p>`);
   document.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach(b => b.onclick = () => {
     const u = UPGRADES.find(x => x.id === b.dataset.buy)!;
     if ((save.cash ?? 0) < u.price || (save.upgrades ?? []).includes(u.id)) return;
@@ -845,7 +861,11 @@ function openMenu() {
     sfx.place(); toast(`${u.icon} ${u.name} fitted!`);
     openMenu();
   });
-  document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); openMenu(); });
+  document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); sfx.place(); openMenu(); });
+  document.getElementById('relockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = false; store(save); openMenu(); });
+  document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-go]').forEach(b => {
+    b.onclick = () => { ensureAudio(); startLevel(LEVELS[+b.dataset.go!], true); };
+  });
   $('menu').classList.add('show');
   document.querySelectorAll<HTMLButtonElement>('#menuPanel .card[data-i]').forEach(b => {
     b.onclick = () => { ensureAudio(); startLevel(LEVELS[+b.dataset.i!], true); };

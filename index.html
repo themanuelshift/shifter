@@ -91,6 +91,16 @@
   .tierhead { margin: 14px 0 8px; font-size: 14px; }
   .tierhead b { font-family: 'Bungee'; font-size: 15px; }
   .tierhead.locked { opacity: .55; }
+  .judgebar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin: 14px 0 4px;
+    padding: 12px 14px; border: 3px dashed var(--ink); border-radius: 12px; background: #fff7d6; font-size: 14px; }
+  .judgebar .btn { margin: 0; white-space: nowrap; }
+  .judgebar.open { display: block; background: #eaf7e4; }
+  .judgebar a { color: inherit; opacity: .7; font-size: 12px; margin-left: 6px; }
+  .judgebar .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chip { border: 2px solid var(--ink); border-radius: 10px; background: #fff; padding: 6px 10px; cursor: pointer; font: inherit; color: inherit; text-align: left; }
+  .chip:hover, .chip:focus-visible { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); outline: none; }
+  .chip b { font-family: 'Bungee'; font-size: 13px; font-weight: normal; display: block; }
+  .chip span { font-size: 11px; opacity: .65; }
   .card { border: 3px solid var(--ink); border-radius: 12px; padding: 12px; background: #fff; cursor: pointer; transition: transform .1s; text-align: left; font: inherit; color: inherit; }
   .card:hover:not(.locked), .card:focus-visible:not(.locked) { transform: translate(-2px, -2px); box-shadow: 4px 4px 0 var(--ink); outline: none; }
   .card.locked { opacity: .5; cursor: not-allowed; }
