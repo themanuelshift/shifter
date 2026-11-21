@@ -14,14 +14,20 @@ export interface PoolDef {
   dolls: [number, number][];
   /** a gap under the frame where spare water can run away */
   drain?: Rect;
+  /** where the water comes out (default: from the hose's nozzle into the pool) */
+  source?: [number, number];
+  /** reword it for a different job (watering the veg patch rather than filling a pool) */
+  text?: { goal: string; brief: string[]; win: string; shallow: string; soaked: string };
+  /** the dolls jump in at the end (no jumping into a vegetable patch) */
+  jump?: boolean;
 }
 
 const SETTLE = 4;
 
 /** Dolls' pool party: fill the pool deep enough to splash in, without flooding the picnic. */
 export class PoolToy implements Toy {
-  readonly goal = '🏊 Fill the dolls\' pool, keep the picnic dry';
-  readonly brief = ['🏊 The hose fills the dolls\' pool: it has to end up deep enough to splash in', 'It gives more water than the pool holds, and the spare runs downhill toward the picnic. Give it somewhere else to go'];
+  readonly goal: string;
+  readonly brief: string[];
   failMsg = ''; winMsg = '';
   readonly focus = new THREE.Vector3();
   private figs: Figure[];
@@ -32,6 +38,8 @@ export class PoolToy implements Toy {
   private jump = -1;
 
   constructor(private d: PoolDef, private c: ToyCtx) {
+    this.goal = d.text?.goal ?? '🏊 Fill the dolls\' pool, keep the picnic dry';
+    this.brief = d.text?.brief ?? ['🏊 The hose fills the dolls\' pool: it has to end up deep enough to splash in', 'It gives more water than the pool holds, and the spare runs downhill toward the picnic. Give it somewhere else to go'];
     const tints = [0xff7ac6, 0xf2b417, 0x47c4ff];
     this.figs = d.dolls.map((_, i) => new Figure(3 + i, 0.45, tints[i % 3]));
   }
@@ -64,7 +72,17 @@ export class PoolToy implements Toy {
       for (let k = 0; k <= 4; k++) { const bar = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, r.z1 - r.z0), steel); bar.position.set(r.x0 + (r.x1 - r.x0) * k / 4, y, gz); g.add(bar); }
     }
     // the pool's edge: a ring of little floats, so you can see where it is (and how big) before there's water in it
-    for (let k = 0; k < 14; k++) {
+    if (this.d.jump === false) {
+      // a vegetable patch: rows of little tomato plants instead of pool floats
+      for (let k = 0; k < 12; k++) {
+        const plant = new THREE.Group();
+        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 6), toyMat(0x3f8a3a, 0.8)); leaf.position.y = 0.08; plant.add(leaf);
+        const tom = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), toyMat(0xd8342c, 0.4)); tom.position.set(0.04, 0.1, 0); plant.add(tom);
+        const a = (k / 12) * Math.PI * 2, r = this.d.poolR * (k % 2 ? 0.45 : 0.85);
+        plant.userData.spot = [Math.cos(a) * r, Math.sin(a) * r]; plant.traverse(o => { o.castShadow = true; });
+        g.add(plant); this.floats.push(plant as unknown as THREE.Mesh);
+      }
+    } else for (let k = 0; k < 14; k++) {
       const b = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), toyMat(k % 2 ? 0xffffff : 0x2f86d8, 0.3));
       b.userData.ring = (k / 14) * Math.PI * 2; b.castShadow = true; g.add(b); this.floats.push(b);
     }
@@ -75,6 +93,8 @@ export class PoolToy implements Toy {
   private floats: THREE.Mesh[] = [];
   private place() {
     for (const b of this.floats) {
+      const sp = b.userData.spot as [number, number] | undefined;
+      if (sp) { const x = this.d.pool[0] + sp[0], z = this.d.pool[1] + sp[1]; b.position.set(x, this.c.terrain.heightAt(x, z), z); continue; }
       const a = b.userData.ring as number, x = this.d.pool[0] + Math.cos(a) * (this.d.poolR + 0.08), z = this.d.pool[1] + Math.sin(a) * (this.d.poolR + 0.08);
       b.position.set(x, Math.max(this.c.terrain.heightAt(x, z), this.c.terrain.heightAt(x, z) + this.c.water.depthAt(x, z)) + 0.04, z);
     }
@@ -94,7 +114,8 @@ export class PoolToy implements Toy {
     this.place();
     this.t = 0; this.soaked = false; this.jump = -1;
     const [hx, hz] = this.d.hose;
-    this.c.water.reset({ sources: [{ kind: 'hose', x: hx + (this.d.pool[0] - hx) * 0.65, z: hz + (this.d.pool[1] - hz) * 0.65, rate: this.d.rate, until: this.d.seconds }], drains: this.d.drain ? [this.d.drain] : [], soak: 0.0005, erosion: 0 });
+    const [sx, sz] = this.d.source ?? [hx + (this.d.pool[0] - hx) * 0.65, hz + (this.d.pool[1] - hz) * 0.65];
+    this.c.water.reset({ sources: [{ kind: 'hose', x: sx, z: sz, rate: this.d.rate, until: this.d.seconds }], drains: this.d.drain ? [this.d.drain] : [], soak: 0.0005, erosion: 0 });
     this.c.water.active = true;
     this.c.sound.go();
   }
@@ -126,10 +147,15 @@ export class PoolToy implements Toy {
       return this.jump > 2 ? 'win' : 'running';
     }
     for (const f of this.figs) f.update(dt);
-    if (this.soaked) { this.failMsg = 'OH NO, THE PICNIC!<small>The spare water ran onto the blanket. Give it somewhere else to go</small>'; return this.t > this.d.seconds * 0.5 ? 'fail' : 'running'; }
+    if (this.soaked) { this.failMsg = this.d.text?.soaked ?? 'OH NO, THE PICNIC!<small>The spare water ran onto the blanket. Give it somewhere else to go</small>'; return this.t > this.d.seconds * 0.5 ? 'fail' : 'running'; }
     if (this.t > this.d.seconds + SETTLE) {
       const deep = w.depthAt(px, pz);
-      if (deep >= this.d.depth) { this.jump = 0; this.figs.forEach(f => f.play('cheer')); this.c.fx.confetti(px, this.focus.y + 0.5, pz, 100); this.winMsg = 'Splash! Pool party!'; this.c.sound.go(); return 'running'; }
+      if (deep >= this.d.depth) {
+        this.figs.forEach(f => f.play('cheer')); this.c.fx.confetti(px, this.focus.y + 0.5, pz, 100); this.winMsg = this.d.text?.win ?? 'Splash! Pool party!'; this.c.sound.go();
+        if (this.d.jump === false) return 'win';
+        this.jump = 0; return 'running';
+      }
+      if (this.d.text) { this.failMsg = `${this.d.text.shallow}<small>Only ${Math.round(deep / this.d.depth * 100)}% of the water it needs got there</small>`; return 'fail'; }
       this.failMsg = `TOO SHALLOW!<small>Only ${Math.round(deep / this.d.depth * 100)}% deep enough. Is the water all running away?</small>`;
       return 'fail';
     }

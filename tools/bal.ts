@@ -228,6 +228,11 @@ if (toy) {
   toy.start();
   let r = 'running', tt = 0;
   while (r === 'running' && tt < 60) { r = toy.update(1 / 60); tt += 1 / 60; for (let k = 0; k < 3; k++) t.relax(); }
+  if (process.env.MAP && toyWater) {
+    const rows: string[] = [];
+    for (let j = 2; j < GRID; j += 4) { let r = ''; for (let i = 2; i < GRID; i += 2) { const k = t.idx(i, j), w = toyWater.w[k]; r += t.solid[k] ? '#' : w > 0.05 ? '≈' : w > 0.012 ? '~' : '.'; } rows.push(r); }
+    console.log(rows.join(String.fromCharCode(10)));
+  }
   console.log(`${id}: building took ${time.toFixed(0)}s, then the toy: ${r.toUpperCase()} — ${(r === 'win' ? toy.winMsg : toy.failMsg).replace(/<[^>]+>/g, ' ')} stuck=${stalls} rolled=[${rolledLog}] par=${L.par}`);
   process.exit(0);
 }
