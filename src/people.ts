@@ -219,3 +219,53 @@ function isShown(o: THREE.Object3D) {
   for (let q: THREE.Object3D | null = o; q; q = q.parent) if (!q.visible) return false;
   return true;
 }
+
+/** A toy action figure for the build-then-test scenes: a Sidekick civilian frozen in a stiff toy pose that
+ *  the kid hops around (callers move `root`), with clips for the big moments (cheer, facepalm). Falls back
+ *  to a little peg figure if the licensed models aren't there. */
+export class Figure {
+  readonly root = new THREE.Group();
+  private mixer: THREE.AnimationMixer | null = null;
+  private acts = new Map<string, THREE.AnimationAction>();
+  private cur: THREE.AnimationAction | null = null;
+  constructor(civ: number, heightUnits: number, tint = 0x3b7dd8) {
+    // stand-in peg person until (or unless) the model loads
+    const peg = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.6 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(heightUnits * 0.16, heightUnits * 0.45, 4, 8), mat); body.position.y = heightUnits * 0.42; peg.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(heightUnits * 0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf0c8a0 })); head.position.y = heightUnits * 0.88; peg.add(head);
+    peg.traverse(o => { o.castShadow = true; });
+    this.root.add(peg);
+    Promise.all([character(civ), clips()]).then(([src, cl]) => {
+      if (!src) return;
+      const m = cloneSkinned(src);
+      m.scale.setScalar(heightUnits / 1.85);
+      m.traverse(o => { const k = o as THREE.SkinnedMesh; if (k.isMesh) { k.castShadow = true; k.frustumCulled = false; } });
+      this.root.remove(peg); this.root.add(m);
+      if (!cl) return;
+      this.mixer = new THREE.AnimationMixer(m);
+      for (const c of cl) {
+        const a = this.mixer.clipAction(c);
+        if (!LOOPING.includes(c.name as Clip)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+        this.acts.set(c.name, a);
+      }
+      this.pose();
+    });
+  }
+  /** stiff toy pose: the idle clip's first frame, held */
+  pose() {
+    const a = this.acts.get('idle'); if (!a || !this.mixer) return;
+    this.mixer.stopAllAction();
+    a.reset().setEffectiveWeight(1).play(); this.cur = a;
+    this.mixer.timeScale = 1; this.mixer.update(0.01); this.mixer.timeScale = 0;
+  }
+  /** a real move (cheer, facepalm, wave…) */
+  play(name: string) {
+    const a = this.acts.get(name); if (!a || !this.mixer) return;
+    this.mixer.timeScale = 1;
+    a.reset().setEffectiveWeight(1).fadeIn(0.15).play();
+    if (this.cur && this.cur !== a) this.cur.fadeOut(0.15);
+    this.cur = a;
+  }
+  update(dt: number) { this.mixer?.update(dt); }
+}

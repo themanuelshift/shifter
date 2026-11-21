@@ -4,7 +4,7 @@ import { STAGES, type StageId } from './career';
 import type { Rule } from './rules';
 import { slotPuzzles } from './puzzles';
 import type { Flood } from './water';
-import type { MarbleTest } from './marble';
+import type { ToyDef } from './toys';
 
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
 export interface Wall extends Rect { h: number; kind: 'stick' | 'frame' | 'castle' | 'bucket' }
@@ -26,8 +26,8 @@ export interface Boss {
 
 export interface Level {
   id: string;
-  /** a "let's see!" job: shape the sand, then a marble rolls it and has to end up in the cup */
-  marble?: MarbleTest;
+  /** a "let's see!" job: shape the sand, then a toy plays out on it (a marble, a train, a water-balloon fight…) */
+  toy?: ToyDef;
   title: string;
   blurb: string;
   tier: TierId;
@@ -91,9 +91,63 @@ export const LEVELS: Level[] = [
     spawn: { x: -1.4, z: -1.0, heading: Math.PI * 0.75 },
     walls: [...frame(), { x0: -0.3, z0: -0.2, x1: 0.9, z1: 1.0, h: 1.0, kind: 'castle' }],
     goals: [],
-    marble: { start: [-3.7, -3.5], cup: [3.7, 3.6], cupR: 0.34 },
+    toy: { kind: 'marble', start: [-3.7, -3.5], cup: [3.7, 3.6], cupR: 0.34 },
     build: t => t.shape((x, z) => 0.42 + 0.02 * (z - x) + noise(x, z) * 0.7
       + mound(x, z, -3.7, -3.5, 2.5, 1.15) + mound(x, z, 3.0, -2.6, 1.3, 0.35) + mound(x, z, -2.4, 3.0, 1.2, 0.3)),
+  },
+  {
+    id: 'truckjump',
+    title: 'Monster Truck Jump',
+    blurb: "Your pull-back monster truck wants to jump the river. Wound up, it just goes straight. Build it a launch ramp right up to the riverbank and somewhere to land on the far side, then press G and let it rip.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 120, sticks: 2,
+    spawn: { x: -2.4, z: 1.8, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'truck', start: [-4.9, 0], heading: Math.PI / 2, speed: 6,
+      river: { x0: 0.4, z0: -6.4, x1: 1.6, z1: 6.4 }, finish: { x0: 3.4, z0: -1.4, x1: 5.4, z1: 1.4 } },
+    build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.6 + mound(x, z, -1.9, 2.6, 1.5, 0.55) + mound(x, z, -1.9, -2.6, 1.4, 0.5) + mound(x, z, 3.0, -2.8, 1.3, 0.45)),
+  },
+  {
+    id: 'train',
+    title: 'Toy Train',
+    blurb: "The toy train runs from one tunnel to the other, right over a lump and a dip. Grade it a smooth, level bed: cut the hump down, fill the hole, nothing too steep. Then G and all aboard.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
+    spawn: { x: 0, z: 2.2, heading: Math.PI },
+    walls: frame(), goals: [],
+    toy: { kind: 'train', from: [-5.7, -1.0], to: [5.7, -1.0], bedFrom: 0.5, bedTo: 0.5, maxGrade: 0.18, maxKink: 0.24 },
+    build: t => t.shape((x, z) => 0.47 + noise(x, z) * 0.5 + mound(x, z, -1.6, -1.0, 1.4, 0.42) - mound(x, z, 2.4, -1.0, 1.0, 0.28) + mound(x, z, 0.4, 2.8, 1.4, 0.35)),
+  },
+  {
+    id: 'climb',
+    title: 'The Big Climb',
+    blurb: "Captain Sandy has to plant his flag on top of the big stone. He can only scramble up gentle slopes and little steps, and sand piles up too steep all by itself. Build him a long, gentle ramp, then G and watch him go.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
+    spawn: { x: -1.2, z: 0.4, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'climb', start: [-3.6, 3.6], tower: { x0: 1.6, z0: 0.6, x1: 2.6, z1: 1.6, top: 1.15 }, maxSlope: 0.4, maxStep: 0.12 },
+    build: t => t.shape((x, z) => 0.4 + noise(x, z) * 0.6 + mound(x, z, -0.2, 2.8, 1.5, 0.7) + mound(x, z, 3.9, -1.8, 1.4, 0.6) + mound(x, z, -2.6, -2.2, 1.4, 0.5)),
+  },
+  {
+    id: 'siege',
+    title: 'Sandcastle Siege',
+    blurb: "Big sister's coming with water balloons, and your toy soldiers are standing right at the bottom of the slope. Build them a fort before she throws: walls tall and thick enough that the water can't pour over, or a moat to lead it away.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150, sticks: 3,
+    spawn: { x: -1.4, z: -0.4, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'siege', soldiers: [[1.6, 1.8], [2.5, 1.4], [2.1, 2.6]], from: [2.0, -8.0],
+      balloons: [{ x: 2.0, z: -0.4, t: 0.5, vol: 0.12 }, { x: 1.0, z: 0.2, t: 1.6, vol: 0.12 }, { x: 3.0, z: 0.0, t: 2.7, vol: 0.12 },
+        { x: 2.2, z: -1.3, t: 3.8, vol: 0.12 }, { x: 1.4, z: -0.6, t: 4.9, vol: 0.12 }, { x: 3.4, z: 0.4, t: 6.0, vol: 0.12 }] },
+    build: t => t.shape((x, z) => 0.52 - 0.035 * z + noise(x, z) * 0.5 + mound(x, z, -1.6, -1.8, 1.6, 0.5) + mound(x, z, 4.3, 3.8, 1.2, 0.4) - mound(x, z, 2.1, 2.0, 1.3, 0.08)),
+  },
+  {
+    id: 'pool',
+    title: "Dolls' Pool Party",
+    blurb: "The dolls want a swim! The hose fills their pool, but it gives more water than the pool holds, and the spare runs straight for the picnic blanket. Give the spare water a way down the drain, and keep the sandwiches dry.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
+    spawn: { x: -3.2, z: -2.2, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'pool', pool: [-1.0, 0.4], poolR: 0.9, depth: 0.12, hose: [-2.5, 0.4], rate: 0.06, seconds: 10,
+      picnic: { x0: 1.5, z0: -0.1, x1: 2.7, z1: 0.9 }, dolls: [[-1.0, -0.8], [0.25, 1.0], [-2.1, 1.4]], drain: { x0: -1.5, z0: 3.0, x1: -0.5, z1: 3.6 } },
+    build: t => t.shape((x, z) => 0.5 - 0.03 * x + noise(x, z) * 0.4 - mound(x, z, -1.0, 0.4, 0.95, 0.26) + mound(x, z, -3.4, -3.0, 1.4, 0.45) + mound(x, z, 3.6, 3.4, 1.3, 0.4)),
   },
   {
     id: 'road',
@@ -484,7 +538,8 @@ slotPuzzles(LEVELS); // thinking jobs (puzzles.ts), each ahead of its stage's bo
 const STAGE_ORDER = (l: Level) => STAGES.findIndex(s => s.id === (l.stage ?? 'play'));
 LEVELS.sort((a, b) => STAGE_ORDER(a) - STAGE_ORDER(b));   // stable: keeps each stage's own order
 export const XP_STEP = 45;
-LEVELS.forEach((l, i) => { l.needXp = Math.max(0, XP_STEP * (i - 1)); });
+// the build-then-test toy scenes are all open from the start (they're the game now); the older jobs still unlock in order
+{ let n = 0; for (const l of LEVELS) l.needXp = l.toy ? 0 : Math.max(0, XP_STEP * (n++ - 1)); }
 for (const st of STAGES) st.needXp = LEVELS.find(l => (l.stage ?? 'play') === st.id)?.needXp ?? st.needXp;
 /** veterancy at which a machine first turns up on a job (for the garage) */
 export const firstNeedFor = (kind: string) =>

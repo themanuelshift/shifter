@@ -7,7 +7,7 @@ import type { Rect } from './levels';
 // sand soaks a little up, drains swallow it. Cheap enough to run several substeps a frame on 128x128.
 
 export type Source =
-  | { kind: 'hose'; x: number; z: number; rate: number }               // volume per second at a point
+  | { kind: 'hose'; x: number; z: number; rate: number; until?: number }   // volume per second at a point (until `until` seconds in)
   | { kind: 'rain'; rate: number }                                    // depth per second everywhere
   | { kind: 'edge'; side: Side; level: number; rise: number; from: number; to: number }   // a river/flood front holding the water surface at `level` (+rise/s) along part of one edge
   | { kind: 'inflow'; side: Side; rate: number; from: number; to: number };               // runoff pouring in along part of an edge, volume per second
@@ -60,7 +60,7 @@ export class Water {
   maxCut = 0;
   private edgeCells: { k: number; s: Extract<Source, { kind: 'edge' }> }[] = [];
   private inflows: { ks: number[]; rate: number }[] = [];
-  private hoseCells: { ks: number[]; rate: number }[] = [];
+  private hoseCells: { ks: number[]; rate: number; until?: number }[] = [];
   private rain = 0;
   private soak = 0;
   active = false;
@@ -103,7 +103,7 @@ export class Water {
       else if (s.kind === 'hose') {
         const ks: number[] = [];
         for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (Math.hypot(t.wx(i) - s.x, t.wz(j) - s.z) < 0.18) ks.push(t.idx(i, j));
-        this.hoseCells.push({ ks, rate: s.rate });
+        this.hoseCells.push({ ks, rate: s.rate, until: s.until });
       } else {
         // the first open cells in from the edge, between `from` and `to` along it
         const ks: number[] = [];
@@ -225,7 +225,8 @@ export class Water {
       const lvl = e.s.level + e.s.rise * this.time;
       w[e.k] = Math.max(w[e.k], lvl - t.h[e.k]);
     }
-    for (const hz of [...this.hoseCells, ...this.inflows]) {
+    for (const hz of [...this.hoseCells, ...this.inflows] as { ks: number[]; rate: number; until?: number }[]) {
+      if (hz.until !== undefined && this.time > hz.until) continue;
       const add = hz.rate * dt / (A * Math.max(1, hz.ks.length));
       for (const k of hz.ks) if (!t.solid[k]) w[k] += add;
     }
@@ -266,6 +267,21 @@ export class Water {
 
   /** where water pours in (edge and runoff cells), for spray and foam */
   sourceCells(): number[] { return [...this.edgeCells.map(e => e.k), ...this.inflows.flatMap(f => f.ks)]; }
+
+  /** a dollop of water (a water balloon bursting): `vol` spread over the open cells within r of (x, z) */
+  pour(x: number, z: number, r: number, vol: number) {
+    const t = this.t, ks: number[] = [];
+    const i0 = Math.max(0, Math.floor(t.gi(x - r))), i1 = Math.min(t.n - 1, Math.ceil(t.gi(x + r)));
+    const j0 = Math.max(0, Math.floor(t.gi(z - r))), j1 = Math.min(t.n - 1, Math.ceil(t.gi(z + r)));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = t.idx(i, j);
+      if (!t.solid[k] && Math.hypot(t.wx(i) - x, t.wz(j) - z) <= r) ks.push(k);
+    }
+    if (!ks.length) return;
+    const d = vol / (ks.length * t.cell * t.cell);
+    for (const k of ks) this.w[k] += d;
+    this.mesh.visible = true;
+  }
 
   depthAt(x: number, z: number) {
     const t = this.t, i = Math.round(t.gi(x)), j = Math.round(t.gi(z));

@@ -1,0 +1,82 @@
+import * as THREE from 'three';
+import type { Terrain } from '../terrain';
+import type { Water } from '../water';
+import type { Particles } from '../fx';
+import { MarbleToy, type MarbleDef } from './marble';
+import { TruckToy, type TruckDef } from './truck';
+import { TrainToy, type TrainDef } from './train';
+import { ClimbToy, type ClimbDef } from './climb';
+import { SiegeToy, type SiegeDef } from './siege';
+import { PoolToy, type PoolDef } from './pool';
+
+// Build-then-test: every "Let's see!" scene is a Toy. You shape the sand while it waits (idle), press G,
+// and it plays out on what you built (update) until it works (win) or doesn't (fail). The game owns the
+// flow (tries, picking it up, the camera, stars); each toy owns its props, its physics and its verdict.
+
+export type ToyStatus = 'running' | 'win' | 'fail';
+export type ToyDef = MarbleDef | TruckDef | TrainDef | ClimbDef | SiegeDef | PoolDef;
+
+export interface ToyCtx {
+  terrain: Terrain;
+  wallTop: Float32Array;
+  /** the shared flood sim (water toys reset it for each run) */
+  water: Water;
+  fx: Particles;
+  sound: {
+    hit(energy: number): void;     // a bump, a thud
+    roll(rate: number): void;      // something rolling or scraping over the sand (per frame)
+    splash(size: number): void;
+    go(): void;                    // "let's see!" / beep beep
+  };
+}
+
+export interface Toy {
+  /** the HUD goal line and the briefing lines */
+  readonly goal: string;
+  readonly brief: string[];
+  /** set up anything that lives in the terrain (solid cells), after the scene's sand has settled */
+  setup(): void;
+  /** add props to the level's group (called when the level's visuals are built) */
+  visuals(g: THREE.Group): void;
+  /** while you build: the toy waiting at the start */
+  idle(dt: number): void;
+  start(): void;
+  update(dt: number): ToyStatus;
+  /** picked up mid-run, or reset after a result: back to waiting */
+  stop(): void;
+  /** where the camera looks during a run */
+  readonly focus: THREE.Vector3;
+  /** what the kid says when it doesn't work, and the line for the result screen */
+  failMsg: string;
+  winMsg: string;
+}
+
+export function makeToy(def: ToyDef, c: ToyCtx): Toy {
+  switch (def.kind) {
+    case 'marble': return new MarbleToy(def, c);
+    case 'truck': return new TruckToy(def, c);
+    case 'train': return new TrainToy(def, c);
+    case 'climb': return new ClimbToy(def, c);
+    case 'siege': return new SiegeToy(def, c);
+    case 'pool': return new PoolToy(def, c);
+  }
+}
+
+/** the floor something rests on: sand, or the top of a solid cell (a cup floor, a stone, a tunnel pad) */
+export function floorAt(t: Terrain, wallTop: Float32Array, x: number, z: number) {
+  const i = Math.round(t.gi(x)), j = Math.round(t.gi(z));
+  if (!t.inBounds(i, j)) return -9;
+  const k = t.idx(i, j);
+  return t.solid[k] ? wallTop[k] : t.heightAt(x, z);
+}
+
+/** mark the cells in a rectangle (or circle) solid at a given top */
+export function solidRect(t: Terrain, wallTop: Float32Array, x0: number, z0: number, x1: number, z1: number, top: number) {
+  for (let j = 0; j < t.n; j++) for (let i = 0; i < t.n; i++) {
+    const x = t.wx(i), z = t.wz(j);
+    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+    const k = t.idx(i, j); t.solid[k] = 1; wallTop[k] = top;
+  }
+}
+
+export const toyMat = (color: number, rough = 0.45) => new THREE.MeshStandardMaterial({ color, roughness: rough });
