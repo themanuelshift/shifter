@@ -506,16 +506,19 @@ function sandbox(c: Ctx, ground: number) {
   for (let i = 0; i < 260; i++) {
     const a = rnd() * Math.PI * 2, d = 9 + Math.pow(rnd(), 1.4) * 40, x = Math.cos(a) * d, z = Math.sin(a) * d;
     if (z < -45 || (z < -34 && x > patio.x0 - 2 && x < patio.x1 + 2)) continue;
+    if (Math.hypot(x + 8.6, z + 3.5) < 1.3 || Math.hypot(x - 8.8, z - 5.2) < 1.0) continue;
     const daisy = rnd() < 0.7, hh = 0.5 + rnd() * 0.5;
     far.add(cyl(0.025, 0.03, hh, 3), 0x4f8a3a, x, hh / 2, z, { mat: 'leaf', sway: 1 });
     far.add(cyl(0.16, 0.12, 0.05, 7), daisy ? 0xf6f4ee : 0xf5c518, x, hh, z, { mat: 'leaf', sway: 1, swayBase: 0 });
     if (daisy) far.add(cyl(0.06, 0.06, 0.06, 5), 0xf5c518, x, hh + 0.03, z, { mat: 'leaf', sway: 1, swayBase: 0 });
   }
-  // grass: tall to a toy, dense near the frame and thinning out
+  // grass: tall to a toy, dense near the frame and thinning out (none growing up through the bucket and ball)
+  const underToy = (x: number, z: number) => Math.hypot(x + 8.6, z + 3.5) < 1.3 || Math.hypot(x - 8.8, z - 5.2) < 1.0;
   const g = grass(rnd, 7000, shade(ground, 1.05), () => {
     const a = rnd() * Math.PI * 2, d = FRAME + 0.25 + Math.pow(rnd(), 1.7) * 46;
     const x = Math.cos(a) * d * 1.15, z = Math.sin(a) * d;
     if (Math.max(Math.abs(x), Math.abs(z)) < FRAME + 0.2) return null;
+    if (underToy(x, z)) return null;
     if (z < -47 && x > patio.x0 - 2 && x < patio.x1 + 2) return null;
     if (z < -54) return null;
     return [x, z, 0.45 + rnd() * 0.55];

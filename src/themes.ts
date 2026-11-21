@@ -61,9 +61,19 @@ export function buildDecor(id: TierId): THREE.Group {
   if (id === 'Sandbox') {
     // a giant (to the toys) bucket and spade lying on the lawn
     const red = M(0xe0413a, 0.5), blue = M(0x3b7dd8, 0.5);
-    const b = add(new THREE.CylinderGeometry(1.1, 0.8, 1.6, 14, 1, true), red, -8.6, 0.8, -3.5);
-    b.rotation.z = 0.15;
-    add(new THREE.TorusGeometry(1.1, 0.06, 6, 20), red, -8.6, 1.6, -3.5).rotation.x = Math.PI / 2;
+    // the bucket stands upright with a bottom and some sand in it (an open tube showed the lawn through it)
+    const bucket = new THREE.Group();
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.8, 1.6, 14, 1, true), M(0xe0413a, 0.5));
+    (wall.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    wall.position.y = 0.8; bucket.add(wall);
+    const base = new THREE.Mesh(new THREE.CircleGeometry(0.8, 14), red); base.rotation.x = -Math.PI / 2; base.position.y = 0.02; bucket.add(base);
+    const sandIn = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.8, 1.1, 14), M(0xe3c48a, 0.95)); sandIn.position.y = 0.58; bucket.add(sandIn);
+    const heap = new THREE.Mesh(new THREE.SphereGeometry(0.98, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), M(0xe3c48a, 0.95));
+    heap.scale.y = 0.28; heap.position.y = 1.13; bucket.add(heap);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.06, 6, 20), red); rim.rotation.x = Math.PI / 2; rim.position.y = 1.6; bucket.add(rim);
+    bucket.position.set(-8.6, 0, -3.5);
+    bucket.traverse(o => { o.castShadow = o.receiveShadow = true; });
+    g.add(bucket);
     const spade = new THREE.Group();
     spade.add(new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.15, 3.2), blue));
     const head = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 1.4), blue); head.position.z = 2.2; spade.add(head);
