@@ -15,6 +15,9 @@ export interface Cam { fwd: THREE.Vector2; right: THREE.Vector2 }
 /** things that happened this frame, for particles / sound / shake (drained by main) */
 export interface FxEvent { type: 'cut' | 'shift' | 'stall' | 'dig' | 'dump' | 'horn' | 'tip' | 'roll'; x: number; y: number; z: number; a: number; dx: number; dz: number }
 
+/** gear bought in the shop (see career.ts): multipliers every machine reads; all 1 = stock */
+export const upgrades = { speed: 1, blade: 1, bucket: 1, grip: 1 };
+
 /** Shared tracked-vehicle behaviour: gears, tank/screen steering, terrain following, burial. */
 export abstract class Tracked {
   abstract readonly kind: 'dozer' | 'excavator' | 'truck' | 'wagon' | 'skid';
@@ -256,7 +259,7 @@ export abstract class Tracked {
   /** accelerate toward throttle*speed*factor and move, respecting walls and climb limits */
   protected drive(dt: number, throttle: number, factor: number, onMoved?: () => void, preMove?: (nx: number, nz: number, step: number) => void) {
     const g = this.gears[this.gear];
-    const target = throttle * g.speed * factor;
+    const target = throttle * g.speed * factor * upgrades.speed;
     const accel = throttle === 0 ? 6 : 3.5 - this.gear * 0.6;
     this.v += clamp(target - this.v, -accel * dt * 1.6, accel * dt);
     this.blocked = false;
@@ -270,7 +273,7 @@ export abstract class Tracked {
       const back = this.local(-Math.sign(step) * 0.5, 0, nx, nz);
       const rise = this.t.heightAt(front.x, front.z) - this.t.heightAt(back.x, back.z);
       const fpOk = this.footprintClear(nx, nz, this.heading);
-      if (!fpOk || rise > g.climb * this.climbMul) {
+      if (!fpOk || rise > g.climb * this.climbMul * upgrades.grip) {
         this.blocked = true;
         this.v *= -0.15;
         this.squash = Math.max(this.squash, 0.6);

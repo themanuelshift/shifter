@@ -9,9 +9,11 @@ import { Particles } from './fx';
 import { Sticks } from './sticks';
 import { Rocks } from './rocks';
 import { Cockpit } from './cockpit';
+import { Water, FloodMeter, type Flood } from './water';
+import { stageOf, payFor, fmtMoney, STAGES, UPGRADES, applyUpgrades, extraSticks } from './career';
 import { peopleUpdate, peopleEvent } from './people';
 import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
-import { mat } from './machine';
+import { mat, upgrades } from './machine';
 import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused } from './input';
 import { LEVELS, Level, GRID, CELL, Wall, GRADE_LIFT } from './levels';
@@ -159,6 +161,10 @@ const rocks = new Rocks(terrain, wallTop);
 scene.add(rocks.group);
 for (const mc of ALL) mc.rocks = rocks;
 rocks.obstacles = () => crew;
+const water = new Water(terrain, wallTop);
+scene.add(water.mesh);
+// boss jobs: a warning countdown, then the water comes and the defences have to hold
+let bossPhase: 'none' | 'warn' | 'flood' = 'none', bossT = 0, worstWet = 0, meter: FloodMeter | null = null;
 excavator.rockCatcher = (x, z, y, r) => haulers().some(h => h.catchRock(x, z, y, r));
 skid.rockCatcher = excavator.rockCatcher;
 let prevCut = false, prevRaise = false;
@@ -305,6 +311,84 @@ function buildLevelVisuals(level: Level) {
     edges.position.copy(plane.position);
     levelGroup.add(edges);
   });
+  if (level.boss) levelGroup.add(floodMarkers(level.boss.flood));
+  // boss jobs: what has to stay dry gets a hazard-taped outline draped on the ground, with posts at the corners
+  for (const p of level.boss?.protect ?? []) {
+    const pts: THREE.Vector3[] = [];
+    const corners: [number, number][] = [[p.x0, p.z0], [p.x1, p.z0], [p.x1, p.z1], [p.x0, p.z1], [p.x0, p.z0]];
+    for (let c = 0; c < 4; c++) {
+      const [ax, az] = corners[c], [bx, bz] = corners[c + 1];
+      const steps = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.1));
+      for (let q = 0; q < steps; q++) {
+        const x = ax + (bx - ax) * q / steps, z = az + (bz - az) * q / steps;
+        pts.push(new THREE.Vector3(x, terrain.heightAt(x, z) + 0.03, z));
+      }
+    }
+    pts.push(pts[0].clone());
+    const tape = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: 0xffd21f, dashSize: 0.12, gapSize: 0.08 }));
+    tape.computeLineDistances();
+    levelGroup.add(tape);
+    for (const [x, z] of corners.slice(0, 4)) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.28, 6), new THREE.MeshStandardMaterial({ color: 0xff5a1f, roughness: 0.6 }));
+      post.position.set(x, terrain.heightAt(x, z) + 0.14, z); post.castShadow = true;
+      levelGroup.add(post);
+    }
+  }
+}
+
+/** where the water will come from and where it can get away: a hose on the ground, arrows along a flooding
+ *  edge, a grate over each drain — so the player can read the flood before it starts */
+function floodMarkers(f: Flood) {
+  const g = new THREE.Group();
+  const H = terrain.size / 2 - 0.25;
+  const ground = (x: number, z: number) => terrain.heightAt(x, z);
+  const blue = new THREE.MeshStandardMaterial({ color: 0x2f8de0, emissive: 0x0a2a55, roughness: 0.4 });
+  for (const s of f.sources) {
+    if (s.kind === 'hose') {
+      const hose = new THREE.Group();
+      const green = new THREE.MeshStandardMaterial({ color: 0x2e9a3c, roughness: 0.5 });
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.05, 8, 24), green);
+      coil.rotation.x = Math.PI / 2; coil.position.set(-0.45, 0.06, -0.2); hose.add(coil);
+      const coil2 = coil.clone(); coil2.scale.setScalar(0.8); coil2.position.y = 0.13; hose.add(coil2);
+      const run = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 8), green);
+      run.rotation.z = Math.PI / 2; run.position.set(-0.12, 0.05, 0); hose.add(run);
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.22, 10), new THREE.MeshStandardMaterial({ color: 0xf2b417, roughness: 0.4 }));
+      nozzle.rotation.z = -Math.PI / 2; nozzle.position.set(0.2, 0.06, 0); hose.add(nozzle);
+      // aim it downhill
+      const dx = ground(s.x - 0.3, s.z) - ground(s.x + 0.3, s.z), dz = ground(s.x, s.z - 0.3) - ground(s.x, s.z + 0.3);
+      hose.rotation.y = Math.atan2(-dz, dx);
+      hose.position.set(s.x, ground(s.x, s.z), s.z);
+      hose.traverse(o => { o.castShadow = true; });
+      g.add(hose);
+    } else if (s.kind === 'edge' || s.kind === 'inflow') {
+      // chevrons just inside the edge, pointing in
+      const inward = { n: [0, 1], s: [0, -1], w: [1, 0], e: [-1, 0] }[s.side];
+      const a0 = Math.max(s.from, -H), a1 = Math.min(s.to, H), step = s.kind === 'inflow' ? 0.5 : 1.2;
+      for (let a = a0 + step / 2; a <= a1; a += step) {
+        const x = s.side === 'w' ? -H + 0.3 : s.side === 'e' ? H - 0.3 : a;
+        const z = s.side === 'n' ? -H + 0.3 : s.side === 's' ? H - 0.3 : a;
+        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.36, 3), blue);
+        arrow.rotation.order = 'YXZ';
+        arrow.rotation.y = Math.atan2(inward[0], inward[1]); arrow.rotation.x = Math.PI / 2;
+        arrow.scale.z = 0.25;
+        arrow.position.set(x, ground(x, z) + 0.06, z);
+        g.add(arrow);
+      }
+    }
+  }
+  for (const d of f.drains ?? []) {
+    // a grate: dark frame with bars
+    const w = d.x1 - d.x0, l = d.z1 - d.z0, cx = (d.x0 + d.x1) / 2, cz = (d.z0 + d.z1) / 2;
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.5, metalness: 0.6 });
+    const y = ground(cx, cz) + 0.02;
+    const n = Math.max(3, Math.round(w / 0.15));
+    for (let b = 0; b <= n; b++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.03, l), steel);
+      bar.position.set(d.x0 + w * b / n, y, cz); g.add(bar);
+    }
+    for (const zz of [d.z0, d.z1]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, 0.05), steel); bar.position.set(cx, y, zz); g.add(bar); }
+  }
+  return g;
 }
 
 // ---------- game state ----------
@@ -319,6 +403,7 @@ let goalProgress: number[] = [];
 let camTarget = new THREE.Vector3();
 let zoom = 1;
 const save = load();
+applyUpgrades(save.upgrades ?? [], upgrades);
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -338,8 +423,11 @@ function startLevel(l: Level) {
   rocks.clear();
   for (const [x, z, r] of l.rocks ?? []) rocks.add(x, z, r);
   marks.fill(0); prevH.set(terrain.h); fx.clear(); shake = 0;
+  water.reset(l.boss?.flood ?? null);
+  bossPhase = l.boss ? 'warn' : 'none'; bossT = l.boss?.warning ?? 0; worstWet = 0;
+  meter = l.boss ? new FloodMeter(l.boss.protect, l.boss.tolerance ?? 0.12) : null;
   camYaw = camYawTarget = 0;
-  sticks.reset(l.sticks ?? 0);
+  sticks.reset(l.exactSticks ? l.sticks ?? 0 : extraSticks(save.upgrades ?? [], l.sticks ?? 0));
   zoneOf.fill(0);
   l.goals.forEach((g, gi) => {
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
@@ -365,7 +453,9 @@ function startLevel(l: Level) {
   goalBase = l.goals.map((_, gi) => goalError(gi));
   halfCheered.clear();
   $('lvlName').textContent = l.title;
-  $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('') + rules.hudHtml();
+  if (l.boss) $('goals').innerHTML = `<div class="goal" id="bossClock"></div>` + l.boss.protect.map((p, i) =>
+    `<div class="goal">🏠 ${p.label} <span id="bp${i}" style="font-weight:800;color:#2a7fd0"></span><div class="bar"><i id="bb${i}" style="background:#47c4ff"></i></div></div>`).join('');
+  else $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('') + rules.hudHtml();
   showMsg('');
   sticksHud();
   state = 'play';
@@ -423,7 +513,11 @@ function win() {
   peopleEvent('win');
   fx.confetti(m.pos.x, m.groundY + 0.7, m.pos.y, 160);
   rumble(0.3, 0.6, 300);
-  const st = stars(level, time);
+  // a boss is rated on how dry you kept things, not on the clock
+  const st = level.boss ? (worstWet < 0.2 ? 3 : worstWet < 0.6 ? 2 : 1) : stars(level, time);
+  const stage = level.stage ? stageOf(level.stage) : null;
+  const earned = level.stage ? payFor(level.stage, level.pay ?? 0, st) : 0;
+  if (earned) save.cash = (save.cash ?? 0) + earned;
   const prev = save.levels[level.id];
   const firstClear = !prev;
   const xp = (firstClear ? 40 : 10) + (st - (prev?.stars ?? 0) > 0 ? (st - (prev?.stars ?? 0)) * 10 : 0);
@@ -448,8 +542,9 @@ function win() {
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">JOB DONE!</div>
     <div style="font-size:42px;margin:8px 0">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div>
-    <div><b>${fmt(time)}</b> · par ${fmt(level.par)}</div>
+    <div>${level.boss ? (worstWet < 0.2 ? 'Bone dry!' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held!') : `<b>${fmt(time)}</b> · par ${fmt(level.par)}`}</div>
     <p><span class="xp">+${xp} VETERANCY</span> &nbsp; total ${save.xp}</p>
+    ${earned && stage?.money ? `<p><span class="xp" style="background:#2f7d32;color:#fff">+${fmtMoney(earned)} ${stage.money.toUpperCase()}</span> &nbsp; bank ${fmtMoney(save.cash ?? 0)}</p>` : ''}
     ${got.map(id => `<div class="patch" style="display:inline-block;margin:3px">${PATCHES[id].icon} ${PATCHES[id].name}</div>`).join('')}
     <p style="margin-top:18px">
       ${nextOpen ? `<button class="btn" id="bNext">Next job ▶</button>` : ''}
@@ -539,17 +634,26 @@ function openMenu() {
     const s = save.levels[l.id]?.stars ?? 0;
     const crewIcons = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => ({ dozer: '🚜', excavator: '🦾', truck: '🚚', wagon: '🛒', skid: '🚧' })[c.kind]).join('');
     return `<button class="card ${locked ? 'locked' : ''}" data-i="${i}" ${locked ? 'disabled' : ''}>
-      <div class="tier">job ${LEVELS.filter(x => x.tier === l.tier).indexOf(l) + 1} · ${crewIcons}${l.rocks ? ' 🪨' : ''}${l.sticks ? ' 🪵' : ''}</div>
+      <div class="tier">${l.boss ? '<b style="color:#e0402a">⚠ BOSS</b>' : `job ${LEVELS.filter(x => (x.stage ?? 'play') === (l.stage ?? 'play') && !x.boss).indexOf(l) + 1}`} · ${crewIcons}${l.rocks ? ' 🪨' : ''}${l.sticks ? ' 🪵' : ''}</div>
       <div class="t">${locked ? '🔒 ' : ''}${l.title}</div>
       <div class="d">${locked ? `Needs ${l.needXp} veterancy` : l.blurb}</div>
       <div class="s">${'⭐'.repeat(s)}${'☆'.repeat(3 - s)}</div></button>`;
   };
-  const cards = TIER_ORDER.map(tid => {
-    const jobs = LEVELS.map((l, i) => [l, i] as const).filter(([l]) => l.tier === tid);
+  // jobs grouped by career stage: playing in the sandbox, chores for pocket money, neighbourhood jobs, apprentice, operator
+  const cards = STAGES.map(st => {
+    const jobs = LEVELS.map((l, i) => [l, i] as const).filter(([l]) => (l.stage ?? 'play') === st.id);
     if (!jobs.length) return '';
     const open = save.unlockAll || save.xp >= Math.min(...jobs.map(([l]) => l.needXp));
-    return `<div class="tierhead ${open ? '' : 'locked'}"><b>${open ? '' : '🔒 '}${tid}</b> — ${THEMES[tid].blurb}</div>
+    return `<div class="tierhead ${open ? '' : 'locked'}"><b>${open ? '' : '🔒 '}${st.title}</b> · ${st.tier}${st.money ? ` · paid in ${st.money.toLowerCase()}` : ''} — ${st.blurb}</div>
       <div class="cards">${jobs.map(([l, i]) => card(l, i)).join('')}</div>`;
+  }).join('');
+  const cash = save.cash ?? 0, owned = save.upgrades ?? [];
+  const shop = UPGRADES.map(u => {
+    const st = stageOf(u.stage), have = owned.includes(u.id), open = save.unlockAll || save.xp >= st.needXp;
+    return `<button class="card ${have || !open ? 'locked' : ''}" data-buy="${u.id}" ${have || !open || cash < u.price ? 'disabled' : ''}>
+      <div class="t">${u.icon} ${u.name}</div>
+      <div class="d">${open ? u.desc : `🔒 Unlocks at ${st.title}`}</div>
+      <div class="s">${have ? '✅ fitted' : fmtMoney(u.price) + (open && cash < u.price ? ' · save up' : '')}</div></button>`;
   }).join('');
   const machines = MACHINES.map(mc => `<div class="card ${save.xp < mc.need || mc.note.includes('soon') ? 'locked' : ''}" style="cursor:default">
       <div class="t">${mc.icon} ${mc.name}</div><div class="d">${save.xp < mc.need ? `🔒 ${mc.need} veterancy · ` : ''}${mc.note}</div></div>`).join('');
@@ -558,10 +662,11 @@ function openMenu() {
   $('menuPanel').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
       <div><h1 class="logo">SHIFTER</h1><div class="by">a tiny earthmoving puzzler by The Manuel Shift · Game Off 2026</div></div>
-      <div class="xp">VETERANCY ${save.xp}</div>
+      <div><div class="xp">VETERANCY ${save.xp}</div>${save.cash ? `<div class="xp" style="background:#2f7d32;color:#fff;margin-top:6px">BANK ${fmtMoney(save.cash)}</div>` : ''}</div>
     </div>
     <h3>Jobs</h3>${cards}
     <h3>Garage</h3><div class="cards">${machines}</div>
+    <h3>Gear shop</h3><div class="cards">${shop}</div>
     <h3>Hi-Vis Patches</h3><div class="patches">${patches}</div>
     <h3>Controls</h3>
     <div class="controls">
@@ -579,6 +684,14 @@ function openMenu() {
     </div>`;
   $('menuPanel').insertAdjacentHTML('beforeend', save.unlockAll ? '' :
     `<p style="margin-top:16px;font-size:13px;opacity:.75">Short on time judging the jam? <a href="#" id="unlockAll">🔓 Unlock every job</a> — veterancy still counts for bragging.</p>`);
+  document.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach(b => b.onclick = () => {
+    const u = UPGRADES.find(x => x.id === b.dataset.buy)!;
+    if ((save.cash ?? 0) < u.price || (save.upgrades ?? []).includes(u.id)) return;
+    save.cash = (save.cash ?? 0) - u.price; save.upgrades = [...(save.upgrades ?? []), u.id];
+    applyUpgrades(save.upgrades, upgrades); store(save);
+    sfx.place(); toast(`${u.icon} ${u.name} fitted!`);
+    openMenu();
+  });
   document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); openMenu(); });
   $('menu').classList.add('show');
   document.querySelectorAll<HTMLButtonElement>('#menuPanel .card[data-i]').forEach(b => {
@@ -677,6 +790,47 @@ function rockStrike(energy: number) {
   hurt += energy;
   shake = Math.max(shake, 0.25);
   if (theme.id === 'Job Site' && energy > 0.15) crash('A boulder rolled into your machine.');
+}
+
+function bossTick(dt: number) {
+  const b = level!.boss!;
+  bossT -= dt;
+  if (bossPhase === 'warn') {
+    $('bossClock').innerHTML = `💧 Water in <b>${fmt(Math.max(0, bossT))}</b>`;
+    if (bossT < 3.5 && Math.floor(bossT) !== Math.floor(bossT + dt)) sfx.horn();
+    if (bossT <= 0) {
+      bossPhase = 'flood'; bossT = b.hold; water.active = true;
+      showMsg('HERE IT COMES!', 2); shake = Math.max(shake, 0.12); rumble(0.6, 0.6, 400); peopleEvent('bump');
+    }
+    return;
+  }
+  water.step(dt);
+  const failed = meter!.update(dt, water);
+  b.protect.forEach((_, i) => {
+    const lv = Math.min(1, meter!.levels[i]), bar = $('bb' + i) as HTMLElement;
+    bar.style.width = Math.round((1 - lv) * 100) + '%';
+    bar.style.background = lv < 0.33 ? '#47c4ff' : lv < 0.66 ? '#f0b040' : '#ff5a3d';
+    const sp = $('bp' + i) as HTMLElement;
+    sp.textContent = meter!.shares[i] < 0.03 ? '· dry' : lv < 0.5 ? '· getting wet!' : '· FLOODING!';
+    sp.style.color = meter!.shares[i] < 0.03 ? '#2a7fd0' : lv < 0.5 ? '#d08a00' : '#e0402a';
+  });
+  worstWet = meter!.worst;
+  $('bossClock').innerHTML = `🌊 Hold for <b>${fmt(Math.max(0, bossT))}</b>`;
+  if (failed) flooded();
+  else if (bossT <= 0) win();
+}
+
+function flooded() {
+  if (!level || state !== 'play') return;
+  state = 'result';
+  sfx.stall(); peopleEvent('wreck');
+  $('resultPanel').innerHTML = `
+    <div class="logo" style="font-size:44px">FLOODED!</div>
+    <p>The water got through. Water finds the lowest way past: bank your walls higher than the flood, close the gaps at the ends, and give it somewhere easier to go — a channel to the drain.</p>
+    <p><button class="btn" id="bRetry">Retry</button><button class="btn" id="bMenu">Menu</button></p>`;
+  $('result').classList.add('show');
+  $('bRetry').onclick = () => startLevel(level!);
+  $('bMenu').onclick = openMenu;
 }
 
 // ---------- main loop ----------
@@ -787,6 +941,7 @@ function frame(now: number) {
       if (halfBuried && br < 0.05 && award(save, 'dug_out')) { store(save); toast(`${PATCHES.dug_out.icon} Patch: ${PATCHES.dug_out.name}`); }
       if (broke) ruleBroken(broke);
       else if (br >= 1) { swamped = true; lose(); }
+      else if (level.boss) bossTick(dt);
       else if (goalProgress.every(p => p >= 0.9) && rules.done) win();
     }
   } else if (state === 'play') { /* no level */ }
@@ -809,7 +964,11 @@ function frame(now: number) {
     reticle.position.set(aim.x, aim.y + 0.03, aim.z);
     (reticle.material as THREE.MeshBasicMaterial).color.set(!excavator.inReach ? 0xff6a3d : excavator.meter >= 0.999 ? 0xf2b417 : 0x47c4ff);
   }
-  if (level) {
+  if (level?.boss) {
+    // a boss is judged on how dry you keep things: the clock is the countdown
+    const lv = meter ? Math.max(0, ...meter.levels) : 0;
+    $('hudTimer').innerHTML = `${fmt(Math.max(0, bossT))}<small>${bossPhase === 'warn' ? 'until the water' : lv < 0.2 ? '⭐⭐⭐ bone dry' : lv < 0.6 ? '⭐⭐☆ soggy' : '⭐☆☆ hanging on'}</small>`;
+  } else if (level) {
     const s3 = level.par * 0.6, s2 = level.par;
     const [st, next] = time <= s3 ? ['⭐⭐⭐', s3] : time <= s2 ? ['⭐⭐☆', s2] : ['⭐☆☆', 0];
     $('hudTimer').innerHTML = `${fmt(time)}<small>${st}${next ? ` until ${fmt(next)}` : ''}</small>`;
@@ -846,8 +1005,9 @@ function frame(now: number) {
   const atWork = state !== 'menu' && level;
   const focus = atWork ? new THREE.Vector3(m.pos.x, m.groundY, m.pos.y) : new THREE.Vector3(0, 0, 0);
   if (state === 'result' && level) {
-    const g0 = level.goals[0];
-    focus.set((g0.x0 + g0.x1) / 2, g0.target, (g0.z0 + g0.z1) / 2).lerp(new THREE.Vector3(m.pos.x, m.groundY, m.pos.y), 0.4);
+    // look at the first goal, or for a boss at what you were protecting
+    const g0 = level.goals[0] ?? level.boss?.protect[0];
+    if (g0) focus.set((g0.x0 + g0.x1) / 2, terrain.heightAt((g0.x0 + g0.x1) / 2, (g0.z0 + g0.z1) / 2), (g0.z0 + g0.z1) / 2).lerp(new THREE.Vector3(m.pos.x, m.groundY, m.pos.y), 0.4);
   }
   camTarget.lerp(focus, Math.min(1, dt * (state === 'result' ? 1.5 : 4)));
   const off = atWork ? new THREE.Vector3(4.8, 7.0, 4.8).multiplyScalar(state === 'result' ? 0.75 : zoom) : new THREE.Vector3(9, 10, 9);
@@ -906,6 +1066,7 @@ function frame(now: number) {
   sun.target.updateMatrixWorld();
 
   syncTerrain(level);
+  water.sync();
   look.render(dt, camTarget, fpv);
 }
 requestAnimationFrame(frame);
@@ -918,4 +1079,5 @@ addEventListener('resize', () => {
 });
 
 // debug hook for automated play-testing
-(window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), save, goals: () => goalProgress };
+(window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
+  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number) => startLevel(LEVELS[i]), openMenu, save, goals: () => goalProgress };

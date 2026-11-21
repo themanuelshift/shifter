@@ -92,7 +92,7 @@ export const PUZZLES: Level[] = [
     tier: 'Sandbox',
     needXp: 90,
     par: 60,
-    sticks: 2,
+    sticks: 2, exactSticks: true,
     machine: 'excavator',
     spawn: { x: 1.4, z: 0, heading: -Math.PI / 2 },
     walls: [...frame(), { x0: -2.4, z0: -0.4, x1: -1.6, z1: 0.4, h: 1.0, kind: 'castle' }],
@@ -176,7 +176,7 @@ export const PUZZLES: Level[] = [
     tier: 'Backyard',
     needXp: 200,
     par: 50,
-    sticks: 1,
+    sticks: 1, exactSticks: true,
     spawn: { x: 3.8, z: -2.6, heading: -Math.PI / 4 },
     crew: [{ kind: 'excavator', x: 3.8, z: -2.6, heading: -Math.PI / 4 }],
     walls: [...frame(),
@@ -342,7 +342,7 @@ export const PUZZLES: Level[] = [
     tier: 'Job Site',
     needXp: 440,
     par: 115,
-    sticks: 1,
+    sticks: 1, exactSticks: true,
     machine: 'excavator',
     spawn: { x: 1.9, z: 0, heading: -Math.PI / 2 },
     walls: frame(),
@@ -383,3 +383,14 @@ export const PUZZLES: Level[] = [
     build: t => flat(t, 0.46, (x, z, h) => h + mound(x, z, -1.0, -1.75, 1.7, 0.32)),
   },
 ];
+
+/** slot the thinking jobs into the career: each one goes after the last regular job of its stage,
+ *  ahead of that stage's boss (so "Next job" walks you through them before the water comes) */
+export function slotPuzzles(levels: Level[]) {
+  for (const p of PUZZLES) {
+    const boss = levels.findIndex(l => l.stage === p.stage && l.boss);
+    let at = boss;
+    if (at < 0) { at = levels.length; for (let i = levels.length - 1; i >= 0; i--) if (levels[i].stage === p.stage) { at = i + 1; break; } }
+    levels.splice(at, 0, p);
+  }
+}

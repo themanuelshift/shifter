@@ -4,7 +4,7 @@ const [lvl = '0', stepsJson = '[]'] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = [];
-page.on('pageerror', e => errs.push(String(e)));
+page.on('pageerror', e => errs.push(String(e.stack ?? e).slice(0, 400)));
 page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
 await page.goto('http://localhost:5181/');
 await page.waitForTimeout(1200);

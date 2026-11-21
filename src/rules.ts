@@ -173,7 +173,7 @@ export class RuleBook {
           else if (c.kind === 'skid' && (m.lift ?? 0) > 0.5 && touches(c, r)) cause = 'loader';
         }
         // the warning bar fills as the arm gets close
-        this.level[ri] = cause ? 1 : Math.max(0, Math.min(0.95, 1 - near / 0.8));
+        this.level[ri] = cause ? 1 : Math.max(0, Math.min(0.95, 1 - near / 0.5));
         if (cause) this.broken = { title: r.title, text: r.fail, cause };
         return;
       }
