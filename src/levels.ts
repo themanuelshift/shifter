@@ -1,6 +1,8 @@
 import { Terrain } from './terrain';
 import type { TierId } from './themes';
 import type { StageId } from './career';
+import type { Rule } from './rules';
+import { slotPuzzles } from './puzzles';
 import type { Flood } from './water';
 
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
@@ -39,6 +41,8 @@ export interface Level {
   rocks?: [number, number, number][];
   /** popsicle sticks you can plant as retaining walls */
   sticks?: number;
+  /** the stick count is the puzzle: the shop's extra walls don't apply */
+  exactSticks?: boolean;
   /** career stage this job belongs to (sets the pay, and where it sits in the menu) */
   stage?: StageId;
   /** base pay in dollars before the stage's scale and the star bonus */
@@ -47,6 +51,8 @@ export interface Level {
   boss?: Boss;
   /** buried toys revealed by digging */
   props?: { kind: 'dino'; x: number; z: number; heading: number }[];
+  /** puzzle rules: keep-off zones, borrow pits, park-here spots (see rules.ts) */
+  rules?: Rule[];
 }
 
 export const GRID = 128, CELL = 0.1;
@@ -170,7 +176,7 @@ export const LEVELS: Level[] = [
     blurb: "The fort's courtyard is a sunken mess. Lift sand over the popsicle-stick walls and fill it up level.",
     tier: 'Sandbox',
     needXp: 140,
-    par: 140,
+    par: 105,
     machine: 'excavator',
     spawn: { x: -2.0, z: -1.6, heading: Math.PI * 0.5 },
     walls: [...frame(),
@@ -445,6 +451,8 @@ export const LEVELS: Level[] = [
     }),
   },
 ];
+
+slotPuzzles(LEVELS); // thinking jobs (puzzles.ts), each ahead of its stage's boss
 
 /** Out of the sandbox the work area is a dig in the ground, not a box on the lawn: the surround sits at
  *  soil level (see GRADE in main.ts) and the perimeter is just a low edging / kerb, flush with it. */
