@@ -112,5 +112,26 @@ const gasX = [-1.0, -0.35, 0.35, 1.0, -0.7, 0, 0.7];
 P.gasline = [rep(1, gasX.flatMap(x => [go('dozer', x, -2.9, 2, -1), go('dozer', x, -2.6, 1, -1), go('dozer', x, -0.5, 0, 1), go('dozer', x, 2.2, 0, 0), back('dozer', x, -2.0, 2, -1)])),
   rep(2, gasX.flatMap(x => [go('dozer', x, -2.1, 2, -1), go('dozer', x, -1.9, 1, -1), go('dozer', x, 2.2, 0, 0), back('dozer', x, -1.8, 2, -1)]))];
 
+// Haul Ramp — the dozer pushes fill up the slip to stretch it into a ramp a loaded truck can climb,
+// then the excavator loads and the truck hauls up onto the bench and tips into the pad
+const rampX = [-0.45, 0, 0.45, -0.2, 0.2];
+P.haulramp = [
+  rep(1, rampX.flatMap(x => [go('dozer', x, -4.8, 2, -1), go('dozer', x, -4.6, 0, -1), go('dozer', x, -1.6, 0, 1), go('dozer', x, 1.2, 0, 0), back('dozer', x, -0.8, 2, -1)])),
+  go('dozer', -2.6, -0.6, 2, -1), go('dozer', -3.6, -1.6, 1, -1),
+  rep(5, [
+    ...[[1.1, -2.6], [1.2, -2.2], [1.1, -3.0], [1.3, -2.4], [1.3, -2.8]].flatMap(d => [['dig', ...d], ['dumpbed', 'truck']]),
+    go('truck', 2.2, -0.2, 1), go('truck', 0, 0.3, 0), go('truck', 0, 3.0, 0), go('truck', 0, 4.8, 0), ['tip', 'truck'],
+    go('truck', 1.3, 3.6, 2), go('truck', 0, 2.4, 1), go('truck', 0, 0.3, 1), go('truck', 2.6, -0.4, 2), go('truck', 3.7, -2.3, 1),
+  ]),
+];
+
+// Pebbles and the Cat — every rock goes past the cat, never at her: the ones beside her get shoved sideways
+P.catrocks = [
+  go('dozer', -4.4, 2.7, 2, -1), go('dozer', 2.7, 2.7, 2, -1), go('dozer', 2.7, 1.35, 0, -1), go('dozer', 1.55, 1.35, 0, -1), ['push', 'dozer', 0, -1, 0, 0],
+  go('dozer', -1.55, 2.7, 1, -1), go('dozer', 2.9, 2.7, 2, -1), go('dozer', 2.9, -2.7, 2, -1), go('dozer', 1.55, -2.7, 0, -1), go('dozer', 1.55, -1.55, 0, -1), ['push', 'dozer', 1, 0, 1, 0],
+  go('dozer', 2.9, 2.0, 1, -1), go('dozer', 2.9, -2.7, 2, -1), go('dozer', -2.7, -2.7, 2, -1), go('dozer', -2.7, -1.35, 0, -1), go('dozer', -1.35, -1.35, 0, -1), ['push', 'dozer', 3, 1, 0, 0],
+  go('dozer', 2.7, -2.7, 1, -1), go('dozer', -2.9, -2.7, 2, -1), go('dozer', -2.9, 2.7, 2, -1), go('dozer', -1.55, 2.7, 0, -1), go('dozer', -1.55, 1.85, 0, -1), ['push', 'dozer', 2, 0, -1, 0],
+];
+
 for (const [k, v] of Object.entries(P)) writeFileSync(`tools/plans/${k}.json`, JSON.stringify(v));
 console.log('plans:', Object.keys(P).join(' '));

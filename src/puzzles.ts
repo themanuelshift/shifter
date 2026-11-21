@@ -64,6 +64,22 @@ export const PUZZLES: Level[] = [
       title: 'SQUASHED!', fail: "That was the chocolate one. Your sister has gone to tell Mum. Push the bump <i>away</i> from the picnic — sand that spills off the blade ends lands on whatever's beside you." }],
     build: t => flat(t, 0.45, (x, z, h) => h + mound(x, z, 0, -1.0, 1.25, 0.42)),
   },
+  {
+    id: 'catrocks',
+    stage: 'play', pay: 0,
+    title: 'Pebbles and the Cat',
+    blurb: "The cat's sunbathing on the race track and somebody's left rocks all round her. Shove them off the track — but never <i>towards</i> the cat. Some of them you'll have to push the long way round.",
+    tier: 'Sandbox',
+    needXp: 70,
+    par: 85,
+    spawn: { x: -4.4, z: -3.6, heading: Math.PI / 4 },
+    walls: frame(),
+    rocks: [[0.0, 1.35, 0.3], [1.55, 0.0, 0.34], [-1.55, 0.3, 0.26], [0.2, -1.35, 0.36]],
+    goals: [{ type: 'rocks', x0: -2.3, z0: -1.9, x1: 2.3, z1: 1.9, target: 0.46, label: 'Clear the race track' }],
+    rules: [{ type: 'keep', prop: 'cat', x0: -0.7, z0: -0.45, x1: 0.7, z1: 0.45, label: "Don't wake the cat", bury: 12, dig: 12,
+      title: 'MRRROWW!', fail: "Rock, meet cat. Cat, meet rock. She's off over the fence and she's not coming back till dinner. Line up so the rock goes <i>past</i> her, not at her." }],
+    build: t => flat(t, 0.45, (x, z, h) => h + mound(x, z, -3.6, 3.4, 1.6, 0.6)),
+  },
   // ───────────── POCKET MONEY (sandbox chores) ─────────────
   {
     id: 'twosticks',
@@ -148,5 +164,34 @@ export const PUZZLES: Level[] = [
     rules: [{ type: 'keep', prop: 'gas', x0: -6.1, z0: 0.3, x1: 6.1, z1: 0.5, label: 'Gas main', drive: true, bury: 0, dig: 0, floor: 0.33,
       title: 'GAS STRIKE!', fail: "The blade caught the gas main. The street's evacuated and the foreman isn't speaking to you. Over a marked service, never cut — let the blade float and shave it down to grade." }],
     build: t => flat(t, 0.46, (x, z, h) => h + mound(x, z, 0, 0.2, 1.6, 0.24)),
+  },
+  // ───────────── OPERATOR (big contracts) ─────────────
+  {
+    id: 'haulramp',
+    stage: 'bigtime', pay: 320,
+    title: 'Haul Ramp',
+    blurb: "The foundation pad is up on the bench, the fill is down here, and the only way up is that slip of dirt through the gap in the wall. An empty truck will make it. A loaded one won't — not up that.",
+    tier: 'Job Site',
+    needXp: 420,
+    par: 285,
+    spawn: { x: -1.6, z: -5.0, heading: Math.PI / 2 },
+    crew: [
+      { kind: 'dozer', x: -1.6, z: -5.0, heading: Math.PI / 2 },
+      { kind: 'excavator', x: 2.3, z: -2.6, heading: -Math.PI / 2 },
+      { kind: 'truck', x: 3.7, z: -2.3, heading: 0 },
+    ],
+    walls: [...frame(),
+      { x0: -6.4, z0: 1.55, x1: -0.9, z1: 1.65, h: 1.2, kind: 'stick' },
+      { x0: 0.9, z0: 1.55, x1: 6.4, z1: 1.65, h: 1.2, kind: 'stick' }],
+    goals: [{ type: 'fill', x0: -0.6, z0: 3.4, x1: 0.6, z1: 4.2, target: 1.15, label: 'Fill the foundation pad' }],
+    rules: [
+      { type: 'keep', x0: -6.2, z0: 2.6, x1: 6.2, z1: 6.2, label: 'Leave the bench alone', drive: true, bury: 0, dig: 40,
+        areas: [{ x0: -6.2, z0: 2.6, x1: -1.1, z1: 6.2 }, { x0: 1.1, z0: 2.6, x1: 6.2, z1: 6.2 }, { x0: -1.1, z0: 4.7, x1: 1.1, z1: 6.2 }],
+        title: 'NOT THE BENCH!', fail: "That bench was trimmed to grade yesterday and you've just cut into it. The fill comes from the stockpile down below — haul it up." },
+    ],
+    build: t => t.shape((x, z) => {
+      if (z > 1.6) return (x > -0.75 && x < 0.75 && z > 3.3 && z < 4.3 ? 0.93 : 1.15) + noise(x, z) * 0.5;
+      return 0.46 + noise(x, z) + mound(x, z, 0, -2.6, 1.7, 0.9);
+    }),
   },
 ];

@@ -88,7 +88,7 @@ function tick(active: Tracked | null, inp: any) {
   if (all.dozer) (all.dozer as Dozer).markBlade(t.block); else t.block.fill(0);
   for (let i = 0; i < 3; i++) t.relax();
   time += 1 / 60; frames++;
-  if (process.env.POS && frames % 20 === 0 && time < +process.env.POS) console.log("   t", time.toFixed(2), crew.map(c => `${c.kind} ${c.pos.x.toFixed(2)},${c.pos.y.toFixed(2)} h${c.heading.toFixed(2)} v${c.v.toFixed(2)} g${c.gear}`).join(" "));
+  if (process.env.POS && frames % 20 === 0 && time < +process.env.POS) console.log("   t", time.toFixed(2), crew.map(c => `${c.kind} ${c.pos.x.toFixed(2)},${c.pos.y.toFixed(2)} h${c.heading.toFixed(2)} v${c.v.toFixed(2)} g${c.gear}`).join(" ") + (process.env.ROCK ? ` rock ${rocks.list[+process.env.ROCK].x.toFixed(2)},${rocks.list[+process.env.ROCK].z.toFixed(2)}` : ""));
   buried = Math.max(buried, ...crew.map(c => c.buriedRatio));
   for (const c of crew) { maxRisk = Math.max(maxRisk, c.tipRisk); if (c.rolled && !rolledLog.includes(c.kind)) rolledLog.push(c.kind + '@' + time.toFixed(0)); if (c.rolled) c.rightItself(); }
   rocks.update(1 / 60); rocks.events.length = 0;
@@ -185,7 +185,7 @@ for (let f = 0; f < 120 && won < 0; f++) tick(null, IDLE);
 console.log(`${id}: won=${won >= 0 ? won.toFixed(0) + 's' : 'NO'} t=${time.toFixed(0)} goals=${pct()} stuck=${stalls} maxBuried=${buried.toFixed(2)} maxTip=${maxRisk.toFixed(2)} rolled=[${rolledLog}] par=${L.par}${book.rules.length ? ` rules=[${book.level.map(v => Math.round(v * 100))}]` : ''}${broke ? ' BROKE=' + broke : ''}`);
 if (V) { console.log('rocks', rocks.list.map(r => `(${r.x.toFixed(1)},${r.z.toFixed(1)} r${r.r}${r.held ? ' held' : ''})`).join(' ')); for (const c of crew) console.log(c.kind, c.pos.x.toFixed(2), c.pos.y.toFixed(2), 'hd', c.heading.toFixed(2)); }
 if (process.env.PROFILE) { const z = +process.env.PROFILE; const j = Math.round(t.gi(z)); let row = ''; for (let x = -0.5; x <= 4.6; x += 0.3) row += t.h[t.idx(Math.round(t.gi(x)), j)].toFixed(2) + ' '; console.log('profile z=' + z, row); }
-if (process.env.COL) { const x = +process.env.COL, i = Math.round(t.gi(x)); let row = ''; for (let z = -1.5; z <= 1.55; z += 0.1) { const k = t.idx(i, Math.round(t.gi(z))); row += `${z.toFixed(1)}:${t.h[k].toFixed(2)} `; } console.log('column x=' + x, row); }
+if (process.env.COL) { const x = +process.env.COL, i = Math.round(t.gi(x)); let row = ''; for (let z = +(process.env.Z0 ?? -1.5); z <= +(process.env.Z1 ?? 1.55); z += 0.1) { const k = t.idx(i, Math.round(t.gi(z))); row += `${z.toFixed(1)}:${t.h[k].toFixed(2)} `; } console.log('column x=' + x, row); }
 if (process.env.DMG) book.rules.forEach((r, ri) => {
   const cells = book.damaged(ri); if (!cells.length) return;
   const bins = new Map<string, number>();
