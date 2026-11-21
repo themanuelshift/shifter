@@ -606,7 +606,8 @@ function showIndicator(flash: boolean) {
     btn = document.createElement('button');
     btn.id = 'musicBtn';
     btn.title = 'Music on/off (M, or d-pad up)';
-    btn.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:5;font:800 13px Nunito,sans-serif;' +
+    // under the clock, top right: top-centre is where the crew buttons go on multi-machine jobs
+    btn.style.cssText = 'position:fixed;top:88px;right:18px;z-index:5;font:800 13px Nunito,sans-serif;' +
       'background:rgba(255,246,227,.92);border:3px solid #2b2118;border-radius:10px;padding:3px 10px;cursor:pointer;box-shadow:3px 3px 0 #2b2118;opacity:.75';
     btn.onclick = e => { e.stopPropagation(); toggleMusic(); btn!.blur(); };
     document.body.appendChild(btn);

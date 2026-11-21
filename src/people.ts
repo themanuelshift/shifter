@@ -40,24 +40,37 @@ const target = new THREE.Vector3();
 /** hi-vis vest on the chest bone and a hard hat on the head bone, so they move with the body */
 function dressForSite(model: THREE.Object3D, s: number) {
   const head = model.getObjectByName('head'), chest = model.getObjectByName('spine_03');
-  if (!head || !chest) return;
-  model.updateMatrixWorld(true);
+  if (!head || !chest || !model.parent) return;
+  // everything below is worked out in world space, so bring the whole chain up to date first
+  model.updateWorldMatrix(true, true);
+  const ws = model.getWorldScale(new THREE.Vector3()).x;   // the model's scale as seen in the world (s, times any parent scale)
+  void s;
   const vestMat = new THREE.MeshStandardMaterial({ color: 0xe2f53a, roughness: 0.6, emissive: 0x222a00, side: THREE.DoubleSide });
   const stripMat = new THREE.MeshStandardMaterial({ color: 0xd9dde0, roughness: 0.25, metalness: 0.6, side: THREE.DoubleSide });
   const vest = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.19, 0.4, 12, 1, true), vestMat); body.scale.z = 0.72; vest.add(body);
   for (const y of [-0.12, 0.0]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.205, 0.035, 12, 1, true), stripMat); b.position.y = y; b.scale.z = 0.73; vest.add(b); }
-  const cp = chest.getWorldPosition(new THREE.Vector3());
-  vest.scale.setScalar(s); vest.position.copy(cp).add(new THREE.Vector3(0, -0.05 * s, 0));
-  model.parent!.add(vest); chest.attach(vest);
   const hatMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.35 });
   const hat = new THREE.Group();
   const dome = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), hatMat); dome.scale.set(1, 0.8, 1.12); hat.add(dome);
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.012, 14), hatMat); brim.scale.z = 1.2; brim.position.z = 0.02; hat.add(brim);
-  const hp = head.getWorldPosition(new THREE.Vector3());
-  hat.scale.setScalar(s); hat.position.copy(hp).add(new THREE.Vector3(0, 0.16 * s, 0.01 * s));
-  model.parent!.add(hat); head.attach(hat);
-  for (const o of [vest, hat]) o.traverse(m => { m.castShadow = true; });
+  // place each at the bone's world position (facing the way the model faces), then hand it to the bone:
+  // attach() keeps the world pose, so it rides along with the body from here on
+  const facing = model.getWorldQuaternion(new THREE.Quaternion());
+  const wear = (o: THREE.Object3D, bone: THREE.Object3D, up: number, fwd: number) => {
+    const at = bone.getWorldPosition(new THREE.Vector3());
+    at.y += up * ws;
+    at.add(new THREE.Vector3(0, 0, fwd * ws).applyQuaternion(facing));
+    model.parent!.add(o);
+    const inv = model.parent!.matrixWorld.clone().invert();
+    o.matrix.compose(at, facing, new THREE.Vector3(ws, ws, ws));
+    o.matrix.premultiply(inv);
+    o.matrix.decompose(o.position, o.quaternion, o.scale);
+    bone.attach(o);
+    o.traverse(m => { m.castShadow = true; });
+  };
+  wear(vest, chest, -0.05, 0);
+  wear(hat, head, 0.16, 0.01);
 }
 
 export class Person {
