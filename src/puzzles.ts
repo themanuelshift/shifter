@@ -129,6 +129,28 @@ export const PUZZLES: Level[] = [
     ],
     build: t => flat(t, 0.45, (x, z, h) => (x > 2.15 && x < 3.35 && z > 1.15 && z < 2.35 ? 0.25 + noise(x, z) * 0.3 : h + mound(x, z, 0.4, 1.1, 1.0, 0.8))),
   },
+  {
+    id: 'wetpaint',
+    stage: 'allowance', pay: 7,
+    title: 'Wet Paint',
+    blurb: "Dad's just painted a race track right across the sandbox, wall to wall. Nothing drives on it till it's dry. The ditch you've been told to fill is on the other side of it. Your sand isn't.",
+    tier: 'Sandbox',
+    needXp: 130,
+    par: 120,
+    spawn: { x: -4.4, z: -3.0, heading: 0 },
+    crew: [
+      { kind: 'dozer', x: -4.4, z: -3.0, heading: 0 },
+      { kind: 'excavator', x: -1.6, z: -1.6, heading: 0 },
+    ],
+    walls: frame(),
+    goals: [{ type: 'fill', x0: -1.4, z0: 0.45, x1: 1.4, z1: 0.85, target: 0.42, label: 'Fill the ditch' }],
+    rules: [{ type: 'keep', prop: 'paint', x0: -6.2, z0: -0.25, x1: 6.2, z1: 0.25, label: 'Wet paint — keep off', bury: 10, dig: 10,
+      title: 'TYRE TRACKS!', fail: "There are toy-sized tyre tracks right through Dad's fresh paint. Nothing crosses it — but an excavator's arm reaches a long way…" }],
+    build: t => flat(t, 0.45, (x, z, h) => {
+      if (z > 0.35 && z < 0.95 && Math.abs(x) < 1.5) h = 0.15 + Math.abs(z - 0.65) * 0.5 + noise(x, z) * 0.4;
+      return h + mound(x, z, -1.2, -3.1, 1.5, 0.7);
+    }),
+  },
   // ───────────── NEIGHBOURHOOD JOBS (backyard) ─────────────
   {
     id: 'lawn',
@@ -245,6 +267,44 @@ export const PUZZLES: Level[] = [
       title: 'GAS STRIKE!', fail: "The blade caught the gas main. The street's evacuated and the foreman isn't speaking to you. Over a marked service, never cut — let the blade float and shave it down to grade." }],
     build: t => flat(t, 0.46, (x, z, h) => h + mound(x, z, 0, 0.2, 1.6, 0.24)),
   },
+  {
+    id: 'livewires',
+    stage: 'apprentice', pay: 180,
+    title: 'Live Wires',
+    blurb: "Foreman: \"Dig the footing, and the spoil goes on the berm over there. Those are live 11 kV lines across the middle of the site. Nothing goes up under them — not your boom, not a tipping bed. Nothing.\"",
+    tier: 'Job Site',
+    needXp: 350,
+    par: 205,
+    spawn: { x: 0, z: -2.6, heading: 0 },
+    crew: [
+      { kind: 'excavator', x: 0, z: -2.6, heading: 0 },
+      { kind: 'truck', x: 1.6, z: -2.4, heading: 0 },
+    ],
+    walls: frame(),
+    goals: [
+      { type: 'clear', x0: -0.6, z0: -1.6, x1: 0.6, z1: -0.9, target: 0.2, label: 'Dig the footing' },
+      { type: 'fill', x0: -0.4, z0: 1.75, x1: 0.4, z1: 2.45, target: 0.66, label: 'Build the spoil berm' },
+    ],
+    rules: [{ type: 'overhead', x0: -6.2, z0: -0.35, x1: 6.2, z1: 0.35, label: 'Clear of the power lines',
+      title: 'FLASHOVER!', fail: "The power arced to your machine. Everyone's fine — this time — but the job's shut down and the foreman has your ticket. Under live lines: boom down, bed down, and turn round <i>before</i> you tip." }],
+    build: t => flat(t, 0.46),
+  },
+  {
+    id: 'pegs',
+    stage: 'apprentice', pay: 170,
+    title: 'Survey Pegs',
+    blurb: "Foreman: \"Build the slab pad up from the stockpile. The surveyor's pegs mark the corners — and that one in the middle of the west side. Knock one and she comes back out to re-peg the lot, and that's coming out of your pay.\"",
+    tier: 'Job Site',
+    needXp: 335,
+    par: 200,
+    spawn: { x: -5.3, z: 2.6, heading: Math.PI / 2 },
+    walls: frame(),
+    goals: [{ type: 'fill', x0: -1.2, z0: -1.0, x1: 1.2, z1: 1.0, target: 0.56, label: 'Build up the pad' }],
+    rules: [{ type: 'keep', prop: 'pegs', x0: -1.53, z0: -1.33, x1: 1.53, z1: 1.33, label: 'Mind the survey pegs', bury: 6, dig: 0,
+      areas: [[-1.45, -1.25], [1.45, -1.25], [-1.45, 1.25], [1.45, 1.25], [-1.45, 0]].map(([x, z]) => ({ x0: x - 0.08, z0: z - 0.08, x1: x + 0.08, z1: z + 0.08 })),
+      title: 'PEG DOWN!', fail: "You've flattened a survey peg. The surveyor's on her way back out, the slab's a day late, and the foreman's docking your wages. Plan your pushes so the blade never comes near one." }],
+    build: t => flat(t, 0.46, (x, z, h) => h + mound(x, z, -4.0, 0, 1.6, 0.85)),
+  },
   // ───────────── OPERATOR (big contracts) ─────────────
   {
     id: 'haulramp',
@@ -273,5 +333,53 @@ export const PUZZLES: Level[] = [
       if (z > 1.6) return (x > -0.75 && x < 0.75 && z > 3.3 && z < 4.3 ? 0.93 : 1.15) + noise(x, z) * 0.5;
       return 0.46 + noise(x, z) + mound(x, z, 0, -2.6, 1.7, 0.9);
     }),
+  },
+  {
+    id: 'twoservices',
+    stage: 'bigtime', pay: 300,
+    title: 'Two Services',
+    blurb: "Lift pit for the new pump station, dug deep, squeezed between the water main and the gas main. The locator says: water's close but deep, gas is further off but shallow. You've got one barrier. One.",
+    tier: 'Job Site',
+    needXp: 440,
+    par: 115,
+    sticks: 1,
+    machine: 'excavator',
+    spawn: { x: 1.9, z: 0, heading: -Math.PI / 2 },
+    walls: frame(),
+    goals: [{ type: 'clear', x0: -0.55, z0: -0.4, x1: 0.55, z1: 0.4, target: 0.1, label: 'Dig the pit' }],
+    rules: [
+      { type: 'keep', prop: 'water', x0: -6.2, z0: -0.75, x1: 6.2, z1: -0.6, label: 'Water main (deep)', drive: true, bury: 0, dig: 0, floor: 0.2,
+        title: 'BURST MAIN!', fail: "You've undermined the water main and it's let go. The pit's a pond and the street's dry. (It was the deep one — so how did it get exposed?)" },
+      { type: 'keep', prop: 'gas', x0: -6.2, z0: 0.65, x1: 6.2, z1: 0.8, label: 'Gas main (shallow)', drive: true, bury: 0, dig: 0, floor: 0.36,
+        title: 'GAS LEAK!', fail: "The side of the pit slumped away and took the gas main's cover with it. A shallow service doesn't have to be close to be in danger — it's how far the slump reaches <i>down</i> to it." },
+    ],
+    build: t => flat(t, 0.46),
+  },
+  {
+    id: 'wholesite',
+    stage: 'bigtime', pay: 400,
+    title: 'The Whole Site',
+    blurb: "Your own contract. Cut the slab pad, and truck the spoil out to the berm across the site. Heritage oak on the east side, live lines across the middle, and the council inspector is watching from the gate. Whole crew. No excuses.",
+    tier: 'Job Site',
+    needXp: 470,
+    par: 345,
+    spawn: { x: 0.4, z: -3.9, heading: -Math.PI / 2 },
+    crew: [
+      { kind: 'dozer', x: 0.4, z: -3.9, heading: -Math.PI / 2 },
+      { kind: 'excavator', x: -3.7, z: 0.4, heading: Math.PI },
+      { kind: 'truck', x: -5.15, z: -0.95, heading: Math.PI },
+    ],
+    walls: frame(),
+    goals: [
+      { type: 'clear', x0: -2.1, z0: -2.6, x1: -0.1, z1: -0.9, target: 0.5, label: 'Cut the slab pad' },
+      { type: 'fill', x0: -1.4, z0: 2.7, x1: -0.6, z1: 3.4, target: 0.68, label: 'Build the spoil berm' },
+    ],
+    rules: [
+      { type: 'keep', prop: 'tree', x0: 1.3, z0: -2.9, x1: 2.9, z1: -1.3, label: 'Heritage oak', bury: 6, dig: 6,
+        title: 'THE OAK!', fail: "You've been inside the oak's protection zone. That's a council fine, a stop-work notice, and an arborist's report — on your contract. Push the spoil <i>away</i> from the tree." },
+      { type: 'overhead', x0: -6.2, z0: 0.6, x1: 6.2, z1: 1.2, label: 'Clear of the power lines',
+        title: 'FLASHOVER!', fail: "Something went up under the live lines. Boom down, bed down — and only tip once you've turned round on the far side." },
+    ],
+    build: t => flat(t, 0.46, (x, z, h) => h + mound(x, z, -1.0, -1.75, 1.7, 0.32)),
   },
 ];

@@ -10,10 +10,11 @@ import type { TierId } from './themes';
 //            below a buried service line. Break it and the job's off.
 //   borrow — the only place you may dig: everywhere else (outside the goals) is lawn / finished grade.
 //   reach  — a machine has to finish parked in a spot (get the truck up onto the terrace).
+//   overhead — power lines: nothing goes up into the strip under them (digger arm, tipping bed, raised loader).
 // Rules are pure sand-and-machines logic (the balance bot runs them headless); the look and the HUD rows
 // are built here too so main.ts only needs a handful of one-line hooks.
 
-export type PropKind = 'cat' | 'flowers' | 'roses' | 'pies' | 'gas' | 'water' | 'cable' | 'pegs' | 'tree' | 'lawn' | 'gnome' | 'bridge' | 'none';
+export type PropKind = 'cat' | 'flowers' | 'roses' | 'pies' | 'gas' | 'water' | 'cable' | 'pegs' | 'tree' | 'lawn' | 'gnome' | 'bridge' | 'paint' | 'none';
 
 export interface KeepRule extends Rect {
   type: 'keep';
@@ -59,11 +60,19 @@ export interface ReachRule extends Rect {
   who: Tracked['kind'];
 }
 
-export type Rule = KeepRule | BorrowRule | ReachRule;
+/** live overhead lines: no excavator arm, raised tipper bed or lifted loader in the strip under them */
+export interface OverheadRule extends Rect {
+  type: 'overhead';
+  label: string;
+  title: string;
+  fail: string;
+}
+
+export type Rule = KeepRule | BorrowRule | ReachRule | OverheadRule;
 
 const TOL = 0.04;            // sand moving less than this per cell doesn't count (noise, track marks)
 const FULL = 0.06;           // ...and a cell counts as fully ruined this much past that
-const ICON: Record<PropKind, string> = { cat: '🐈', flowers: '🌷', roses: '🌹', pies: '🥧', gas: '⚠', water: '💧', cable: '⚡', pegs: '📍', tree: '🌳', lawn: '🌱', gnome: '🧙', bridge: '🌉', none: '⛔' };
+const ICON: Record<PropKind, string> = { cat: '🐈', flowers: '🌷', roses: '🌹', pies: '🥧', gas: '⚠', water: '💧', cable: '⚡', pegs: '📍', tree: '🌳', lawn: '🌱', gnome: '🧙', bridge: '🌉', paint: '🖌', none: '⛔' };
 
 export interface Broken { title: string; text: string; /** what did it: touch, rock, bury, dig, floor */ cause: string }
 
@@ -116,7 +125,7 @@ export class RuleBook {
         }
         else if (inR(r, x, z)) out.push(k);
       }
-      if (r.type !== 'reach') for (const k of out) if (!this.paint[k]) this.paint[k] = ri + 1;
+      if (r.type !== 'reach' && r.type !== 'overhead') for (const k of out) if (!this.paint[k]) this.paint[k] = ri + 1;
       return out;
     });
   }
@@ -146,6 +155,26 @@ export class RuleBook {
       const cells = this.cells[ri];
       if (r.type === 'reach') {
         this.level[ri] = crew.some(c => c.kind === r.who && c.pos.x >= r.x0 && c.pos.x <= r.x1 && c.pos.y >= r.z0 && c.pos.y <= r.z1) ? 1 : 0;
+        return;
+      }
+      if (r.type === 'overhead') {
+        const inside = (x: number, z: number) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
+        let near = 99, cause = '';
+        for (const c of crew) {
+          const m = c as unknown as { bucket?: THREE.Vector3; tip?: number; lift?: number };
+          if (c.kind === 'excavator' && m.bucket) {
+            // the boom and stick run from the house out to the bucket
+            for (let u = 0.3; u <= 1.001; u += 0.1) {
+              const x = c.pos.x + (m.bucket.x - c.pos.x) * u, z = c.pos.y + (m.bucket.z - c.pos.y) * u;
+              if (inside(x, z)) cause = 'arm';
+              near = Math.min(near, distToRect(x, z, r));
+            }
+          } else if ((c.kind === 'truck' || c.kind === 'wagon') && (m.tip ?? 0) > 0.25 && touches(c, r)) cause = 'bed:' + c.kind;
+          else if (c.kind === 'skid' && (m.lift ?? 0) > 0.5 && touches(c, r)) cause = 'loader';
+        }
+        // the warning bar fills as the arm gets close
+        this.level[ri] = cause ? 1 : Math.max(0, Math.min(0.95, 1 - near / 0.8));
+        if (cause) this.broken = { title: r.title, text: r.fail, cause };
         return;
       }
       let up = 0, down = 0, under = 0;
@@ -202,6 +231,14 @@ export class RuleBook {
     }
     if (r.prop === 'pies' || r.prop === 'cat' || r.prop === 'gnome') return;
     if (r.prop === 'bridge') { col.lerp(TIMBER, 0.75); return; }
+    if (r.prop === 'paint') {
+      // a painted race track: white edge lines and dashed centre line on blue-grey, scuffed off where the sand's been moved
+      if (Math.abs(d) > TOL * 1.5) return;
+      const zc = (r.z0 + r.z1) / 2, half = (r.z1 - r.z0) / 2, off = Math.abs(z - zc);
+      const line = off > half - 0.09 || (off < 0.04 && ((x * 2) % 1 + 1) % 1 < 0.5);
+      col.lerp(line ? PAINT_LINE : PAINT, line ? 0.9 : 0.75);
+      return;
+    }
     col.lerp(NOGO, 0.12);
   }
 
@@ -217,13 +254,14 @@ export class RuleBook {
         g.add(flag((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, H, 0x5cd65c, this.tier));
         return;
       }
+      if (r.type === 'overhead') { g.add(powerLine(r, H)); return; }
       if (r.type === 'borrow') {
         g.add(outline(r, H, 0xff8a1e, true));
         for (const [x, z] of [[r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1]]) g.add(stake(x, z, H(x, z), 0xff8a1e, this.tier));
         return;
       }
       const areas = r.areas ?? [r];
-      if (r.prop !== 'pegs' && r.prop !== 'lawn' && r.prop !== 'bridge') for (const a of areas) g.add(outline(a, H, r.prop === 'gas' || r.prop === 'water' || r.prop === 'cable' ? SERVICE[r.prop].getHex() : 0xff4d4d, true));
+      if (r.prop !== 'pegs' && r.prop !== 'lawn' && r.prop !== 'bridge' && r.prop !== 'paint') for (const a of areas) g.add(outline(a, H, r.prop === 'gas' || r.prop === 'water' || r.prop === 'cable' ? SERVICE[r.prop].getHex() : 0xff4d4d, true));
       const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, d = r.z1 - r.z0;
       switch (r.prop) {
         case 'cat': { const c = makeCat(Math.min(w, d * 1.4) * 0.85); c.position.set(cx, H(cx, cz), cz); c.rotation.y = w > d ? 0 : Math.PI / 2; g.add(c); this.cat = c; break; }
@@ -308,7 +346,7 @@ export class RuleBook {
   /** HUD rows to append under the goals */
   hudHtml() {
     return this.rules.map((r, i) => {
-      const icon = r.type === 'reach' ? '🚩' : r.type === 'borrow' ? '⛏' : ICON[r.prop ?? 'none'];
+      const icon = r.type === 'reach' ? '🚩' : r.type === 'borrow' ? '⛏' : r.type === 'overhead' ? '⚡' : ICON[r.prop ?? 'none'];
       return `<div class="goal">${icon} ${r.label} <span id="rp${i}"></span>${r.type === 'reach' ? '' : `<div class="bar"><i id="rb${i}" style="background:#e5533d"></i></div>`}</div>`;
     }).join('');
   }
@@ -320,7 +358,7 @@ export class RuleBook {
       if (r.type === 'reach') { if (p) p.textContent = this.level[i] >= 1 ? '✔' : ''; return; }
       const v = Math.min(1, this.level[i]);
       if (b) b.style.width = Math.round(v * 100) + '%';
-      if (p) p.textContent = v < 0.02 ? 'ok' : v >= 1 ? '✘' : Math.round(v * 100) + '%';
+      if (p) p.textContent = v < 0.02 ? 'ok' : v >= 1 ? '✘' : r.type === 'overhead' ? 'close!' : Math.round(v * 100) + '%';
     });
   }
 }
@@ -335,6 +373,9 @@ function touches(m: Tracked, a: Rect) {
   }
   return false;
 }
+function distToRect(x: number, z: number, a: Rect) {
+  return Math.hypot(Math.max(a.x0 - x, 0, x - a.x1), Math.max(a.z0 - z, 0, z - a.z1));
+}
 function circleInRect(x: number, z: number, r: number, a: Rect) {
   const px = Math.min(Math.max(x, a.x0), a.x1), pz = Math.min(Math.max(z, a.z0), a.z1);
   return Math.hypot(x - px, z - pz) < r;
@@ -344,6 +385,7 @@ function circleInRect(x: number, z: number, r: number, a: Rect) {
 const GRASS: Record<TierId, THREE.Color> = { Sandbox: new THREE.Color(0x77b85a), Backyard: new THREE.Color(0x4f9440), 'Job Site': new THREE.Color(0x8a8f6a) };
 const MULCH = new THREE.Color(0x4a3426);
 const TIMBER = new THREE.Color(0x9a7048);
+const PAINT = new THREE.Color(0x5a6f8c), PAINT_LINE = new THREE.Color(0xf4f4ee);
 const NOGO = new THREE.Color(0xff4d4d);
 const SERVICE: Record<'gas' | 'water' | 'cable', THREE.Color> = { gas: new THREE.Color(0xffd21f), water: new THREE.Color(0x3b8ee0), cable: new THREE.Color(0xff3b2f) };
 const M = (c: number, r = 0.7) => new THREE.MeshStandardMaterial({ color: c, flatShading: true, roughness: r });
@@ -366,7 +408,7 @@ function outline(r: Rect, H: (x: number, z: number) => number, color: number, da
 }
 
 function stake(x: number, z: number, y: number, color: number, tier: TierId) {
-  const g = new THREE.Group(), s = tier === 'Sandbox' ? 1.3 : 1;
+  const g = new THREE.Group(), s = tier === 'Sandbox' ? 1.3 : tier === 'Backyard' ? 1 : 0.6;
   g.add(mesh(new THREE.BoxGeometry(0.05 * s, 0.42 * s, 0.05 * s), M(0xc9a26b), 0, 0.17 * s, 0));
   const tape = mesh(new THREE.BoxGeometry(0.16 * s, 0.07 * s, 0.01), M(color, 0.5), 0.08 * s, 0.33 * s, 0);
   g.add(tape);
@@ -457,6 +499,32 @@ function makeTree(size: number, tier: TierId) {
     g.add(mesh(new THREE.IcosahedronGeometry(r * u, 0), leaves, x * u, y * u, z * u));
   return g;
 }
+function powerLine(r: Rect, H: (x: number, z: number) => number) {
+  // timber poles off each end of the strip, three sagging wires, and a "danger" tag on each pole
+  const g = new THREE.Group(), along = r.x1 - r.x0 >= r.z1 - r.z0;
+  const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, len = along ? r.x1 - r.x0 : r.z1 - r.z0, top = 2.1;
+  const ends = [-1, 1].map(s => along ? [cx + s * (len / 2 + 0.3), cz] : [cx, cz + s * (len / 2 + 0.3)]);
+  for (const [x, z] of ends) {
+    const y = H(Math.max(-6.2, Math.min(6.2, x)), Math.max(-6.2, Math.min(6.2, z)));
+    g.add(mesh(new THREE.CylinderGeometry(0.06, 0.08, top + 0.2, 7), M(0x6b4f35, 0.9), x, y + (top + 0.2) / 2, z));
+    const arm = mesh(new THREE.BoxGeometry(along ? 0.08 : 0.9, 0.08, along ? 0.9 : 0.08), M(0x6b4f35, 0.9), x, y + top, z); g.add(arm);
+    g.add(mesh(new THREE.BoxGeometry(0.2, 0.2, 0.02), M(0xffd21f, 0.5), x + (along ? 0 : 0.07), y + 1.2, z + (along ? 0.07 : 0)));
+  }
+  const wire = new THREE.LineBasicMaterial({ color: 0x1d1d1d });
+  for (const off of [-0.35, 0, 0.35]) {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 24, a = ends[0], b = ends[1];
+      const x = a[0] + (b[0] - a[0]) * u + (along ? 0 : off), z = a[1] + (b[1] - a[1]) * u + (along ? off : 0);
+      pts.push(new THREE.Vector3(x, 0.5 + top - 0.02 - Math.sin(u * Math.PI) * 0.35, z));
+    }
+    g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wire));
+  }
+  // the danger strip on the ground under the wires
+  g.add(outline(r, H, 0xffd21f, true));
+  return g;
+}
+
 function fence(r: Rect, H: (x: number, z: number) => number, tier: TierId) {
   // orange tree-protection mesh on posts
   const g = new THREE.Group(), s = tier === 'Sandbox' ? 1.2 : 1, hgt = 0.28 * s;

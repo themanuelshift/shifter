@@ -151,5 +151,39 @@ const bedDump = { e: [[1.3, -0.15], [1.6, 0.15], [1.45, 0]], n: [[-0.15, 1.3], [
 const heapDigs = [[-1.35, 0], [-1.6, 0.25], [-1.6, -0.25], [-1.8, 0], [-1.4, 0.3], [-1.4, -0.3]];
 P.threebeds = [rep(4, ['e', 'n', 's'].flatMap((b, i) => [['dig', ...heapDigs[i % 6]], ['aim', ...bedDump[b][2], 1.2], ['dump', ...bedDump[b][0]], ['dig', ...heapDigs[(i + 3) % 6]], ['aim', ...bedDump[b][2], 1.2], ['dump', ...bedDump[b][1]]]))];
 
+// Live Wires — the digger never reaches toward the lines; the truck goes under bed-down, turns round on the far side
+// and backs up to the berm so it tips well clear of them
+P.livewires = [1.45, 1.3, 1.4, 1.35].map(tz => rep(1, [
+  ...[[-0.35, -1.4], [0.35, -1.4], [0, -1.15], [-0.35, -1.1], [0.35, -1.1]].flatMap(d => [['dig', ...d], ['dumpbed', 'truck']]),
+  go('truck', 1.6, 1.0, 1), go('truck', 0.6, 1.1, 0), go('truck', 0.6, 0.5, 0), back('truck', 0.05, tz, 0), ['tip', 'truck'],
+  go('truck', 0.6, 0.4, 2), go('truck', 1.6, -1.0, 2), go('truck', 1.6, -2.4, 1),
+]));
+
+// Two Services — the one barrier goes on the gas side (shallow), not the water side (closer, but deep), then dig
+const pitDigs = [[-0.3, -0.15], [0, -0.15], [0.3, -0.15], [-0.3, 0.15], [0, 0.15], [0.3, 0.15], [-0.3, 0], [0, 0], [0.3, 0]];
+const pitDumps = [[2.4, 1.6], [2.8, 1.2], [2.4, -1.6], [2.8, -1.2]];
+P.twoservices = [['stick', 0, 0.52, Math.PI / 2], go('excavator', 1.25, 0, 0, 0),
+  rep(6, pitDigs.flatMap((d, i) => [['dig', ...d], ['dump', ...pitDumps[i % 4]]]))];
+
+// Wet Paint — nothing crosses the paint, but the digger's arm reaches over it: dig behind you, swing, drop in the ditch
+P.wetpaint = [-0.8, 0, 0.8].map(x => rep(1, [go('excavator', x, -1.08, 0, 0),
+  ...[[x - 0.3, -2.2], [x + 0.3, -2.3], [x, -2.6], [x - 0.3, -2.6], [x + 0.3, -2.0], [x, -2.1]].flatMap((d, i) => [['dig', ...d], ['aim', x, 0.4, 1.2], ['dump', x + [-0.35, 0, 0.35][i % 3], 0.65]])]));
+
+// Survey Pegs — two lanes either side of the west peg carry the stockpile onto the pad; the blade never goes near a peg
+P.pegs = [rep(7, [0.55, -0.55].flatMap(z => [go('dozer', -5.5, z, 1, -1), go('dozer', -5.4, z, 0, -1), go('dozer', -2.6, z, 0, 1), go('dozer', 0.1, z, 0, 0), back('dozer', -4.8, z, 2, -1)]))];
+
+// The Whole Site — dozer pushes the pad's hump west (away from the oak) to the digger; the truck runs north under the
+// lines bed-down, turns round past them, backs up to the berm and tips; back the long way round
+P.wholesite = [
+  rep(3, [-2.6, -2.15, -1.7, -1.25, -0.95].flatMap(z => [go('dozer', 0.4, z, 0, -1), go('dozer', -3.1, z, 0, 1), back('dozer', 0.05, z, 1, -1)])),
+  rep(1, [-2.0, -1.5, -1.0, -0.5].flatMap(x => [go('dozer', x, -0.3, 1, -1), go('dozer', x, -3.5, 0, 0), back('dozer', x, -2.8, 2, -1)])),
+  go('dozer', 0.5, -3.8, 2, -1),
+  ...[0, 1].map(() => rep(1, [
+    ...[[-3.7, -1.2], [-3.9, -1.5], [-3.5, -1.3], [-3.8, -1.0], [-3.6, -1.6]].flatMap(d => [['dig', ...d], ['dumpbed', 'truck']]),
+    go('truck', -5.15, 2.1, 1), go('truck', -1.0, 2.1, 1), go('truck', -1.0, 1.55, 0), back('truck', -1.0, 2.1, 0), ['tip', 'truck'],
+    go('truck', -1.0, 2.9, 1), go('truck', -5.2, 2.7, 2), go('truck', -5.15, -0.95, 1),
+  ])),
+];
+
 for (const [k, v] of Object.entries(P)) writeFileSync(`tools/plans/${k}.json`, JSON.stringify(v));
 console.log('plans:', Object.keys(P).join(' '));
