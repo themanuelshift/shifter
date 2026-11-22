@@ -1,0 +1,86 @@
+// Coaching: step-by-step tips at the bottom of the screen that walk you through a scene's new controls. Each step
+// waits until you've done the thing (or, for a tip, a few seconds), ticks itself off and moves on. The first
+// scene is coached every time; the others only until you've cleared them once.
+
+export interface CoachCtx {
+  pad: boolean;
+  /** the machine you're driving */
+  m: { kind: string; gear: number; x: number; z: number };
+  // everything below counts from the start of the current step
+  /** distance driven forward / in reverse */
+  fwd: number; back: number;
+  /** seconds spent shoving sand with the blade down */
+  cutT: number;
+  /** shifted up / down a gear */
+  upshift: boolean; downshift: boolean;
+  /** turned or zoomed the camera */
+  camera: boolean;
+  /** seconds spent moving the digger's aim (mouse or right stick) */
+  aim: number;
+  /** buckets emptied */
+  dumps: number;
+  // these are the scene's state right now
+  /** the digger's bucket, 0..1 */
+  bucket: number;
+  /** a goal zone's progress, 0..1 (1 is done) */
+  goal: (i: number) => number;
+  /** "let's see!" runs so far */
+  tests: number;
+  /** popsicle sticks: in build mode, and how many are planted */
+  building: boolean; planted: number;
+}
+
+export interface CoachStep {
+  /** what to do, keyboard and mouse (HTML) */
+  kb: string;
+  /** the same for a gamepad, if it differs */
+  pad?: string;
+  done: (c: CoachCtx) => boolean;
+  /** a tip rather than a task: moves on by itself after this many seconds */
+  after?: number;
+}
+
+export interface Coaching { /** coach it every time, not just until it's cleared */ always?: boolean; steps: CoachStep[] }
+
+const k = (s: string) => `<kbd>${s}</kbd>`;
+
+export const COACH: Record<string, Coaching> = {
+  // the first scene: drive, push, reverse, steer, get out of the way, let's see
+  firstpush: {
+    always: true,
+    steps: [
+      { kb: `Hold ${k('W')} to drive forward`, pad: 'Push the <b>left stick</b> to drive', done: c => c.fwd > 0.5 },
+      { kb: 'Drive into the pile. The blade shoves the sand along: push it into the ditch!', done: c => c.goal(0) > 0.3 },
+      { kb: `Hold ${k('S')} to back up for another push`, pad: 'Pull the <b>left stick</b> back to reverse', done: c => c.back > 0.8 },
+      { kb: `Push more in till the ditch turns green. ${k('A')} ${k('D')} steer`, pad: 'Push more in till the ditch turns green. The stick steers', done: c => c.goal(0) > 0.95 },
+      { kb: `Now back the dozer out of the toy car's way (${k('S')})`, pad: "Now back the dozer out of the toy car's way", done: c => Math.abs(c.m.z) > 0.95 || c.m.x < -3.4 },
+      { kb: `Press ${k('G')}: <b>Let's see!</b>`, pad: "Press <b>L3</b> (click the left stick): <b>Let's see!</b>", done: c => c.tests > 0 },
+    ],
+  },
+  // second scene: the blade's cut, and the gears
+  train: {
+    steps: [
+      { kb: `New trick: hold ${k('Space')} as you drive to drop the blade and cut into the hump`, pad: 'New trick: hold <b>RT</b> as you drive to drop the blade and cut into the hump', done: c => c.cutT > 1.2 },
+      { kb: `Tap ${k('E')} to shift up a gear. Higher gears are quick for driving back, but too weak to push`, pad: 'Tap <b>RB</b> to shift up a gear. Higher gears are quick for driving back, but too weak to push', done: c => c.upshift },
+      { kb: `Tap ${k('Q')} to drop back to 1st before you push again`, pad: 'Tap <b>LB</b> to drop back to 1st before you push again', done: c => c.m.gear === 0 && c.downshift },
+      { kb: `Tip: ${k('Z')} ${k('X')} turn the camera, the mouse wheel zooms`, pad: 'Tip: the d-pad turns the camera (◀ ▶) and zooms (▲ ▼)', done: c => c.camera, after: 8 },
+      { kb: `Make the bed smooth and level, then ${k('G')}`, pad: 'Make the bed smooth and level, then <b>L3</b>', done: c => c.tests > 0 },
+    ],
+  },
+  // the first scene with popsicle sticks
+  truckjump: {
+    steps: [
+      { kb: `Popsicle sticks hold up sand steeper than it'll stand by itself. ${k('F')} gets one out`, pad: "Popsicle sticks hold up sand steeper than it'll stand by itself. <b>X</b> gets one out", done: c => c.building || c.planted > 0, after: 14 },
+      { kb: `Aim it with the mouse, ${k('Q')} ${k('E')} turn it, click to plant it. ${k('F')} again to put it away`, pad: 'Aim it with the right stick, <b>LB</b> <b>RB</b> turn it, <b>RT</b> plants it, <b>X</b> puts it away', done: c => c.planted > 0 || !c.building, after: 20 },
+    ],
+  },
+  // chapter 2: the toy digger
+  deepend: {
+    steps: [
+      { kb: "It's the toy digger! Move the mouse to aim its arm: the ring is where it'll dig", pad: "It's the toy digger! The <b>right stick</b> aims its arm: the ring is where it'll dig", done: c => c.aim > 0.4 },
+      { kb: `Drive up to the fence (${k('W')}), put the ring in the pool and hold the <b>left mouse button</b> to scoop. A red ring is out of reach`, pad: 'Drive up to the fence, put the ring in the pool and hold <b>RT</b> to scoop. A red ring is out of reach', done: c => c.bucket > 0.6 },
+      { kb: 'Aim outside the fence and press the <b>right mouse button</b> to dump it', pad: 'Aim outside the fence and press <b>LT</b> to dump it', done: c => c.dumps > 0 },
+      { kb: `Dig the pool deep, then ${k('G')}`, pad: 'Dig the pool deep, then <b>L3</b>', done: c => c.tests > 0 },
+    ],
+  },
+};

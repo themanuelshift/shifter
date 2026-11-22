@@ -54,11 +54,17 @@
   .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(35,28,18,.55); backdrop-filter: blur(3px); z-index: 4; }
   .overlay.show { display: flex; }
   #toast.hud { z-index: 6; }
+  /* coaching: one step at a time, above the gearbox and the hints */
+  #coach { bottom: 112px; left: 50%; transform: translateX(-50%); background: rgba(255,246,227,.96); border: 3px solid var(--ink); border-radius: 12px;
+    padding: 6px 18px 9px; box-shadow: 4px 4px 0 var(--ink); font-weight: 800; font-size: 17px; text-align: center; max-width: min(620px, 92vw); transition: background .2s; }
+  #coach:empty { display: none; }
+  #coach .n { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: .55; }
+  #coach.ok { background: #8fd67a; }
   /* the play HUD only belongs to play: the menu, briefing and pause screens hide it, and the result screen keeps
      just the goals (its panel has the time, and sits where the gearbox, meters and hints are) */
   body[data-state="menu"] .hud:not(#toast), body[data-state="brief"] .hud:not(#toast), body[data-state="pause"] .hud:not(#toast),
   body[data-state="result"] #hudGear, body[data-state="result"] #hudHint, body[data-state="result"] #scaleBar, body[data-state="result"] #hudTimer,
-  body[data-state="result"] #crew, body[data-state="result"] #hudMsg, body[data-state="result"] #cabFrame { display: none !important; }
+  body[data-state="result"] #crew, body[data-state="result"] #hudMsg, body[data-state="result"] #cabFrame, body[data-state="result"] #coach { display: none !important; }
   /* job briefing: docked left so the camera tour of the site stays visible beside it */
   #brief { justify-content: flex-start; padding-left: 24px; background: linear-gradient(90deg, rgba(35,28,18,.5), rgba(35,28,18,0) 55%); backdrop-filter: none; }
   #briefPanel { max-width: 440px; }
@@ -133,6 +139,7 @@
   <div id="hudHint" class="hud"></div>
   <div id="hudMsg" class="hud"></div>
   <div id="toast" class="hud"></div>
+  <div id="coach" class="hud"></div>
 
   <div id="menu" class="overlay show"><div class="panel" id="menuPanel"></div></div>
   <div id="result" class="overlay"><div class="panel" id="resultPanel" style="max-width:520px;text-align:center"></div></div>

@@ -80,7 +80,85 @@ const mound = (x: number, z: number, cx: number, cz: number, r: number, hgt: num
 const noise = (x: number, z: number) =>
   0.02 * Math.sin(x * 3.1 + z * 1.7) + 0.015 * Math.sin(x * 7.3 - z * 5.1) + 0.01 * Math.cos(z * 11.0);
 
+// Chapter 1 runs from easy to hard: the guided first push (with coaching, see coach.ts), then grading, a
+// ramp, walls, a long ramp, a drain, a banked marble track, and cut-and-fill for the delivery truck.
 export const LEVELS: Level[] = [
+  {
+    id: 'firstpush',
+    title: 'First Push',
+    blurb: "Your very own toy dozer! Your toy car wants to drive across the sandbox, but little brother dug a ditch right across its road. Push the sand pile into the ditch, back out of the way, then press G and watch it go.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 90,
+    spawn: { x: 0, z: -3.4, heading: 0 },
+    walls: frame(),
+    // the ditch where the car crosses: tinted orange till it's filled, and the car bogs down in any of it that isn't
+    goals: [{ type: 'fill', x0: -0.4, z0: -0.4, x1: 0.4, z1: 0.4, target: 0.37, label: 'Fill the ditch' }],
+    toy: { kind: 'truck', start: [-2.8, 0], heading: Math.PI / 2, speed: 1.6, motor: true, finish: { x0: 3.8, z0: -2.6, x1: 5.6, z1: 2.6 }, path: true,
+      pit: { x0: -0.35, z0: -0.25, x1: 0.35, z1: 0.25, floor: 0.33 },
+      text: { goal: '🚗 Fill the ditch so the toy car can drive across', brief: ['🚗 Fill the ditch in the toy car\'s road with the sand pile', 'Then back the dozer out of the way and press G'],
+        win: 'Vroom! Right across.', stuck: 'STUCK IN THE DITCH!<small>Push in more sand, then G again</small>' } },
+    build: t => t.shape((x, z) => {
+      let h = 0.45 + noise(x, z) * 0.3;
+      // the ditch: across the car's road, a blade's width wide
+      const across = Math.max(0, 1 - Math.abs(x) / 0.45), along = Math.min(1, Math.max(0, (0.75 - Math.abs(z)) / 0.25));
+      h -= 0.25 * Math.min(1, across * 1.8) * along;
+      // the pile, lined up with the ditch, between it and the dozer
+      return h + mound(x, z, 0, -1.75, 0.8, 0.45);
+    }),
+  },
+  {
+    id: 'train',
+    title: 'Toy Train',
+    blurb: "The toy train runs from one tunnel to the other, right over a lump and a dip. Grade it a smooth, level bed: cut the hump down, fill the hole, nothing too steep. Then G and all aboard.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
+    spawn: { x: 0, z: 2.2, heading: Math.PI },
+    walls: frame(), goals: [],
+    toy: { kind: 'train', from: [-5.7, -1.0], to: [5.7, -1.0], bedFrom: 0.5, bedTo: 0.5, maxGrade: 0.18, maxKink: 0.24 },
+    build: t => t.shape((x, z) => 0.47 + noise(x, z) * 0.5 + mound(x, z, -1.6, -1.0, 1.4, 0.42) - mound(x, z, 2.4, -1.0, 1.0, 0.28) + mound(x, z, 0.4, 2.8, 1.4, 0.35)),
+  },
+  {
+    id: 'truckjump',
+    title: 'Monster Truck Jump',
+    blurb: "Your pull-back monster truck wants to jump the river. Wound up, it just goes straight. Build it a launch ramp right up to the riverbank and somewhere to land on the far side, then press G and let it rip.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 120, sticks: 2,
+    spawn: { x: -2.4, z: 1.8, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'truck', start: [-4.9, 0], heading: Math.PI / 2, speed: 6,
+      river: { x0: 0.4, z0: -6.4, x1: 1.6, z1: 6.4 }, finish: { x0: 3.4, z0: -1.4, x1: 5.4, z1: 1.4 } },
+    build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.6 + mound(x, z, -1.9, 2.6, 1.5, 0.55) + mound(x, z, -1.9, -2.6, 1.4, 0.5) + mound(x, z, 3.0, -2.8, 1.3, 0.45)),
+  },
+  {
+    id: 'siege',
+    title: 'Sandcastle Siege',
+    blurb: "Big sister's coming with water balloons, and your toy soldiers are standing right at the bottom of the slope. Build them a fort before she throws: walls tall and thick enough that the water can't pour over, or a moat to lead it away.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150, sticks: 3,
+    spawn: { x: -1.4, z: -0.4, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'siege', soldiers: [[1.6, 1.8], [2.5, 1.4], [2.1, 2.6]], from: [2.0, -8.0],
+      balloons: [{ x: 2.0, z: -0.4, t: 0.5, vol: 0.12 }, { x: 1.0, z: 0.2, t: 1.6, vol: 0.12 }, { x: 3.0, z: 0.0, t: 2.7, vol: 0.12 },
+        { x: 2.2, z: -1.3, t: 3.8, vol: 0.12 }, { x: 1.4, z: -0.6, t: 4.9, vol: 0.12 }, { x: 3.4, z: 0.4, t: 6.0, vol: 0.12 }] },
+    build: t => t.shape((x, z) => 0.52 - 0.035 * z + noise(x, z) * 0.5 + mound(x, z, -1.6, -1.8, 1.6, 0.5) + mound(x, z, 4.3, 3.8, 1.2, 0.4) - mound(x, z, 2.1, 2.0, 1.3, 0.08)),
+  },
+  {
+    id: 'climb',
+    title: 'The Big Climb',
+    blurb: "Captain Sandy has to plant his flag on top of the big stone. He can only scramble up gentle slopes and little steps, and sand piles up too steep all by itself. Build him a long, gentle ramp, then G and watch him go.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
+    spawn: { x: -1.2, z: 0.4, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'climb', start: [-3.6, 3.6], tower: { x0: 1.6, z0: 0.6, x1: 2.6, z1: 1.6, top: 0.88 }, maxSlope: 0.45, maxStep: 0.12 },
+    build: t => t.shape((x, z) => 0.4 + noise(x, z) * 0.6 + mound(x, z, -0.2, 2.8, 1.5, 0.7) + mound(x, z, 3.9, -1.8, 1.4, 0.6) + mound(x, z, -2.6, -2.2, 1.4, 0.5)),
+  },
+  {
+    id: 'pool',
+    title: "Dolls' Pool Party",
+    blurb: "The dolls want a swim! The hose fills their pool, but it gives more water than the pool holds, and the spare runs straight for the picnic blanket. Give the spare water a way down the drain, and keep the sandwiches dry.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
+    spawn: { x: -3.2, z: -2.2, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'pool', pool: [-1.0, 0.4], poolR: 0.9, depth: 0.12, hose: [-2.5, 0.4], rate: 0.06, seconds: 10,
+      picnic: { x0: 1.5, z0: -0.1, x1: 2.7, z1: 0.9 }, dolls: [[-1.0, -0.8], [0.25, 1.0], [-2.1, 1.4]], drain: { x0: -1.5, z0: 3.0, x1: -0.5, z1: 3.6 } },
+    build: t => t.shape((x, z) => 0.5 - 0.03 * x + noise(x, z) * 0.4 - mound(x, z, -1.0, 0.4, 0.95, 0.26) + mound(x, z, -3.4, -3.0, 1.4, 0.45) + mound(x, z, 3.6, 3.4, 1.3, 0.4)),
+  },
   {
     id: 'marblerun',
     title: 'Marble Mountain',
@@ -96,60 +174,6 @@ export const LEVELS: Level[] = [
     toy: { kind: 'marble', start: [-3.7, -3.5], cup: [3.7, 3.6], cupR: 0.34 },
     build: t => t.shape((x, z) => 0.42 + 0.02 * (z - x) + noise(x, z) * 0.7
       + mound(x, z, -3.7, -3.5, 2.5, 1.15) + mound(x, z, 3.0, -2.6, 1.3, 0.35) + mound(x, z, -2.4, 3.0, 1.2, 0.3)),
-  },
-  {
-    id: 'truckjump',
-    title: 'Monster Truck Jump',
-    blurb: "Your pull-back monster truck wants to jump the river. Wound up, it just goes straight. Build it a launch ramp right up to the riverbank and somewhere to land on the far side, then press G and let it rip.",
-    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 120, sticks: 2,
-    spawn: { x: -2.4, z: 1.8, heading: Math.PI / 2 },
-    walls: frame(), goals: [],
-    toy: { kind: 'truck', start: [-4.9, 0], heading: Math.PI / 2, speed: 6,
-      river: { x0: 0.4, z0: -6.4, x1: 1.6, z1: 6.4 }, finish: { x0: 3.4, z0: -1.4, x1: 5.4, z1: 1.4 } },
-    build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.6 + mound(x, z, -1.9, 2.6, 1.5, 0.55) + mound(x, z, -1.9, -2.6, 1.4, 0.5) + mound(x, z, 3.0, -2.8, 1.3, 0.45)),
-  },
-  {
-    id: 'train',
-    title: 'Toy Train',
-    blurb: "The toy train runs from one tunnel to the other, right over a lump and a dip. Grade it a smooth, level bed: cut the hump down, fill the hole, nothing too steep. Then G and all aboard.",
-    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
-    spawn: { x: 0, z: 2.2, heading: Math.PI },
-    walls: frame(), goals: [],
-    toy: { kind: 'train', from: [-5.7, -1.0], to: [5.7, -1.0], bedFrom: 0.5, bedTo: 0.5, maxGrade: 0.18, maxKink: 0.24 },
-    build: t => t.shape((x, z) => 0.47 + noise(x, z) * 0.5 + mound(x, z, -1.6, -1.0, 1.4, 0.42) - mound(x, z, 2.4, -1.0, 1.0, 0.28) + mound(x, z, 0.4, 2.8, 1.4, 0.35)),
-  },
-  {
-    id: 'climb',
-    title: 'The Big Climb',
-    blurb: "Captain Sandy has to plant his flag on top of the big stone. He can only scramble up gentle slopes and little steps, and sand piles up too steep all by itself. Build him a long, gentle ramp, then G and watch him go.",
-    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
-    spawn: { x: -1.2, z: 0.4, heading: Math.PI / 2 },
-    walls: frame(), goals: [],
-    toy: { kind: 'climb', start: [-3.6, 3.6], tower: { x0: 1.6, z0: 0.6, x1: 2.6, z1: 1.6, top: 0.88 }, maxSlope: 0.45, maxStep: 0.12 },
-    build: t => t.shape((x, z) => 0.4 + noise(x, z) * 0.6 + mound(x, z, -0.2, 2.8, 1.5, 0.7) + mound(x, z, 3.9, -1.8, 1.4, 0.6) + mound(x, z, -2.6, -2.2, 1.4, 0.5)),
-  },
-  {
-    id: 'siege',
-    title: 'Sandcastle Siege',
-    blurb: "Big sister's coming with water balloons, and your toy soldiers are standing right at the bottom of the slope. Build them a fort before she throws: walls tall and thick enough that the water can't pour over, or a moat to lead it away.",
-    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150, sticks: 3,
-    spawn: { x: -1.4, z: -0.4, heading: Math.PI / 2 },
-    walls: frame(), goals: [],
-    toy: { kind: 'siege', soldiers: [[1.6, 1.8], [2.5, 1.4], [2.1, 2.6]], from: [2.0, -8.0],
-      balloons: [{ x: 2.0, z: -0.4, t: 0.5, vol: 0.12 }, { x: 1.0, z: 0.2, t: 1.6, vol: 0.12 }, { x: 3.0, z: 0.0, t: 2.7, vol: 0.12 },
-        { x: 2.2, z: -1.3, t: 3.8, vol: 0.12 }, { x: 1.4, z: -0.6, t: 4.9, vol: 0.12 }, { x: 3.4, z: 0.4, t: 6.0, vol: 0.12 }] },
-    build: t => t.shape((x, z) => 0.52 - 0.035 * z + noise(x, z) * 0.5 + mound(x, z, -1.6, -1.8, 1.6, 0.5) + mound(x, z, 4.3, 3.8, 1.2, 0.4) - mound(x, z, 2.1, 2.0, 1.3, 0.08)),
-  },
-  {
-    id: 'pool',
-    title: "Dolls' Pool Party",
-    blurb: "The dolls want a swim! The hose fills their pool, but it gives more water than the pool holds, and the spare runs straight for the picnic blanket. Give the spare water a way down the drain, and keep the sandwiches dry.",
-    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
-    spawn: { x: -3.2, z: -2.2, heading: Math.PI / 2 },
-    walls: frame(), goals: [],
-    toy: { kind: 'pool', pool: [-1.0, 0.4], poolR: 0.9, depth: 0.12, hose: [-2.5, 0.4], rate: 0.06, seconds: 10,
-      picnic: { x0: 1.5, z0: -0.1, x1: 2.7, z1: 0.9 }, dolls: [[-1.0, -0.8], [0.25, 1.0], [-2.1, 1.4]], drain: { x0: -1.5, z0: 3.0, x1: -0.5, z1: 3.6 } },
-    build: t => t.shape((x, z) => 0.5 - 0.03 * x + noise(x, z) * 0.4 - mound(x, z, -1.0, 0.4, 0.95, 0.26) + mound(x, z, -3.4, -3.0, 1.4, 0.45) + mound(x, z, 3.6, 3.4, 1.3, 0.4)),
   },
   {
     id: 'delivery',

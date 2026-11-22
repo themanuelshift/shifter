@@ -5,17 +5,26 @@ export interface TruckDef {
   kind: 'truck';
   /** where the pull-back truck sits, which way it faces, and how fast it lets go */
   start: [number, number]; heading: number; speed: number;
-  /** the toy river it has to jump (a strip it can't drive through), and the finish flag zone beyond it */
-  river: { x0: number; z0: number; x1: number; z1: number };
+  /** the toy river it has to jump (a strip it can't drive through), and the finish flag zone beyond it.
+   *  No river: it's just a toy car driving across whatever you've built (the first scene's road). */
+  river?: { x0: number; z0: number; x1: number; z1: number };
   finish: { x0: number; z0: number; x1: number; z1: number };
+  /** draw a dotted chalk line from the start to the flag, so you can see where it's going to drive */
+  path?: boolean;
+  /** a battery car: it keeps driving straight at `speed` over bumps and lumps, rather than coasting to a stop */
+  motor?: boolean;
+  /** a ditch across its way: anywhere in here lower than `floor` and the car drops in and is stuck */
+  pit?: { x0: number; z0: number; x1: number; z1: number; floor: number };
+  /** reword it for another scene */
+  text?: { goal?: string; brief?: string[]; win?: string; stuck?: string; slow?: string };
 }
 
 const G = 10, ROLL = 0.06, GRIP = 10;
 
 /** Monster truck jump: wind it up, let go, it drives straight off whatever ramp you've built. */
 export class TruckToy implements Toy {
-  readonly goal = '🚙 Jump the monster truck over the river';
-  readonly brief = ['🚙 The pull-back monster truck has to jump the river and reach the flag', 'Build it a launch ramp, and somewhere soft to land'];
+  readonly goal: string;
+  readonly brief: string[];
   failMsg = ''; winMsg = '';
   readonly focus = new THREE.Vector3();
   private body = new THREE.Group();
@@ -28,8 +37,13 @@ export class TruckToy implements Toy {
   private slow = 0;
   private flip = 0;      // crash tumble
   private crashed = false;
+  private pitT = 0;      // bogged down in an unfilled ditch
 
-  constructor(private d: TruckDef, private c: ToyCtx) { this.build(); }
+  constructor(private d: TruckDef, private c: ToyCtx) {
+    this.goal = d.text?.goal ?? '🚙 Jump the monster truck over the river';
+    this.brief = d.text?.brief ?? ['🚙 The pull-back monster truck has to jump the river and reach the flag', 'Build it a launch ramp, and somewhere soft to land'];
+    this.build();
+  }
 
   private build() {
     const red = toyMat(0xd8342c, 0.35), black = toyMat(0x1d1d1f, 0.8), chrome = toyMat(0xd9dde0, 0.2);
@@ -47,19 +61,32 @@ export class TruckToy implements Toy {
   setup() {
     // the river: a blue ribbon the sand can't fill and the machines can't drive into
     const r = this.d.river, t = this.c.terrain;
+    if (!r) return;
     const low = Math.min(t.heightAt(r.x0, (r.z0 + r.z1) / 2), t.heightAt(r.x1, (r.z0 + r.z1) / 2)) - 0.15;
     solidRect(t, this.c.wallTop, r.x0, r.z0, r.x1, r.z1, low);
   }
 
   visuals(g: THREE.Group) {
     const r = this.d.river, t = this.c.terrain;
-    const y = Math.min(t.heightAt(r.x0, (r.z0 + r.z1) / 2), t.heightAt(r.x1, (r.z0 + r.z1) / 2)) - 0.13;
-    const water = new THREE.Mesh(new THREE.BoxGeometry(r.x1 - r.x0, 0.04, r.z1 - r.z0), new THREE.MeshStandardMaterial({ color: 0x3f8fe0, roughness: 0.1, metalness: 0.1 }));
-    water.position.set((r.x0 + r.x1) / 2, y, (r.z0 + r.z1) / 2); water.receiveShadow = true; g.add(water);
-    // wavy white lines on the toy river
-    for (let k = 0; k < 6; k++) {
-      const s = new THREE.Mesh(new THREE.BoxGeometry((r.x1 - r.x0) * 0.25, 0.005, 0.03), new THREE.MeshBasicMaterial({ color: 0xe8f4ff }));
-      s.position.set(r.x0 + (r.x1 - r.x0) * (0.2 + (k % 3) * 0.3), y + 0.025, r.z0 + (r.z1 - r.z0) * ((k + 0.5) / 6)); g.add(s);
+    if (r) {
+      const y = Math.min(t.heightAt(r.x0, (r.z0 + r.z1) / 2), t.heightAt(r.x1, (r.z0 + r.z1) / 2)) - 0.13;
+      const water = new THREE.Mesh(new THREE.BoxGeometry(r.x1 - r.x0, 0.04, r.z1 - r.z0), new THREE.MeshStandardMaterial({ color: 0x3f8fe0, roughness: 0.1, metalness: 0.1 }));
+      water.position.set((r.x0 + r.x1) / 2, y, (r.z0 + r.z1) / 2); water.receiveShadow = true; g.add(water);
+      // wavy white lines on the toy river
+      for (let k = 0; k < 6; k++) {
+        const s = new THREE.Mesh(new THREE.BoxGeometry((r.x1 - r.x0) * 0.25, 0.005, 0.03), new THREE.MeshBasicMaterial({ color: 0xe8f4ff }));
+        s.position.set(r.x0 + (r.x1 - r.x0) * (0.2 + (k % 3) * 0.3), y + 0.025, r.z0 + (r.z1 - r.z0) * ((k + 0.5) / 6)); g.add(s);
+      }
+    }
+    if (this.d.path) {
+      // chalk dashes along the car's way to the flag, laid on the sand as it starts (the ditch's dip shows in it)
+      const [sx, sz] = this.d.start, f = this.d.finish, ex = (f.x0 + f.x1) / 2, ez = (f.z0 + f.z1) / 2;
+      const L = Math.hypot(ex - sx, ez - sz), chalk = new THREE.MeshBasicMaterial({ color: 0xfffbf0, transparent: true, opacity: 0.8 });
+      for (let s = 0.6; s < L - 0.3; s += 0.32) {
+        const x = sx + (ex - sx) * s / L, z = sz + (ez - sz) * s / L;
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.006, 0.16), chalk);
+        dash.position.set(x, t.heightAt(x, z) + 0.006, z); dash.rotation.y = Math.atan2(ex - sx, ez - sz); g.add(dash);
+      }
     }
     // the finish: a chequered flag on a post at the far side of the zone
     const f = this.d.finish, fx = (f.x0 + f.x1) / 2, fz = (f.z0 + f.z1) / 2;
@@ -90,7 +117,7 @@ export class TruckToy implements Toy {
     const [x, z] = this.d.start;
     this.yaw = this.d.heading; this.p.set(x, this.floor(x, z), z);
     this.v.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(this.d.speed);
-    this.air = false; this.t = 0; this.slow = 0; this.flip = 0; this.crashed = false;
+    this.air = false; this.t = 0; this.slow = 0; this.flip = 0; this.crashed = false; this.pitT = 0;
     this.c.sound.go();
   }
 
@@ -122,10 +149,13 @@ export class TruckToy implements Toy {
         const along = this.v.dot(fwd);
         const lat = this.v.clone().addScaledVector(fwd, -along);
         lat.multiplyScalar(Math.exp(-GRIP * h));
-        const sp = Math.max(0, Math.abs(along) - ROLL * G * h) * Math.sign(along);
+        let sp = Math.max(0, Math.abs(along) - ROLL * G * h) * Math.sign(along);
+        // a battery car keeps driving at its speed, lumps and all; a pull-back one just coasts
+        if (this.d.motor) sp += (this.d.speed - sp) * Math.min(1, h * 4);
         this.v.copy(fwd.multiplyScalar(sp)).add(lat);
         const hv = Math.hypot(this.v.x, this.v.z);
-        if (hv > 0.3 && along > 0) {
+        // (a battery car's wheels are set straight: it keeps to its line however the lumps nudge it)
+        if (hv > 0.3 && along > 0 && !this.d.motor) {
           let want = Math.atan2(this.v.x, this.v.z) - this.yaw;
           while (want > Math.PI) want -= 2 * Math.PI; while (want < -Math.PI) want += 2 * Math.PI;
           this.yaw += want * Math.min(1, h * 8);
@@ -138,6 +168,15 @@ export class TruckToy implements Toy {
       if (this.c.terrain.solid[k] && this.c.wallTop[k] > this.p.y + 0.12) { this.v.multiplyScalar(-0.3); this.p.addScaledVector(this.v, h * 2); this.c.sound.hit(0.03); }
     }
     if (this.inRiver() && !this.air && this.p.y < this.floor(this.p.x, this.p.z) + 0.02) { this.crash('SPLASH!<small>It fell in the river. Higher ramp, or more run-up?</small>'); return 'running'; }
+    const pit = this.d.pit;
+    if (pit && (this.pitT > 0 || (!this.air && this.p.x >= pit.x0 && this.p.x <= pit.x1 && this.p.z >= pit.z0 && this.p.z <= pit.z1 && this.p.y < pit.floor))) {
+      // down in the ditch: the wheels bog in, a moment to see it, then it's stuck
+      if (this.pitT === 0) { this.c.sound.hit(0.03); this.c.fx.dust(this.p.x, this.p.y, this.p.z, 8, 0.8); }
+      this.pitT += dt; this.v.multiplyScalar(Math.exp(-dt * 12));
+      this.body.position.copy(this.p); this.focus.copy(this.p);
+      if (this.pitT > 0.7) { this.failMsg = this.d.text?.stuck ?? 'STUCK!'; return 'fail'; }
+      return 'running';
+    }
     // pose: sit on the ground's slope, or nose along the jump in the air
     this.body.position.copy(this.p);
     const pitch = this.air ? -Math.atan2(this.v.y, Math.hypot(this.v.x, this.v.z)) : -this.slope();
@@ -149,10 +188,10 @@ export class TruckToy implements Toy {
     const f = this.d.finish;
     if (!this.air && this.p.x >= f.x0 && this.p.x <= f.x1 && this.p.z >= f.z0 && this.p.z <= f.z1) {
       this.c.fx.confetti(this.p.x, this.p.y + 0.4, this.p.z, 120);
-      this.winMsg = 'Monster truck JUMP!'; return 'win';
+      this.winMsg = this.d.text?.win ?? 'Monster truck JUMP!'; return 'win';
     }
     this.slow = sp < 0.15 && !this.air ? this.slow + dt : 0;
-    if (this.slow > 0.8) { this.failMsg = 'UH OH!<small>It ran out of go. Less uphill, or a smoother run</small>'; return 'fail'; }
+    if (this.slow > 0.8) { this.failMsg = this.d.text?.slow ?? 'UH OH!<small>It ran out of go. Less uphill, or a smoother run</small>'; return 'fail'; }
     if (this.t > 20) { this.failMsg = 'UH OH!'; return 'fail'; }
     return 'running';
   }
@@ -162,7 +201,7 @@ export class TruckToy implements Toy {
     this.c.sound.hit(0.05); this.c.fx.dust(this.p.x, this.p.y, this.p.z, 10, 1);
     if (this.inRiver()) { this.c.fx.splash(this.p.x, this.p.y, this.p.z, 20, 0, 0, 1.4); this.c.sound.splash(0.8); }
   }
-  private inRiver() { const r = this.d.river; return this.p.x >= r.x0 && this.p.x <= r.x1 && this.p.z >= r.z0 && this.p.z <= r.z1; }
+  private inRiver() { const r = this.d.river; return !!r && this.p.x >= r.x0 && this.p.x <= r.x1 && this.p.z >= r.z0 && this.p.z <= r.z1; }
   private normal(x: number, z: number, out: THREE.Vector3) {
     // ground slope under the wheels; a sample that falls off an edge (the riverbank, a drop) is ignored, so
     // the lip of a ramp still reads as the ramp and not as a cliff

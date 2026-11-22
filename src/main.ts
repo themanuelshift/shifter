@@ -13,13 +13,14 @@ import { Water, FloodMeter, type Flood } from './water';
 import { Rain } from './rain';
 import { makeToy, type Toy, type ToyCtx } from './toys';
 import { CHAPTERS, chapterOpen, toOpen } from './chapters';
+import { COACH, type CoachStep, type CoachCtx } from './coach';
 import { Autopilot, hasPlan, loadPlan } from './autopilot';
 import { stageOf, payFor, fmtMoney, STAGES, UPGRADES, applyUpgrades, extraSticks } from './career';
 import { peopleUpdate, peopleEvent } from './people';
 import { THEMES, TIER_ORDER, buildDecor, Theme } from './themes';
 import { mat, upgrades, world } from './machine';
 import { SCALE, buildScaleProps } from './scale';
-import { initInput, poll, usingPad, rumble, focused } from './input';
+import { initInput, poll, usingPad, rumble, focused, type Frame } from './input';
 import { LEVELS, Level, GRID, CELL, Wall, Rect, GRADE_LIFT, firstNeedFor } from './levels';
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind, waterSound, splash } from './audio';
@@ -487,8 +488,10 @@ function startLevel(l: Level, brief = false) {
   crew = spec.map(c => byKind[c.kind]);
   for (const mc of ALL) mc.mesh.visible = crew.includes(mc);
   spec.forEach((c, i) => crew[i].place(c.x, c.z, c.heading));
-  // one idle tick poses the models where they were placed (nothing else moves them during the briefing)
+  // one idle tick poses the models where they were placed, and puts the toy at its start (nothing else moves
+  // them during the briefing)
   for (const mc of crew) mc.update(1 / 60, IDLE, cam, false, null);
+  toy?.idle(0);
   m = crew[0];
   crewHud();
   aimOffset.set(Math.sin(l.spawn.heading) * 1.2, Math.cos(l.spawn.heading) * 1.2);
@@ -500,11 +503,13 @@ function startLevel(l: Level, brief = false) {
   goalBase = l.goals.map((_, gi) => goalError(gi));
   halfCheered.clear();
   $('lvlName').textContent = l.title;
-  if (toy) $('goals').innerHTML = `<div class="goal">${toy.goal} <span id="mtries" style="opacity:.7"></span></div>
+  const goalRows = () => l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('');
+  // a toy scene can have goal zones too (the first scene's ditch): they tint and fill a bar, but the toy decides
+  if (toy) $('goals').innerHTML = `<div class="goal">${toy.goal} <span id="mtries" style="opacity:.7"></span></div>${goalRows()}
     <div class="goal"><button class="btn" id="bLetsSee" style="font-size:14px;padding:6px 12px;margin-top:4px;pointer-events:auto">Let's see! <kbd>G</kbd></button></div>`;
   else if (l.boss) $('goals').innerHTML = `<div class="goal" id="bossClock"></div>` + l.boss.protect.map((p, i) =>
     `<div class="goal">🏠 ${p.label} <span id="bp${i}" style="font-weight:800;color:#2a7fd0"></span><div class="bar"><i id="bb${i}" style="background:#47c4ff"></i></div></div>`).join('');
-  else $('goals').innerHTML = l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('') + rules.hudHtml();
+  else $('goals').innerHTML = goalRows() + rules.hudHtml();
   showMsg('');
   sticksHud();
   const ls = document.getElementById('bLetsSee'); if (ls) ls.onclick = () => { wantTest = true; };
@@ -513,9 +518,70 @@ function startLevel(l: Level, brief = false) {
   $('pause').classList.remove('show');
   tour = brief ? buildTour(l) : [];
   briefT = 0; tourAt = -1;
+  coachStart(l);
   if (brief) showBrief(l);
   else { $('brief').classList.remove('show'); state = 'play'; }
   syncTerrain(l);
+}
+
+// ---------- coaching (coach.ts): step-by-step tips at the bottom of the screen ----------
+let coach: { steps: CoachStep[]; i: number; t: number; ok: number; acc: { fwd: number; back: number; cutT: number; up: boolean; down: boolean;
+  camera: boolean; aim: number; dumps: number }; gear: number; full: boolean; shown: string } | null = null;
+const freshAcc = () => ({ fwd: 0, back: 0, cutT: 0, up: false, down: false, camera: false, aim: 0, dumps: 0 });
+
+function coachStart(l: Level) {
+  const c = COACH[l.id];
+  coach = c && (c.always || !save.levels[l.id]) ? { steps: c.steps, i: 0, t: 0, ok: 0, acc: freshAcc(), gear: crew[0].gear, full: false, shown: '' } : null;
+  coachDraw();
+}
+
+/** count what you've done this frame, tick a step off when it's done, and move on */
+function coachTick(dt: number, inp: Frame) {
+  const c = coach;
+  if (!c || c.i >= c.steps.length) return;
+  const a = c.acc;
+  if (m.v > 0) a.fwd += m.v * dt; else a.back -= m.v * dt;
+  if (m === dozer && inp.cut && dozer.load > 0.2 && m.v > 0.02) a.cutT += dt;
+  if (m.gear > c.gear) a.up = true;
+  if (m.gear < c.gear) a.down = true;
+  c.gear = m.gear;
+  if (inp.orbit || inp.zoom) a.camera = true;
+  if (m === excavator) {
+    // time spent actually moving the mouse or the aim stick (the ring also slides as the camera settles: that's not you)
+    if (inp.mouse.moved || Math.hypot(inp.aimX, inp.aimY) > 0.3) a.aim += dt;
+    // a bucket that was full and is now empty has been dumped
+    if (excavator.meter > 0.5) c.full = true;
+    else if (c.full && excavator.meter < 0.05) { a.dumps++; c.full = false; }
+  }
+  if (c.ok > 0) {
+    // ticked off: a beat of green, then the next step
+    c.ok -= dt;
+    if (c.ok <= 0) { c.i++; c.t = 0; c.acc = freshAcc(); }
+    coachDraw();
+    return;
+  }
+  c.t += dt;
+  const step = c.steps[c.i];
+  const ctx: CoachCtx = { pad: usingPad, m: { kind: m.kind, gear: m.gear, x: m.pos.x, z: m.pos.y },
+    fwd: a.fwd, back: a.back, cutT: a.cutT, upshift: a.up, downshift: a.down, camera: a.camera, aim: a.aim, dumps: a.dumps,
+    bucket: m === excavator ? excavator.meter : 0, goal: i => Math.min(1, (goalProgress[i] ?? 0) / 0.9), tests,
+    building: sticks.building, planted: sticks.placed.length };
+  if (step.done(ctx) || (step.after !== undefined && c.t > step.after)) { c.ok = 0.7; sfx.place(); }
+  coachDraw();
+}
+
+function coachDraw() {
+  const el = $('coach'), c = coach;
+  let html = '';
+  if (c && c.i < c.steps.length && !testing && !pilot) {
+    const s = c.steps[c.i], n = c.steps.length;
+    html = c.ok > 0 ? '<span class="n">&nbsp;</span>✔ Nice!'
+      : `<span class="n">${n > 1 ? `${c.i + 1} of ${n}` : 'Tip'}</span>${usingPad && s.pad ? s.pad : s.kb}`;
+  }
+  if (html === c?.shown && el.innerHTML) return;
+  if (c) c.shown = html;
+  el.innerHTML = html;
+  el.classList.toggle('ok', !!c && c.ok > 0);
 }
 
 // ---------- briefing card, camera tour, pause ----------
@@ -556,6 +622,11 @@ function buildTour(l: Level): Stop[] {
 }
 
 function jobTag(l: Level) {
+  if (l.toy) {
+    const ch = CHAPTERS.find(c => c.n === (l.chapter ?? 1));
+    const n = LEVELS.filter(x => x.toy && (x.chapter ?? 1) === (l.chapter ?? 1)).indexOf(l) + 1;
+    return `Chapter ${l.chapter ?? 1}${ch ? ` · ${ch.title}` : ''} · scene ${n}`;
+  }
   const stage = l.stage ? stageOf(l.stage) : STAGES[0];
   const n = LEVELS.filter(x => (x.stage ?? 'play') === (l.stage ?? 'play') && !x.boss).indexOf(l) + 1;
   return `${l.tier} · ${stage.title} · ${l.boss ? '<b style="color:#e0402a">⚠ BOSS</b>' : `job ${n}`}`;
@@ -592,6 +663,7 @@ function showBrief(l: Level) {
     ${jobLists(l, false)}
     <div class="keys">${controlsHint(crew[0], pad)}${crew.length > 1 ? ` · ${pad ? 'View' : 'Tab'} switch machine` : ''}</div>
     <div class="btns"><button class="btn" id="bStart">Start ▶</button>${hasPlan(l.id) ? '<button class="btn ghost" id="bWatch">🤖 Watch the bot</button>' : ''}<button class="btn ghost" id="bBriefMenu">Menu</button></div>
+    ${coach ? '<div class="keys" style="opacity:1">💡 Tips at the bottom of the screen walk you through it, one step at a time.</div>' : ''}
     <div class="keys">${pad ? 'Ⓐ or Start to begin' : '<kbd>Space</kbd> / <kbd>Enter</kbd> to begin · <kbd>Esc</kbd> back to the menu'}</div>`;
   $('brief').classList.add('show');
   $('bStart').onclick = beginJob;
@@ -936,8 +1008,10 @@ function playMenu() {
     const need = toOpen(prev) - prev.filter(done).length;
     const cards = scenes.map(([l, i]) => {
       const st = save.levels[l.id]?.stars ?? 0;
-      return `<button class="card ${open ? '' : 'locked'}" data-i="${i}" ${open ? '' : 'disabled'}>
-        <div class="tier">${TOY_ICON[l.toy!.kind]} ${(l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => CREW_ICON[c.kind]).join('')}</div>
+      // the very first scene (the coached one) says so until you've cleared it
+      const startHere = i === 0 && !save.levels[l.id];
+      return `<button class="card ${open ? '' : 'locked'}" data-i="${i}" ${open ? '' : 'disabled'}${startHere ? ' style="border-color:var(--hv);box-shadow:4px 4px 0 var(--hv)"' : ''}>
+        <div class="tier">${TOY_ICON[l.toy!.kind]} ${(l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => CREW_ICON[c.kind]).join('')}${startHere ? ' · <b style="color:#c47f00">👉 Start here</b>' : ''}</div>
         <div class="t">${open ? '' : '🔒 '}${l.title}</div>
         <div class="d">${l.blurb}</div>
         <div class="s">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div></button>`;
@@ -1374,6 +1448,7 @@ function frame(now: number) {
       sandRate = (moved + bladeMoved) / Math.max(dt, 1e-3) + (testing ? toyRoll : 0);
       bladeMoved = 0;
       measureGoals();
+      if (!pilot) coachTick(dt, inp); else coachDraw();   // (the bot at the controls doesn't need tips)
       const broke = rules.update(crew, rocks.list);
       rules.hud();
 
@@ -1418,6 +1493,9 @@ function frame(now: number) {
     // a boss is judged on how dry you keep things: the clock is the countdown
     const lv = meter ? Math.max(0, ...meter.levels) : 0;
     $('hudTimer').innerHTML = `${fmt(Math.max(0, bossT))}<small>${bossPhase === 'warn' ? 'until the water' : lv < 0.2 ? '⭐⭐⭐ bone dry' : lv < 0.6 ? '⭐⭐☆ soggy' : '⭐☆☆ hanging on'}</small>`;
+  } else if (level?.toy) {
+    // a toy scene's stars: it works, built by par, in two tries or fewer (the clock only counts the middle one)
+    $('hudTimer').innerHTML = `${fmt(time)}<small>${time <= level.par ? `⭐ for building it by ${fmt(level.par)}` : 'take your time'}</small>`;
   } else if (level) {
     const s3 = level.par * 0.6, s2 = level.par;
     const [st, next] = time <= s3 ? ['⭐⭐⭐', s3] : time <= s2 ? ['⭐⭐☆', s2] : ['⭐☆☆', 0];
