@@ -18,6 +18,9 @@ export interface TruckDef {
   pit?: { x0: number; z0: number; x1: number; z1: number; floor: number };
   /** a soapbox racer (a wooden box car with an action figure at the wheel) instead of the monster truck */
   look?: 'soapbox';
+  /** the finish is a little toy garage: walls round the finish zone (solid to sand and machines), open on the
+   *  west side for the car to roll in, instead of the flag and the tape */
+  garage?: boolean;
   /** reword it for another scene */
   text?: { goal?: string; brief?: string[]; win?: string; stuck?: string; slow?: string };
 }
@@ -82,7 +85,16 @@ export class TruckToy implements Toy {
     this.body.traverse(o => { o.castShadow = true; });
   }
 
+  /** the garage's three walls (north, south, back) and their top, from the finish zone */
+  private garageWalls() {
+    const f = this.d.finish, t = this.c.terrain, W = 0.08, x0 = f.x0 + 0.1;
+    let g = 0; for (const [x, z] of [[f.x0, f.z0], [f.x1, f.z0], [f.x0, f.z1], [f.x1, f.z1]]) g = Math.max(g, t.heightAt(x, z));
+    const top = g + 0.45;
+    return { top, walls: [[x0, f.z0 - W, f.x1 + W, f.z0], [x0, f.z1, f.x1 + W, f.z1 + W], [f.x1, f.z0 - W, f.x1 + W, f.z1 + W]] as [number, number, number, number][] };
+  }
+
   setup() {
+    if (this.d.garage) { const { top, walls } = this.garageWalls(); for (const [a, b, c, d] of walls) solidRect(this.c.terrain, this.c.wallTop, a, b, c, d, top); }
     // the river: a blue ribbon the sand can't fill and the machines can't drive into
     const r = this.d.river, t = this.c.terrain;
     if (!r) return;
@@ -112,6 +124,7 @@ export class TruckToy implements Toy {
         dash.position.set(x, t.heightAt(x, z) + 0.006, z); dash.rotation.y = Math.atan2(ex - sx, ez - sz); g.add(dash);
       }
     }
+    if (this.d.garage) { this.garageVisuals(g); g.add(this.body); return; }
     // the finish: a chequered flag on a post at the far side of the zone
     const f = this.d.finish, fx = (f.x0 + f.x1) / 2, fz = (f.z0 + f.z1) / 2;
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.8, 6), toyMat(0xf4f4f0)); post.position.set(f.x1, t.heightAt(f.x1, fz) + 0.4, fz); g.add(post);
@@ -124,6 +137,36 @@ export class TruckToy implements Toy {
     tape.position.set(f.x0, t.heightAt(f.x0, fz) + 0.02, fz); g.add(tape);
     void fx;
     g.add(this.body);
+  }
+
+  /** a toy garage: cream walls, a red canopy over the back, and a chequered banner across the open door */
+  private garageVisuals(g: THREE.Group) {
+    const f = this.d.finish, t = this.c.terrain, { top, walls } = this.garageWalls();
+    const cream = toyMat(0xf4e4c1, 0.7), red = toyMat(0xd8342c, 0.45), post = toyMat(0xf4f4f0, 0.5);
+    for (const [a, b, c, d] of walls) {
+      const base = Math.min(t.heightAt(a, b), t.heightAt(c, d)) - 0.05;
+      const w = new THREE.Mesh(new THREE.BoxGeometry(c - a, top - base, d - b), cream);
+      w.position.set((a + c) / 2, (top + base) / 2, (b + d) / 2); w.castShadow = w.receiveShadow = true; g.add(w);
+    }
+    // no roof (you'd never see him roll in): a tall back wall with a red gable, like the front of a toy garage,
+    // and red trim along the side walls
+    const cz = (f.z0 + f.z1) / 2, back = f.x1 + 0.04, len = f.z1 - f.z0 + 0.16;
+    const gableBase = t.heightAt(back, cz) - 0.05, gableTop = top + 0.3;
+    const facade = new THREE.Mesh(new THREE.BoxGeometry(0.08, gableTop - gableBase, len), cream);
+    facade.position.set(back, (gableTop + gableBase) / 2, cz); facade.castShadow = true; g.add(facade);
+    const tri = new THREE.Shape([new THREE.Vector2(-len / 2, 0), new THREE.Vector2(len / 2, 0), new THREE.Vector2(0, len * 0.32)]);
+    const gable = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: 0.08, bevelEnabled: false }), red);
+    gable.rotation.y = Math.PI / 2; gable.position.set(back - 0.04, gableTop, cz); gable.castShadow = true; g.add(gable);
+    for (const [a, b, c, d] of walls.slice(0, 2)) { const trim = new THREE.Mesh(new THREE.BoxGeometry(c - a + 0.02, 0.04, d - b + 0.02), red); trim.position.set((a + c) / 2, top + 0.02, (b + d) / 2); g.add(trim); }
+    // the door: two posts and a chequered banner, which is the finish line
+    const cv = document.createElement('canvas'); cv.width = 16; cv.height = 4;
+    const cx = cv.getContext('2d')!; for (let i = 0; i < 8; i++) for (let j = 0; j < 2; j++) { cx.fillStyle = (i + j) % 2 ? '#111' : '#fff'; cx.fillRect(i * 2, j * 2, 2, 2); }
+    const tex = new THREE.CanvasTexture(cv); tex.magFilter = THREE.NearestFilter;
+    const dx = f.x0 + 0.1;
+    for (const z of [f.z0 - 0.04, f.z1 + 0.04]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, top - t.heightAt(dx, z) + 0.25, 6), post); p.position.set(dx, (top + t.heightAt(dx, z) + 0.25) / 2, z); p.castShadow = true; g.add(p); }
+    const chequer = new THREE.MeshBasicMaterial({ map: tex });   // on the banner's two broad faces (+x and -x)
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16, f.z1 - f.z0 + 0.1), [chequer, chequer, post, post, post, post]);
+    banner.position.set(dx, top + 0.18, cz); g.add(banner);
   }
 
   private floor(x: number, z: number) { return floorAt(this.c.terrain, this.c.wallTop, x, z); }
