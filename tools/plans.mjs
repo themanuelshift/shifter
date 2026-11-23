@@ -110,8 +110,10 @@ P.roses = [['stick', 0.8, -0.52, Math.PI / 2], go('excavator', 3.0, -1.4, 2, 0),
 // Mind the Gas Line — come up from the south cutting, and the moment the blade reaches the paint let it float:
 // from there it shaves everything down to the grade the tracks are already sitting on, right over the line
 const gasX = [-1.0, -0.35, 0.35, 1.0, -0.7, 0, 0.7];
-P.gasline = [rep(1, gasX.flatMap(x => [go('dozer', x, -2.9, 2, -1), go('dozer', x, -2.6, 1, -1), go('dozer', x, -0.5, 0, 1), go('dozer', x, 2.2, 0, 0), back('dozer', x, -2.0, 2, -1)])),
-  rep(2, gasX.flatMap(x => [go('dozer', x, -2.1, 2, -1), go('dozer', x, -1.9, 1, -1), go('dozer', x, 2.2, 0, 0), back('dozer', x, -1.8, 2, -1)]))];
+// three cutting passes that stop well short of the main (with the full blade a dozer cuts deep: cutting right up
+// to it leaves you floating over it from the bottom of your own trench), then floating passes from the far side
+P.gasline = [rep(1, [-1.0, 0, 1.0].flatMap(x => [go('dozer', x, -2.9, 2, -1), go('dozer', x, -2.6, 1, -1), go('dozer', x, -1.5, 0, 1), go('dozer', x, 2.2, 0, 0), back('dozer', x, -2.0, 2, -1)])),
+  rep(2, gasX.flatMap(x => [go('dozer', x, -2.8, 2, -1), go('dozer', x, -2.6, 1, -1), go('dozer', x, 2.2, 0, 0), back('dozer', x, -2.5, 2, -1)]))];
 
 // Haul Ramp — the dozer pushes fill up the slip to stretch it into a ramp a loaded truck can climb,
 // then the excavator loads and the truck hauls up onto the bench and tips into the pad

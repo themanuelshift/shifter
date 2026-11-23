@@ -45,6 +45,7 @@ The Backyard and Job Site people are Synty **Sidekick Modern Civilians**, assemb
 
 ## Dev tools
 - `node tools/plans.mjs && npx tsx tools/bal.ts <jobId> [plan.json] [v]` — balance harness: runs a scripted strategy for any job and crew (`tools/plans/`). Pars are set to about 1.2× the bot's time.
+- `npx tsx tools/realism.ts [v]` — real-world check: pushes the same stockpile with the real dozer using different techniques (slot dozing, downhill and uphill, long pushes, loading the blade by cutting) and checks the production gain or loss lands in the range real operator guides and production charts give. The guidebook teaches these, so run it after touching the dozer or the sand.
 - `npx tsx tools/exauto.ts <level> '<plan json>'` — headless excavator dig/dump autopilot.
 - `node tools/play.mjs <level> '<steps>'` — scripted keyboard/mouse play in headless Edge with screenshots.
 - `npx tsx tools/auto.ts <level> '<waypoints json>' v` — headless autopilot used for balancing.
