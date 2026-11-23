@@ -6,6 +6,9 @@
 import * as THREE from 'three';
 import { Terrain } from '../src/terrain';
 import { Dozer } from '../src/dozer';
+import { Truck } from '../src/truck';
+import { SkidSteer } from '../src/skid';
+import type { Tracked } from '../src/machine';
 import { GRID, CELL } from '../src/levels';
 
 const V = process.argv[2] === 'v';
@@ -78,6 +81,26 @@ const hollow = (x: number, z: number) => pile(x, z) - (Math.abs(x) < 1.5 && z > 
 const inHollow = (x: number, z: number) => Math.abs(x) < 1.5 && z > 1 && z < 3;
 const cutFill = run(hollow, lanes([-1.05, 0, 1.05], 3, 3.2), inHollow), floatFill = run(hollow, lanes([-1.05, 0, 1.05], 3, 3.2, 'float'), inHollow);
 ratio('blade down vs floating (filling)', cutFill, floatFill, 1.4, 4, 'load the blade by cutting, then carry it');
+
+// 5. the haulers and the loader feel the grade too, and more with a load on: a loaded truck crawls up a ramp
+//    that an empty one takes in its stride, and rolls down it quicker. (Real haul trucks lose far more on a
+//    grade than this, but they're power-limited at speed; these are geared toys at a crawl, so we only check
+//    the direction and a sensible size.)
+const travel = (make: (t: Terrain) => Tracked, grade: number, loaded: boolean) => {
+  const t = new Terrain(GRID, CELL); t.shape((x, z) => 0.45 + grade * z);
+  const mc = make(t); mc.place(0, -2, 0);
+  if (loaded) { const a = mc as any; if ('cap' in a) a.fill = a.cap; else a.fill = 0.045; }
+  let time = 0;
+  while (mc.pos.y < 2 && time < 60) { mc.update(1 / 60, { ...IDLE, throttle: 1 }, cam, false, null); time += 1 / 60; }
+  return 4 / time;
+};
+const truck = (t: Terrain) => new Truck(t), skid = (t: Terrain) => new SkidSteer(t);
+const speedRatio = (name: string, make: (t: Terrain) => Tracked, grade: number, loaded: boolean, lo: number, hi: number, why: string) =>
+  checks.push({ name, got: travel(make, grade, loaded) / travel(make, 0, loaded), lo, hi, why });
+speedRatio('loaded truck up 10% vs flat', truck, 0.10, true, 0.75, 0.92, 'grade resistance, worse with a load');
+speedRatio('empty truck up 10% vs flat', truck, 0.10, false, 0.85, 0.97, 'an empty truck feels it less');
+speedRatio('loaded truck down 10% vs flat', truck, -0.10, true, 1.05, 1.3, 'the slope helps going down');
+speedRatio('full skid steer up 10% vs flat', skid, 0.10, true, 0.8, 0.95, 'grade resistance');
 
 let bad = 0;
 for (const c of checks) {

@@ -19,8 +19,6 @@ const BLADE_F0 = 0.52, BLADE_F1 = 0.68, DEPOSIT_F1 = 0.9, BLADE_W = 0.86;
 // every technique (slot dozing +30%, a 6% downhill push 1.6x); at 0.6 they land on the handbook figures.
 const PILE_MAX = 0.6;
 const ROCK_K = 1.9;   // rock mass → blade resistance (a big rock needs 1st gear)
-/** grade resistance: speed lost per unit of slope driving uphill (and gained going down), as on a real site */
-const GRADE = 0.8;
 
 export type BladeMode = 'float' | 'cut' | 'raise';
 
@@ -80,8 +78,6 @@ export class Dozer extends Tracked {
     this.meter = this.load / 1.7;
     let factor = 1;
     if (throttle > 0) factor = this.load < 1 ? 1 - 0.35 * this.load : Math.max(0, 0.65 * (1.7 - this.load) / 0.7);
-    // uphill is slower and downhill quicker, whichever way you're facing
-    if (throttle !== 0) factor *= Math.max(0.3, Math.min(1.6, 1 - GRADE * this.slope * Math.sign(throttle)));
     // shoving a big pile in a high gear lugs the engine until it dies
     if (this.gear > 0 && throttle > 0 && this.load > 1.35) this.lug += dt; else this.lug = Math.max(0, this.lug - dt * 2);
     if (this.lug > 0.7) { this.stall = 1.6; this.lug = 0; this.stalls++; this.v = 0; this.emitAt('stall', this.stackWorld(), 1); }

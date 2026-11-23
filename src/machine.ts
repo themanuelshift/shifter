@@ -61,6 +61,11 @@ export abstract class Tracked {
   protected hull = 0.32;
   /** multiplies the gear's climb limit (a loaded truck climbs worse) */
   protected climbMul = 1;
+  /** grade resistance: speed lost per unit of slope driving uphill, and gained going down, whichever way the
+   *  machine faces (a real site's grade factor; tools/realism.ts checks it) */
+  protected gradeK = 0.8;
+  /** a full machine feels the slope more: haulers and loaders scale the grade by how loaded they are */
+  protected gradeLoad() { return 1; }
   /** depth of water under the machine: wading drags it down, up to about a third of its speed near hull depth */
   wading = 0;
   /** other machines on the job, for collisions */
@@ -266,7 +271,8 @@ export abstract class Tracked {
     const g = this.gears[this.gear];
     this.wading = world.waterDepth(this.pos.x, this.pos.y);
     const wade = 1 - 0.65 * Math.min(1, this.wading / (this.hull * 0.8));
-    const target = throttle * g.speed * factor * upgrades.speed * wade;
+    const grade = throttle === 0 ? 1 : clamp(1 - this.gradeK * this.gradeLoad() * this.slope * Math.sign(throttle), 0.3, 1.6);
+    const target = throttle * g.speed * factor * upgrades.speed * wade * grade;
     const accel = throttle === 0 ? 6 : 3.5 - this.gear * 0.6;
     this.v += clamp(target - this.v, -accel * dt * 1.6, accel * dt);
     this.blocked = false;

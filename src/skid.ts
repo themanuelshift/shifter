@@ -64,6 +64,7 @@ export class SkidSteer extends Tracked {
   protected pivots() { return { body: this.body, arms: this.arms, bucket: this.bucketG }; }
   protected modelDims() { return { bucketW: B_W }; }
 
+  protected gradeLoad() { return 1 + 0.4 * (this.held ? 1 : Math.min(1, this.fill / CAP)); }
   protected onPlace() { this.fill = 0; this.held = null; this.lift = 0.15; this.curl = 0.4; this.tipped = 0; this.noseDives = 0; this.risk = 0; this.load = 0; }
 
   /** short wheelbase, and a raised load makes it tippy sideways too */

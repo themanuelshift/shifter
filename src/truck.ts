@@ -75,6 +75,7 @@ export class Truck extends Tracked {
 
   protected onPlace() { this.fill = 0; this.tip = 0; this.lug = 0; this.dumped = 0; this.climbMul = 1; this.bedRocks = []; }
   /** bed load including rocks, 0..1 */
+  protected gradeLoad() { return 1 + 0.6 * this.loadFrac; }
   get loadFrac() { return Math.min(1, (this.fill + this.bedRocks.length * ROCK_VOL) / this.cap); }
 
   /** a loaded or tipped-up bed is top-heavy */
@@ -140,7 +141,8 @@ export class Truck extends Tracked {
     const strain = loadF * (this.gear / 2) * (0.4 + uphill * 4);
     if (this.gear > 0 && Math.abs(throttle) > 0 && strain > 0.9) this.lug += dt; else this.lug = Math.max(0, this.lug - dt * 2);
     if (this.lug > 1.0) { this.stall = 1.6; this.lug = 0; this.stalls++; this.v = 0; this.emitAt('stall', this.stackWorld(), 1); }
-    const factor = 1 - 0.35 * loadF * (this.gear / 2) - Math.min(0.5, uphill * loadF);
+    // (the slope itself is grade resistance, in drive(): heavier the fuller the bed)
+    const factor = 1 - 0.35 * loadF * (this.gear / 2);
     this.drive(dt, throttle, Math.max(0.2, factor));
     this.follow(dt);
 

@@ -351,7 +351,7 @@ export const LEVELS: Level[] = [
     blurb: "Mom wants the sand pile moved to the planter across the yard. Too far to carry in a bucket — load the truck, drive it over and tip it in. Tab swaps machines.",
     tier: 'Sandbox',
     needXp: 180,
-    par: 230,
+    par: 285,
     spawn: { x: -2.6, z: -1.2, heading: Math.PI * 1.2 },
     crew: [
       { kind: 'excavator', x: -2.6, z: -1.2, heading: Math.PI * 1.2 },
@@ -453,7 +453,7 @@ export const LEVELS: Level[] = [
     blurb: 'Cut a flat terrace into the slope for the patio. Fill the low edge — and hold it up with sleepers or it all slides downhill.',
     tier: 'Backyard',
     needXp: 230,
-    par: 205,
+    par: 230,
     sticks: 4,
     spawn: { x: -4.2, z: 3.4, heading: Math.PI * 0.6 },
     crew: [{ kind: 'skid', x: -4.2, z: 3.4, heading: Math.PI * 0.6 }, { kind: 'dozer', x: -4.4, z: 1.0, heading: Math.PI / 2 }],
