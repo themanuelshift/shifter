@@ -114,6 +114,24 @@
   .card .t { font-family: 'Bungee'; font-size: 16px; }
   .card .d { font-size: 13px; margin-top: 4px; }
   .card .s { margin-top: 6px; font-size: 16px; }
+  /* the Toy Shelf: toys standing on wooden planks */
+  .shelf { border: 3px solid var(--ink); border-radius: 12px; background: #f3dfb8; padding: 6px 12px 0; }
+  .shelfrow { padding-top: 6px; }
+  .shelfhead { font-size: 12px; opacity: .85; margin-bottom: 2px; }
+  .shelfhead b { font-family: 'Bungee'; font-weight: normal; font-size: 13px; }
+  .shelfitems { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; padding: 4px 4px 0; border-bottom: 10px solid #a8743f; box-shadow: 0 3px 0 var(--ink); margin-bottom: 10px; }
+  .stoy { width: 92px; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 4px 2px 6px; border: 2px solid transparent; border-radius: 10px; background: none; font: inherit; color: inherit; }
+  .stoy .ic { font-size: 34px; line-height: 1.1; filter: drop-shadow(2px 2px 0 rgba(35,28,18,.25)); }
+  .stoy .nm { font-size: 11px; font-weight: 800; line-height: 1.15; margin-top: 2px; }
+  .stoy .tag { font-size: 10px; font-weight: 800; opacity: .6; margin-top: 2px; }
+  button.stoy { cursor: pointer; }
+  button.stoy:hover, button.stoy:focus-visible { border-color: var(--ink); background: #fff8e6; outline: none; }
+  .stoy.picked { border-color: var(--ink); background: var(--hv); }
+  .stoy.picked .tag { opacity: 1; }
+  .stoy.locked .ic { opacity: .35; filter: grayscale(1); }
+  .stoy.locked .nm { font-weight: 600; opacity: .6; }
+  .newtoy { display: flex; align-items: center; gap: 10px; text-align: left; margin: 8px auto 0; max-width: 460px; padding: 8px 12px; border: 3px solid var(--ink); border-radius: 12px; background: #fff7d6; font-size: 13px; }
+  .newtoy span { font-size: 38px; }
   .patches { display: flex; flex-wrap: wrap; gap: 8px; }
   .patch { border: 2px solid var(--ink); border-radius: 20px; padding: 4px 10px; font-size: 13px; font-weight: 800; background: #fff; }
   .patch.off { opacity: .35; filter: grayscale(1); }

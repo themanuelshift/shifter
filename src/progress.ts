@@ -2,7 +2,8 @@
 
 export interface Save {
   xp: number;
-  levels: Record<string, { stars: number; best: number }>;
+  /** per scene: best stars and time, and (Race Day) whether you've beaten Captain Sandy there */
+  levels: Record<string, { stars: number; best: number; bonus?: boolean }>;
   patches: string[];
   /** Dozer Guidebook pages found (guidebook.ts) */
   guide?: string[];
@@ -11,6 +12,8 @@ export interface Save {
   cash?: number;
   /** gear upgrades bought */
   upgrades?: string[];
+  /** the Toy Shelf car you race with (shelf.ts) */
+  car?: string;
 }
 
 export const PATCHES: Record<string, { name: string; desc: string; icon: string }> = {

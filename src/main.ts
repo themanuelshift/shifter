@@ -28,6 +28,7 @@ import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind, wa
 import { musicTier, musicUpdate } from './music';
 import { initLook } from './look';
 import { RuleBook, Broken, ruleIcon } from './rules';
+import { SHELF, has, owned, myCar, ShelfDisplay, type ShelfToy } from './shelf';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -181,6 +182,9 @@ scene.add(rain.group);
 // build-then-test jobs: the toy that tests what you built, and whether it's being tested right now
 let toy: Toy | null = null;
 let testing = false, tests = 0, testEnd = 0, toyRoll = 0;
+// the Toy Shelf's toys, set out round the sandbox in the toy scenes
+const shelfShow = new ShelfDisplay(terrain.size / 2, 0.9);
+scene.add(shelfShow.group);
 const toyCtx: ToyCtx = {
   terrain, wallTop, water, fx,
   sound: { hit: e => rockHit(e), roll: r => { toyRoll = r; }, splash: sz => splash(sz), go: () => sfx.horn() },
@@ -463,6 +467,7 @@ function startLevel(l: Level, brief = false) {
     }
   }
   for (let i = 0; i < 400; i++) if (terrain.relax() < 1e-3) break; // settle the initial shapes
+  toyCtx.car = myCar(save);
   toy = l.toy ? makeToy(l.toy, toyCtx) : null;
   toy?.setup();
   testing = false; tests = 0; testEnd = 0;
@@ -486,6 +491,7 @@ function startLevel(l: Level, brief = false) {
   rules.start(l.rules, terrain, l.goals, l.tier);
   applyTheme(THEMES[l.tier]);
   buildLevelVisuals(l);
+  shelfShow.show(save, !!l.toy);
   const spec = l.crew ?? [{ kind: l.machine ?? 'dozer', ...l.spawn }];
   crew = spec.map(c => byKind[c.kind]);
   for (const mc of ALL) mc.mesh.visible = crew.includes(mc);
@@ -609,6 +615,26 @@ function guideTick(dt: number, inp: Frame) {
   }
   // a buried service or a lawn you mustn't dig, once its warning starts to climb
   if (rules.level.some(v => v > 0.25) && level?.rules?.some(r => r.type === 'borrow' || (r.type === 'keep' && ['gas', 'water', 'cable', 'lawn'].includes(r.prop ?? '')))) learn('float');
+}
+
+/** what a shelf toy does in the game, for its card */
+function shelfUse(t: ShelfToy) { return t.kind === 'car' ? 'Race with it on Race Day.' : t.kind === 'figure' ? 'It comes and watches you play.' : 'It goes up next to the sandbox.'; }
+
+/** the Toy Shelf in the menu: three shelves (cars, figures, buildings), the toys you've got and gaps for the rest */
+function shelfHtml() {
+  const car = myCar(save), got = owned(save).length;
+  const shelf = (kind: ShelfToy['kind'], head: string, note: string) => `<div class="shelfrow"><div class="shelfhead"><b>${head}</b> ${note}</div><div class="shelfitems">${
+    SHELF.filter(t => t.kind === kind).map(t => has(save, t.id)
+      ? `<${kind === 'car' ? `button data-car="${t.id}"` : 'div'} class="stoy ${kind === 'car' && t.id === car ? 'picked' : ''}" title="${t.desc}">
+          <span class="ic">${t.icon}</span><span class="nm">${t.name}</span>${kind === 'car' ? `<span class="tag">${t.id === car ? '🏁 racing' : 'pick'}</span>` : ''}</${kind === 'car' ? 'button' : 'div'}>`
+      : `<div class="stoy locked" title="${t.how}"><span class="ic">❔</span><span class="nm">${t.how}</span></div>`).join('')}</div></div>`;
+  return `<h3>🧸 Toy Shelf <span style="font:800 13px Nunito,sans-serif;opacity:.65">${got} of ${SHELF.length} toys</span></h3>
+    <p style="margin:0 0 8px;font-size:13px">Every scene you clear puts a toy on the shelf, and stars and races win a few more.</p>
+    <div class="shelf">
+      ${shelf('car', '🏎️ Cars', 'race with one on Race Day: click to pick it')}
+      ${shelf('figure', '🧍 Figures', 'they come and watch from the edge of the sandbox')}
+      ${shelf('build', '🏰 Buildings', 'they go up round the sandbox')}
+    </div>`;
 }
 
 /** the guidebook in the menu: the pages you've found, and blanks for the rest */
@@ -930,7 +956,11 @@ function win() {
   const firstClear = !prev;
   const xp = (firstClear ? 40 : 10) + (st - (prev?.stars ?? 0) > 0 ? (st - (prev?.stars ?? 0)) * 10 : 0);
   save.xp += xp;
-  save.levels[level.id] = { stars: Math.max(st, prev?.stars ?? 0), best: Math.min(time, prev?.best ?? 1e9) };
+  const hadToys = new Set(owned(save).map(t => t.id));
+  save.levels[level.id] = { stars: Math.max(st, prev?.stars ?? 0), best: Math.min(time, prev?.best ?? 1e9), ...(prev?.bonus || toy?.bonus ? { bonus: true } : {}) };
+  const newToys = owned(save).filter(t => !hadToys.has(t.id));
+  if (level.toy) { if (newToys.length) shelfShow.show(save, true); shelfShow.cheer(); }
+
   const got: string[] = [];
   const tryAward = (id: string) => { if (award(save, id)) got.push(id); };
   tryAward('first_push');
@@ -954,6 +984,7 @@ function win() {
     <p><span class="xp">+${xp} VETERANCY</span> &nbsp; total ${save.xp}</p>
     ${earned && stage?.money ? `<p><span class="xp" style="background:#2f7d32;color:#fff">+${fmtMoney(earned)} ${stage.money.toUpperCase()}</span> &nbsp; bank ${fmtMoney(save.cash ?? 0)}</p>` : ''}
     ${got.map(id => `<div class="patch" style="display:inline-block;margin:3px">${PATCHES[id].icon} ${PATCHES[id].name}</div>`).join('')}
+    ${newToys.map(t => `<div class="newtoy"><span>${t.icon}</span><div><b>New on the Toy Shelf: ${t.name}</b><br>${t.desc} ${shelfUse(t)}</div></div>`).join('')}
     <p style="margin-top:18px">
       ${nextOpen ? `<button class="btn" id="bNext">Next job ▶</button>` : ''}
       <button class="btn" id="bRetry">Retry</button>
@@ -1081,6 +1112,7 @@ function playMenu() {
     </div>
     <p style="margin:6px 0 0">Shape the sandbox with your toy machines, then press <kbd>G</kbd>: <b>Let's see!</b> Your toys play it out, and the sand has to work.</p>
     ${chapters}
+    ${shelfHtml()}
     <div class="judgebar" style="margin-top:18px"><div><b>When I grow up…</b> The real machines: jobs for the neighbours, apprentice work on a building site, and the floods.</div>
       <button class="btn" id="bGrown">🏗 Grown-up jobs ▶</button></div>
     ${guideHtml()}
@@ -1168,6 +1200,9 @@ function openMenu() {
   document.getElementById('bPlaytime')?.addEventListener('click', () => { menuMode = 'play'; sfx.shift(); openMenu(); $('menuPanel').scrollTop = 0; });
   document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); sfx.place(); openMenu(); });
   document.getElementById('relockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = false; store(save); openMenu(); });
+  document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-car]').forEach(b => {
+    b.onclick = () => { save.car = b.dataset.car; store(save); sfx.shift(); const y = $('menuPanel').scrollTop; openMenu(); $('menuPanel').scrollTop = y; };
+  });
   document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-go]').forEach(b => {
     b.onclick = () => { ensureAudio(); startLevel(LEVELS[+b.dataset.go!], true); };
   });
@@ -1560,6 +1595,7 @@ function frame(now: number) {
   $('meterLabel').textContent = m.meterLabel;
   reticle.visible = state === 'play' && m === excavator && !sticks.building;
   sticks.update(dt);
+  shelfShow.update(dt);
   rules.animate(dt);
   if (reticle.visible) {
     reticle.position.set(aim.x, aim.y + 0.03, aim.z);

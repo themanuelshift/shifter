@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Figure } from '../people';
 import { solidRect, toyMat, type Toy, type ToyCtx, type ToyStatus } from './index';
+import { carModel } from '../shelf';
 
 // Race Day: a toy slot-car track you lay piece by piece, train-set style, onto the sand you've shaped. Join it
 // up into a loop, press G, and you race it: W is the throttle, S the brake, and the car keeps to the slot.
@@ -137,7 +138,7 @@ export class RaceToy implements Toy, TrackKit {
     this.goal = d.text?.goal ?? '🏁 Lay a track that joins up, then race it';
     this.brief = d.text?.brief ?? ['🏁 Lay the track piece by piece and join it back up to the start', 'Then race it: bank the bends with sand to beat Captain Sandy'];
     this.pieces = [{ kind: 'S', at: { i: 0, j: 0, d: d.dir } }];
-    this.car = this.makeCar(0xd8342c, false);
+    this.car = carModel(c.car ?? 'racer', this.wheels); this.car.rotation.order = 'YXZ';
     this.ghostCar = this.makeCar(0x3ccf6a, true);
     this.ghostCar.visible = false;
     this.trackMesh.castShadow = false; this.trackMesh.receiveShadow = true;
@@ -713,8 +714,8 @@ export class RaceToy implements Toy, TrackKit {
     this.sandy.play(this.bonus ? 'clap' : 'cheer');
     this.hud = `🏁 ${me.toFixed(1)} s<small>Captain Sandy ${sandy.toFixed(1)} s</small>`;
     this.winMsg = this.bonus
-      ? `You beat Captain Sandy! ${me.toFixed(1)} s to his ${sandy.toFixed(1)} s (best lap ${this.best.toFixed(1)} s)`
-      : `Captain Sandy wins it, ${sandy.toFixed(1)} s to your ${me.toFixed(1)} s. Bank the bends with sand to take them faster`;
+      ? `You beat Captain Sandy! ${me.toFixed(1)} s to his ${sandy.toFixed(1)} s (best lap ${this.best.toFixed(1)} s).`
+      : `Captain Sandy wins it, ${sandy.toFixed(1)} s to your ${me.toFixed(1)} s. Bank the bends with sand to take them faster.`;
     return 'win';
   }
 

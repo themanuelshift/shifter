@@ -24,6 +24,8 @@ export interface ToyCtx {
   /** the shared flood sim (water toys reset it for each run) */
   water: Water;
   fx: Particles;
+  /** the Toy Shelf car you race with (Race Day) */
+  car?: string;
   sound: {
     hit(energy: number): void;     // a bump, a thud
     roll(rate: number): void;      // something rolling or scraping over the sand (per frame)

@@ -46,6 +46,12 @@ moves it: a bend banked up on its outside edge takes a lot more, a crest throws 
 takes off, and a hill steeper than the little motor can manage stops it. Captain Sandy's ghost is his best lap
 on a flat table, so beating him means a better track than a flat one (the bonus star).
 
+## Toy Shelf (`src/shelf.ts`)
+Every toy-box scene you clear puts a toy on the shelf (in the menu), and a few more come from stars, from
+beating Captain Sandy on every Race Day track and from clearing the whole box: 22 in all. Cars you race with
+on Race Day (pick one on the shelf; they all race the same). Figures come and stand on the rim of the sandbox
+to watch, and cheer when a scene works. Buildings go up on the lawn round the sandbox.
+
 ## Sound
 Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mouth noises), **small** (Backyard — little single-cylinder engines) and **big** (Job Site — diesel, turbo, air horn, reverse alarm). The shipped packs use ElevenLabs-generated recordings in `public/audio/<pack>/` (engine loops are pitch-shifted with the revs); the synth remains as a fallback for anything missing. To swap any sound for your own recording, list it in `public/audio/manifest.json` (e.g. `{"kid": ["horn", "win"]}`) and add `public/audio/kid/horn.mp3`. Events: `engine shift clunk stall plop horn slide win tip place reverse`. `node tools/audio-demo.mjs` renders a 9-second demo of each pack to `media/`.
 
