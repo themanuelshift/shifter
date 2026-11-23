@@ -34,7 +34,12 @@ const KEY = 'shifter-save-v1';
 export function load(): Save {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || '');
-    if (s && typeof s.xp === 'number') return s;
+    if (s && typeof s.xp === 'number') {
+      // Dolls' Pool Party used to share the id 'pool' with the grown-up Dig the Pool, so an old save's 'pool'
+      // entry could be either: it counted for both then, so it still does
+      if (s.levels?.pool && !s.levels.poolparty) s.levels.poolparty = { ...s.levels.pool };
+      return s;
+    }
   } catch { /* fresh save */ }
   return { xp: 0, levels: {}, patches: [] };
 }

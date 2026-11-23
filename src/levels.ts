@@ -149,7 +149,8 @@ export const LEVELS: Level[] = [
     build: t => t.shape((x, z) => 0.4 + noise(x, z) * 0.6 + mound(x, z, -0.2, 2.8, 1.5, 0.7) + mound(x, z, 3.9, -1.8, 1.4, 0.6) + mound(x, z, -2.6, -2.2, 1.4, 0.5)),
   },
   {
-    id: 'pool',
+    // (was 'pool', which the grown-up Dig the Pool also used: see the save migration in progress.ts)
+    id: 'poolparty',
     title: "Dolls' Pool Party",
     blurb: "The dolls want a swim! The hose fills their pool, but it gives more water than the pool holds, and the spare runs straight for the picnic blanket. Give the spare water a way down the drain, and keep the sandwiches dry.",
     tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
@@ -255,7 +256,7 @@ export const LEVELS: Level[] = [
     blurb: "The action figures want a swimming pool. Dig it out — but that sand mountain will cave in where the popsicle-stick wall ends. You've got 2 spare sticks — plant them first (F).",
     tier: 'Sandbox',
     needXp: 40,
-    par: 95,
+    par: 65,
     sticks: 2,
     spawn: { x: -4, z: 3.5, heading: Math.PI / 2 },
     walls: [...frame(), { x0: -1.2, z0: -1.75, x1: 1.6, z1: -1.6, h: 1.1, kind: 'stick' }],
