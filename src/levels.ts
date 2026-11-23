@@ -80,8 +80,10 @@ const mound = (x: number, z: number, cx: number, cz: number, r: number, hgt: num
 const noise = (x: number, z: number) =>
   0.02 * Math.sin(x * 3.1 + z * 1.7) + 0.015 * Math.sin(x * 7.3 - z * 5.1) + 0.01 * Math.cos(z * 11.0);
 
-// Chapter 1 runs from easy to hard: the guided first push (with coaching, see coach.ts), then grading, a
-// ramp, walls, a long ramp, a drain, a banked marble track, and cut-and-fill for the delivery truck.
+// Chapter 1 runs from easy to hard, by what the bot needs (tools/plans): the guided first push (with coaching,
+// see coach.ts), a ramp for the monster truck (60s), a wall for the soldiers (73s), a drain for the pool (26s, but
+// you have to see it), a long gentle ramp (123s), a precision-graded train bed (267s), cut-and-fill for the delivery
+// truck (190s), and the banked marble track, which even the bot only just makes.
 export const LEVELS: Level[] = [
   {
     id: 'firstpush',
@@ -104,16 +106,6 @@ export const LEVELS: Level[] = [
       // the pile, lined up with the ditch, between it and the dozer
       return h + mound(x, z, 0, -1.75, 0.8, 0.45);
     }),
-  },
-  {
-    id: 'train',
-    title: 'Toy Train',
-    blurb: "The toy train runs from one tunnel to the other, right over a lump and a dip. Grade it a smooth, level bed: cut the hump down, fill the hole, nothing too steep. Then G and all aboard.",
-    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
-    spawn: { x: 0, z: 2.2, heading: Math.PI },
-    walls: frame(), goals: [],
-    toy: { kind: 'train', from: [-5.7, -1.0], to: [5.7, -1.0], bedFrom: 0.5, bedTo: 0.5, maxGrade: 0.18, maxKink: 0.24 },
-    build: t => t.shape((x, z) => 0.47 + noise(x, z) * 0.5 + mound(x, z, -1.6, -1.0, 1.4, 0.42) - mound(x, z, 2.4, -1.0, 1.0, 0.28) + mound(x, z, 0.4, 2.8, 1.4, 0.35)),
   },
   {
     id: 'truckjump',
@@ -139,16 +131,6 @@ export const LEVELS: Level[] = [
     build: t => t.shape((x, z) => 0.52 - 0.035 * z + noise(x, z) * 0.5 + mound(x, z, -1.6, -1.8, 1.6, 0.5) + mound(x, z, 4.3, 3.8, 1.2, 0.4) - mound(x, z, 2.1, 2.0, 1.3, 0.08)),
   },
   {
-    id: 'climb',
-    title: 'The Big Climb',
-    blurb: "Captain Sandy has to plant his flag on top of the big stone. He can only scramble up gentle slopes and little steps, and sand piles up too steep all by itself. Build him a long, gentle ramp, then G and watch him go.",
-    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
-    spawn: { x: -1.2, z: 0.4, heading: Math.PI / 2 },
-    walls: frame(), goals: [],
-    toy: { kind: 'climb', start: [-3.6, 3.6], tower: { x0: 1.6, z0: 0.6, x1: 2.6, z1: 1.6, top: 0.88 }, maxSlope: 0.45, maxStep: 0.12 },
-    build: t => t.shape((x, z) => 0.4 + noise(x, z) * 0.6 + mound(x, z, -0.2, 2.8, 1.5, 0.7) + mound(x, z, 3.9, -1.8, 1.4, 0.6) + mound(x, z, -2.6, -2.2, 1.4, 0.5)),
-  },
-  {
     // (was 'pool', which the grown-up Dig the Pool also used: see the save migration in progress.ts)
     id: 'poolparty',
     title: "Dolls' Pool Party",
@@ -159,6 +141,36 @@ export const LEVELS: Level[] = [
     toy: { kind: 'pool', pool: [-1.0, 0.4], poolR: 0.9, depth: 0.12, hose: [-2.5, 0.4], rate: 0.06, seconds: 10,
       picnic: { x0: 1.5, z0: -0.1, x1: 2.7, z1: 0.9 }, dolls: [[-1.0, -0.8], [0.25, 1.0], [-2.1, 1.4]], drain: { x0: -1.5, z0: 3.0, x1: -0.5, z1: 3.6 } },
     build: t => t.shape((x, z) => 0.5 - 0.03 * x + noise(x, z) * 0.4 - mound(x, z, -1.0, 0.4, 0.95, 0.26) + mound(x, z, -3.4, -3.0, 1.4, 0.45) + mound(x, z, 3.6, 3.4, 1.3, 0.4)),
+  },
+  {
+    id: 'climb',
+    title: 'The Big Climb',
+    blurb: "Captain Sandy has to plant his flag on top of the big stone. He can only scramble up gentle slopes and little steps, and sand piles up too steep all by itself. Build him a long, gentle ramp, then G and watch him go.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
+    spawn: { x: -1.2, z: 0.4, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'climb', start: [-3.6, 3.6], tower: { x0: 1.6, z0: 0.6, x1: 2.6, z1: 1.6, top: 0.88 }, maxSlope: 0.45, maxStep: 0.12 },
+    build: t => t.shape((x, z) => 0.4 + noise(x, z) * 0.6 + mound(x, z, -0.2, 2.8, 1.5, 0.7) + mound(x, z, 3.9, -1.8, 1.4, 0.6) + mound(x, z, -2.6, -2.2, 1.4, 0.5)),
+  },
+  {
+    id: 'train',
+    title: 'Toy Train',
+    blurb: "The toy train runs from one tunnel to the other, right over a lump and a dip. Grade it a smooth, level bed: cut the hump down, fill the hole, nothing too steep. Then G and all aboard.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 320,
+    spawn: { x: 0, z: 2.2, heading: Math.PI },
+    walls: frame(), goals: [],
+    toy: { kind: 'train', from: [-5.7, -1.0], to: [5.7, -1.0], bedFrom: 0.5, bedTo: 0.5, maxGrade: 0.18, maxKink: 0.24 },
+    build: t => t.shape((x, z) => 0.47 + noise(x, z) * 0.5 + mound(x, z, -1.6, -1.0, 1.4, 0.42) - mound(x, z, 2.4, -1.0, 1.0, 0.28) + mound(x, z, 0.4, 2.8, 1.4, 0.35)),
+  },
+  {
+    id: 'delivery',
+    title: 'Delivery Day',
+    blurb: "The toy dump truck has a load for the sandcastle building site up on the wooden platform, and a great big dune is in the way. It can't climb anything steep, and it tips if it leans too far sideways. Cut it a road through the dune and build a gentle ramp up to the platform, then G: it drives itself.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 230,
+    spawn: { x: -1.0, z: 2.8, heading: Math.PI },
+    walls: frame(), goals: [],
+    toy: { kind: 'delivery', start: [-4.4, 4.3], site: { x0: 2.6, z0: -4.8, x1: 4.6, z1: -2.8, top: 0.88 }, maxGrade: 0.3, maxTilt: 0.25, maxStep: 0.08 },
+    build: t => t.shape((x, z) => 0.46 + noise(x, z) * 0.4 + 0.55 * Math.max(0, 1 - ((z - 0.6) / 1.1) ** 2)),
   },
   {
     id: 'marblerun',
@@ -175,16 +187,6 @@ export const LEVELS: Level[] = [
     toy: { kind: 'marble', start: [-3.7, -3.5], cup: [3.7, 3.6], cupR: 0.34 },
     build: t => t.shape((x, z) => 0.42 + 0.02 * (z - x) + noise(x, z) * 0.7
       + mound(x, z, -3.7, -3.5, 2.5, 1.15) + mound(x, z, 3.0, -2.6, 1.3, 0.35) + mound(x, z, -2.4, 3.0, 1.2, 0.3)),
-  },
-  {
-    id: 'delivery',
-    title: 'Delivery Day',
-    blurb: "The toy dump truck has a load for the sandcastle building site up on the wooden platform, and a great big dune is in the way. It can't climb anything steep, and it tips if it leans too far sideways. Cut it a road through the dune and build a gentle ramp up to the platform, then G: it drives itself.",
-    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 230,
-    spawn: { x: -1.0, z: 2.8, heading: Math.PI },
-    walls: frame(), goals: [],
-    toy: { kind: 'delivery', start: [-4.4, 4.3], site: { x0: 2.6, z0: -4.8, x1: 4.6, z1: -2.8, top: 0.88 }, maxGrade: 0.3, maxTilt: 0.25, maxStep: 0.08 },
-    build: t => t.shape((x, z) => 0.46 + noise(x, z) * 0.4 + 0.55 * Math.max(0, 1 - ((z - 0.6) / 1.1) ** 2)),
   },
   {
     id: 'deepend', chapter: 2,

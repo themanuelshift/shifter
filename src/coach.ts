@@ -61,14 +61,23 @@ export const COACH: Record<string, Coaching> = {
       { kb: `Press ${k('G')}: <b>Let's see!</b>`, pad: "Press <b>L3</b> (click the left stick): <b>Let's see!</b>", done: c => c.tests > 0 },
     ],
   },
-  // second scene: the blade's cut, and the gears
-  train: {
+  // second scene (the monster truck's ramp): the blade's cut, the gears, the camera, and popsicle sticks
+  truckjump: {
     steps: [
-      { kb: `New trick: hold ${k('Space')} as you drive to drop the blade and cut into the hump`, pad: 'New trick: hold <b>RT</b> as you drive to drop the blade and cut into the hump', done: c => c.cutT > 1.2, page: 'cut' },
+      { kb: `New trick: hold ${k('Space')} as you drive to drop the blade and cut into a sand pile`, pad: 'New trick: hold <b>RT</b> as you drive to drop the blade and cut into a sand pile', done: c => c.cutT > 1.2, page: 'cut' },
       { kb: `Tap ${k('E')} to shift up a gear. Higher gears are quick for driving back, but too weak to push`, pad: 'Tap <b>RB</b> to shift up a gear. Higher gears are quick for driving back, but too weak to push', done: c => c.upshift, page: 'gears' },
       { kb: `Tap ${k('Q')} to drop back to 1st before you push again`, pad: 'Tap <b>LB</b> to drop back to 1st before you push again', done: c => c.m.gear === 0 && c.downshift },
       { kb: `Tip: ${k('Z')} ${k('X')} turn the camera, the mouse wheel zooms`, pad: 'Tip: the d-pad turns the camera (◀ ▶) and zooms (▲ ▼)', done: c => c.camera, after: 8 },
-      { kb: `Make the bed smooth and level, then ${k('G')}`, pad: 'Make the bed smooth and level, then <b>L3</b>', done: c => c.tests > 0 },
+      { kb: `Popsicle sticks hold up sand steeper than it'll stand by itself. ${k('F')} gets one out`, pad: "Popsicle sticks hold up sand steeper than it'll stand by itself. <b>X</b> gets one out", done: c => c.building || c.planted > 0, after: 14 },
+      { kb: `Aim it with the mouse, ${k('Q')} ${k('E')} turn it, click to plant it. ${k('F')} again to put it away`, pad: 'Aim it with the right stick, <b>LB</b> <b>RB</b> turn it, <b>RT</b> plants it, <b>X</b> puts it away', done: c => c.planted > 0 || !c.building, after: 20 },
+      { kb: `Build the truck a ramp right up to the river, then ${k('G')}`, pad: 'Build the truck a ramp right up to the river, then <b>L3</b>', done: c => c.tests > 0 },
+    ],
+  },
+  // the toy train: precision grading
+  train: {
+    steps: [
+      { kb: "The train derails on any sharp bump. Push the hump's sand into the dip, then let the blade float along the line to level it", done: () => false, after: 12, page: 'float' },
+      { kb: 'Push the spare sand off to the side of the line, not to the end of it: a heap where you stop is a bump', done: () => false, after: 12 },
     ],
   },
   // a long, gentle ramp: spreading in lifts, and keeping straight on slopes
@@ -88,13 +97,6 @@ export const COACH: Record<string, Coaching> = {
   // grown-up jobs with something buried or a lawn you mustn't touch
   gasline: { steps: [{ kb: "See the yellow paint? There's a gas main just under it. Over a service, let go of the blade and let it float", done: () => false, after: 12, page: 'float' }] },
   lawn: { steps: [{ kb: 'Cut only on the heap. Over the lawn, let go of the blade: it floats at track level and only skims', done: () => false, after: 12, page: 'float' }] },
-  // the first scene with popsicle sticks
-  truckjump: {
-    steps: [
-      { kb: `Popsicle sticks hold up sand steeper than it'll stand by itself. ${k('F')} gets one out`, pad: "Popsicle sticks hold up sand steeper than it'll stand by itself. <b>X</b> gets one out", done: c => c.building || c.planted > 0, after: 14 },
-      { kb: `Aim it with the mouse, ${k('Q')} ${k('E')} turn it, click to plant it. ${k('F')} again to put it away`, pad: 'Aim it with the right stick, <b>LB</b> <b>RB</b> turn it, <b>RT</b> plants it, <b>X</b> puts it away', done: c => c.planted > 0 || !c.building, after: 20 },
-    ],
-  },
   // chapter 2: the toy digger
   deepend: {
     steps: [
