@@ -83,7 +83,7 @@ const noise = (x: number, z: number) =>
 // Chapter 1 runs from easy to hard, by what the bot needs (tools/plans): the guided first push (with coaching,
 // see coach.ts), a ramp for the monster truck (60s), a wall for the soldiers (73s), a drain for the pool (26s, but
 // you have to see it), a long gentle ramp (123s), a precision-graded train bed (267s), cut-and-fill for the delivery
-// truck (190s), and the banked marble track, which even the bot only just makes.
+// truck (190s), and the soapbox derby down the mountain.
 export const LEVELS: Level[] = [
   {
     id: 'firstpush',
@@ -173,20 +173,23 @@ export const LEVELS: Level[] = [
     build: t => t.shape((x, z) => 0.46 + noise(x, z) * 0.4 + 0.55 * Math.max(0, 1 - ((z - 0.6) / 1.1) ** 2)),
   },
   {
-    id: 'marblerun',
-    title: 'Marble Mountain',
-    blurb: "You get to let go of the marble at the top of the sand mountain. It has to end up in the cup, but the castle's in the way, and the whole sandbox tips toward the wrong corner. Dig it a track, bank the corners so it doesn't fly out, and press G to see if it works.",
-    tier: 'Sandbox',
-    stage: 'play', pay: 0,
-    needXp: 0,
-    par: 150,
-    sticks: 3,
+    // (replaced Marble Mountain: a marble came off the mountain too fast for any sand track to steer, so even a
+    // perfect bot only made it on one exact line. A soapbox car keeps to a dug groove, and here the sandbox falls
+    // away toward the finish, so it's a matter of steering it round the castle, not fighting the slope.)
+    id: 'derby',
+    title: 'Soapbox Derby',
+    blurb: "Captain Sandy's soapbox racer is waiting at the top of Sand Mountain. No engine, no brakes: let go and it rolls, straight down whatever you've dug for it, and the castle is right in the way of the finish. Dig it a track down the mountain and round the castle (deep and wide enough to keep it in on the bend), then G and off he goes.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 165, sticks: 3,
     spawn: { x: -1.4, z: -1.0, heading: Math.PI * 0.75 },
     walls: [...frame(), { x0: -0.3, z0: -0.2, x1: 0.9, z1: 1.0, h: 1.0, kind: 'castle' }],
     goals: [],
-    toy: { kind: 'marble', start: [-3.7, -3.5], cup: [3.7, 3.6], cupR: 0.34 },
-    build: t => t.shape((x, z) => 0.42 + 0.02 * (z - x) + noise(x, z) * 0.7
-      + mound(x, z, -3.7, -3.5, 2.5, 1.15) + mound(x, z, 3.0, -2.6, 1.3, 0.35) + mound(x, z, -2.4, 3.0, 1.2, 0.3)),
+    toy: { kind: 'truck', look: 'soapbox', start: [-3.7, -3.5], heading: Math.atan2(7.4, 7.1), speed: 0.4,
+      finish: { x0: 3.0, z0: 2.9, x1: 4.4, z1: 4.3 },
+      text: { goal: "🏁 Get Captain Sandy's soapbox racer round the castle and over the finish line",
+        brief: ['🏁 The soapbox racer rolls down the mountain by itself: it has to cross the finish line', 'It goes where the ground takes it. Dig it a track, and make the bend deep and wide enough to keep it in'],
+        win: 'Captain Sandy wins the derby!', slow: 'UH OH!<small>It ran out of go. Keep the track running downhill all the way</small>' } },
+    build: t => t.shape((x, z) => 0.5 - 0.02 * x + noise(x, z) * 0.7
+      + mound(x, z, -3.7, -3.5, 2.5, 1.0) + mound(x, z, 3.0, -2.6, 1.3, 0.35) + mound(x, z, -2.4, 3.0, 1.2, 0.3)),
   },
   {
     id: 'deepend', chapter: 2,

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Figure } from '../people';
 import { floorAt, solidRect, toyMat, type Toy, type ToyCtx, type ToyStatus } from './index';
 
 export interface TruckDef {
@@ -15,6 +16,8 @@ export interface TruckDef {
   motor?: boolean;
   /** a ditch across its way: anywhere in here lower than `floor` and the car drops in and is stuck */
   pit?: { x0: number; z0: number; x1: number; z1: number; floor: number };
+  /** a soapbox racer (a wooden box car with an action figure at the wheel) instead of the monster truck */
+  look?: 'soapbox';
   /** reword it for another scene */
   text?: { goal?: string; brief?: string[]; win?: string; stuck?: string; slow?: string };
 }
@@ -38,6 +41,7 @@ export class TruckToy implements Toy {
   private flip = 0;      // crash tumble
   private crashed = false;
   private pitT = 0;      // bogged down in an unfilled ditch
+  private driver: Figure | null = null;
 
   constructor(private d: TruckDef, private c: ToyCtx) {
     this.goal = d.text?.goal ?? '🚙 Jump the monster truck over the river';
@@ -46,6 +50,7 @@ export class TruckToy implements Toy {
   }
 
   private build() {
+    if (this.d.look === 'soapbox') { this.buildSoapbox(); return; }
     const red = toyMat(0xd8342c, 0.35), black = toyMat(0x1d1d1f, 0.8), chrome = toyMat(0xd9dde0, 0.2);
     const cab = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.5), red); cab.position.y = 0.3; this.body.add(cab);
     const top = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.24), red); top.position.set(0, 0.43, -0.04); this.body.add(top);
@@ -55,6 +60,25 @@ export class TruckToy implements Toy {
       const w = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 14), black);
       w.rotation.z = Math.PI / 2; w.position.set(x, 0.12, z); this.body.add(w); this.wheels.push(w);
     }
+    this.body.traverse(o => { o.castShadow = true; });
+  }
+
+  /** a soapbox racer: a wooden crate on pram wheels, a red nose, a number, and Captain Sandy standing in it */
+  private buildSoapbox() {
+    const wood = toyMat(0xc08a52, 0.85), dark = toyMat(0x5a3b22, 0.9), red = toyMat(0xd8342c, 0.4), black = toyMat(0x1d1d1f, 0.8);
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.11, 0.5), wood); crate.position.set(0, 0.17, -0.02); this.body.add(crate);
+    for (const z of [-0.14, 0.02, 0.18]) { const slat = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.012, 0.03), dark); slat.position.set(0, 0.17, z); this.body.add(slat); }
+    const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.15, 0.2, 4), red); nose.rotation.set(Math.PI / 2, Math.PI / 4, 0); nose.position.set(0, 0.17, 0.33); this.body.add(nose);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.045, 16), toyMat(0xfff6e3, 0.6));
+    for (const sx of [-1, 1]) { const d = disc.clone(); d.position.set(sx * 0.152, 0.17, -0.02); d.rotation.y = sx * Math.PI / 2; this.body.add(d); }
+    for (const [x, z] of [[-0.19, 0.17], [0.19, 0.17], [-0.19, -0.19], [0.19, -0.19]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.035, 14), black);
+      w.rotation.z = Math.PI / 2; w.position.set(x, 0.09, z); this.body.add(w); this.wheels.push(w);
+    }
+    for (const z of [0.17, -0.19]) { const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.4, 6), dark); axle.rotation.z = Math.PI / 2; axle.position.set(0, 0.09, z); this.body.add(axle); }
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 14), black); wheel.position.set(0, 0.28, 0.12); wheel.rotation.x = -0.6; this.body.add(wheel);
+    this.driver = new Figure(2, 0.4, 0x2e7d32);   // Captain Sandy, from The Big Climb
+    this.driver.root.position.set(0, 0.12, -0.06); this.body.add(this.driver.root);
     this.body.traverse(o => { o.castShadow = true; });
   }
 
@@ -104,7 +128,8 @@ export class TruckToy implements Toy {
 
   private floor(x: number, z: number) { return floorAt(this.c.terrain, this.c.wallTop, x, z); }
 
-  idle() {
+  idle(dt = 0) {
+    this.driver?.update(dt);
     const [x, z] = this.d.start;
     this.body.visible = true;
     this.body.position.set(x, this.floor(x, z), z);
@@ -119,10 +144,12 @@ export class TruckToy implements Toy {
     this.v.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(this.d.speed);
     this.air = false; this.t = 0; this.slow = 0; this.flip = 0; this.crashed = false; this.pitT = 0;
     this.c.sound.go();
+    this.driver?.pose();
   }
 
   update(dt: number): ToyStatus {
     this.t += dt;
+    this.driver?.update(dt);
     if (this.crashed) {
       // tumble a moment so you see it go over, then call it
       this.flip += dt;
@@ -188,6 +215,7 @@ export class TruckToy implements Toy {
     const f = this.d.finish;
     if (!this.air && this.p.x >= f.x0 && this.p.x <= f.x1 && this.p.z >= f.z0 && this.p.z <= f.z1) {
       this.c.fx.confetti(this.p.x, this.p.y + 0.4, this.p.z, 120);
+      this.driver?.play('cheer');
       this.winMsg = this.d.text?.win ?? 'Monster truck JUMP!'; return 'win';
     }
     this.slow = sp < 0.15 && !this.air ? this.slow + dt : 0;
@@ -198,6 +226,7 @@ export class TruckToy implements Toy {
 
   private crash(msg: string) {
     this.crashed = true; this.flip = 0; this.failMsg = msg;
+    this.driver?.play('facepalm');
     this.c.sound.hit(0.05); this.c.fx.dust(this.p.x, this.p.y, this.p.z, 10, 1);
     if (this.inRiver()) { this.c.fx.splash(this.p.x, this.p.y, this.p.z, 20, 0, 0, 1.4); this.c.sound.splash(0.8); }
   }
@@ -215,6 +244,6 @@ export class TruckToy implements Toy {
     return Math.atan2(this.floor(this.p.x + fx * e, this.p.z + fz * e) - this.floor(this.p.x - fx * e, this.p.z - fz * e), 2 * e);
   }
 
-  stop() { this.crashed = false; }
+  stop() { this.crashed = false; this.driver?.pose(); }
   trace() { return `v=(${this.v.x.toFixed(2)},${this.v.y.toFixed(2)}) air=${this.air} yaw=${this.yaw.toFixed(2)}`; }
 }
