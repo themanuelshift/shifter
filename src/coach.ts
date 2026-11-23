@@ -28,6 +28,8 @@ export interface CoachCtx {
   tests: number;
   /** popsicle sticks: in build mode, and how many are planted */
   building: boolean; planted: number;
+  /** race track: pieces laid, and whether it's joined up into a loop (null: not a race scene) */
+  track: { laid: number; closed: boolean } | null;
 }
 
 import type { PageId } from './guidebook';
@@ -97,6 +99,27 @@ export const COACH: Record<string, Coaching> = {
   // grown-up jobs with something buried or a lawn you mustn't touch
   gasline: { steps: [{ kb: "See the yellow paint? There's a gas main just under it. Over a service, let go of the blade and let it float", done: () => false, after: 12, page: 'float' }] },
   lawn: { steps: [{ kb: 'Cut only on the heap. Over the lawn, let go of the blade: it floats at track level and only skims', done: () => false, after: 12, page: 'float' }] },
+  // chapter 3: the slot-car track
+  oval: {
+    steps: [
+      { kb: `Captain Sandy's slot-car set! Press ${k('F')} to get the track pieces out`, pad: "Captain Sandy's slot-car set! Press <b>X</b> to get the track pieces out", done: c => c.building || (c.track?.laid ?? 0) > 0 },
+      { kb: `${k('Q')} ${k('E')} pick a piece, ${k('Space')} lays it on the end of the track. Try a straight, then two bends`, pad: '<b>LB</b> <b>RB</b> pick a piece, <b>RT</b> lays it on the end of the track. Try a straight, then two bends', done: c => (c.track?.laid ?? 0) >= 3 },
+      { kb: `Bring it round over the jump and join it back up to the start. ${k('Shift')} takes the last piece back`, pad: 'Bring it round over the jump and join it back up to the start. <b>LT</b> takes the last piece back', done: c => !!c.track?.closed },
+      { kb: `Press ${k('G')} to race! ${k('W')} goes, ${k('S')} brakes. Too fast into a bend and it flies off`, pad: 'Press <b>L3</b> to race! <b>RT</b> goes, <b>LT</b> brakes. Too fast into a bend and it flies off', done: c => c.tests > 0 },
+      { kb: "To beat Captain Sandy, bank the bends: push sand up under their outside edge, so the car can lean into them. The track sits on whatever sand's under it", done: () => false, after: 16 },
+    ],
+  },
+  castlerun: {
+    steps: [
+      { kb: "The little car can't climb the dune. Cut it a gentle road through, on both sides of the castle: blade down, and push what you cut on out of the way", done: () => false, after: 14, page: 'cut' },
+      { kb: 'Lay the loop wide, so the bends are off the dune: a bend on a slope leans the wrong way', done: () => false, after: 12 },
+    ],
+  },
+  riverrun: {
+    steps: [
+      { kb: "The bridge stands up on legs. Push sand right up to the bank where each end goes, then stop each push a little sooner, so the ramp's long and gentle", done: () => false, after: 16, page: 'spread' },
+    ],
+  },
   // chapter 2: the toy digger
   deepend: {
     steps: [

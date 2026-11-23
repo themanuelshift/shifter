@@ -9,6 +9,7 @@
 //   ["skiddump"]                         skid steer: lift and hold until the bucket is empty
 //   ["aim", x, z, seconds]              excavator: swing toward a point and wait
 //   ["stick", x, z, ang]                 plant a wall
+//   ["track", kind]                      race scenes: lay a track piece on the end (S straight, L/R bend, B bridge)
 //   ["rep", n, [ops...]]                 repeat
 import { readFileSync, existsSync } from 'fs';
 import * as THREE from 'three';
@@ -25,7 +26,7 @@ import { RuleBook } from '../src/rules';
 import { Water, FloodMeter } from '../src/water';
 import { makeToy } from '../src/toys';
 
-const [id, planArg, verb] = process.argv.slice(2); (globalThis as any).DBG = verb === 'v';
+const [id, planArg, verb] = process.argv.slice(2); (globalThis as any).DBG = verb === 'v'; (globalThis as any).RACE = process.env.RACE;
 const L = LEVELS.find(l => l.id === id)!;
 const planPath = planArg ?? `tools/plans/${id}.json`;
 const plan = JSON.parse(existsSync(planPath) ? readFileSync(planPath, 'utf8') : planArg);
@@ -212,6 +213,10 @@ function run(ops: any[]) {
       sticks.building = true; sticks.ang = op[3]; const m = crew[0]; sticks.aimAt(op[1], op[2], 0, m.pos.x, m.pos.y);
       const r = sticks.act(); if (!r && V) console.log('stick failed at', op[1], op[2], sticks.mode); if (r) book.rebase(r.x, r.z);
       sticks.building = false;
+    } else if (k === 'track') {
+      const tk = (toy as any)?.track; if (!tk) continue;
+      if (!tk.lay(op[1]) && V) console.log('track piece', op[1], 'would not go:', tk.says);
+      for (let f = 0; f < 20; f++) tick(null, IDLE);
     } else if (k === 'wait') { while (time < op[1] && !done()) tick(null, IDLE); }
     else if (k === 'rep') for (let n = 0; n < op[1] && !done(); n++) { run(op[2]); if (V) console.log(`  rep ${n + 1} t=${time.toFixed(0)} ${pct()}${book.rules.length ? " rules " + book.level.map(v => Math.round(v * 100)) : ""}`); }
   }
@@ -233,6 +238,7 @@ if (toy) {
     for (let j = 2; j < GRID; j += 4) { let r = ''; for (let i = 2; i < GRID; i += 2) { const k = t.idx(i, j), w = toyWater.w[k]; r += t.solid[k] ? '#' : w > 0.05 ? '≈' : w > 0.012 ? '~' : '.'; } rows.push(r); }
     console.log(rows.join(String.fromCharCode(10)));
   }
+  if ((toy as any).report) console.log('  track:', (toy as any).report(), (toy as any).trace());
   console.log(`${id}: building took ${time.toFixed(0)}s, then the toy: ${r.toUpperCase()} — ${(r === 'win' ? toy.winMsg : toy.failMsg).replace(/<[^>]+>/g, ' ')} stuck=${stalls} rolled=[${rolledLog}] par=${L.par}`);
   process.exit(0);
 }

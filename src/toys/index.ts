@@ -9,13 +9,14 @@ import { ClimbToy, type ClimbDef } from './climb';
 import { SiegeToy, type SiegeDef } from './siege';
 import { PoolToy, type PoolDef } from './pool';
 import { DeliveryToy, type DeliveryDef } from './delivery';
+import { RaceToy, type RaceDef, type TrackKit } from './race';
 
 // Build-then-test: every "Let's see!" scene is a Toy. You shape the sand while it waits (idle), press G,
 // and it plays out on what you built (update) until it works (win) or doesn't (fail). The game owns the
 // flow (tries, picking it up, the camera, stars); each toy owns its props, its physics and its verdict.
 
 export type ToyStatus = 'running' | 'win' | 'fail';
-export type ToyDef = MarbleDef | TruckDef | TrainDef | ClimbDef | SiegeDef | PoolDef | DeliveryDef;
+export type ToyDef = MarbleDef | TruckDef | TrainDef | ClimbDef | SiegeDef | PoolDef | DeliveryDef | RaceDef;
 
 export interface ToyCtx {
   terrain: Terrain;
@@ -50,6 +51,20 @@ export interface Toy {
   /** what the kid says when it doesn't work, and the line for the result screen */
   failMsg: string;
   winMsg: string;
+  // a toy you drive (the race car): the game hands it your throttle and brake during the run, and doesn't take
+  // driving as "pick it up"
+  readonly driven?: boolean;
+  control?(gas: boolean, brake: boolean): void;
+  /** it drives itself (the bot, Watch the bot) */
+  auto?: boolean;
+  /** shown on the clock while it runs (lap, time) */
+  hud?: string;
+  /** a line to flash up mid-run, and for how long: the game shows it and clears it */
+  note?: [string, number] | null;
+  /** earned the bonus star (beat Captain Sandy), instead of the two-tries star */
+  bonus?: boolean;
+  /** track pieces to lay: F gets them out instead of sticks */
+  track?: TrackKit;
 }
 
 export function makeToy(def: ToyDef, c: ToyCtx): Toy {
@@ -61,6 +76,7 @@ export function makeToy(def: ToyDef, c: ToyCtx): Toy {
     case 'siege': return new SiegeToy(def, c);
     case 'pool': return new PoolToy(def, c);
     case 'delivery': return new DeliveryToy(def, c);
+    case 'race': return new RaceToy(def, c);
   }
 }
 

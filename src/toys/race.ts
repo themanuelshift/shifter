@@ -1,0 +1,747 @@
+import * as THREE from 'three';
+import { Figure } from '../people';
+import { solidRect, toyMat, type Toy, type ToyCtx, type ToyStatus } from './index';
+
+// Race Day: a toy slot-car track you lay piece by piece, train-set style, onto the sand you've shaped. Join it
+// up into a loop, press G, and you race it: W is the throttle, S the brake, and the car keeps to the slot.
+//
+// The track rests on the sand, so the dozer work is the racing line:
+//  - a bend has a speed limit (v²/R against grip), and a bend banked up on sand under its outside edge takes
+//    a lot more. Too fast and the car flies out of the slot (it's put back, but you lose the time)
+//  - a bump is a crest: over it too fast and the car leaves the track, and lands hard, or lands on a bend
+//  - a hill too steep for the little motor and it can't get up at all
+//
+// Captain Sandy's ghost is his best lap on a flat table: the same pieces, no banking, no bumps, no hills. Beat
+// him and you've built (and driven) a better track than a flat one: that's the bonus star.
+
+export type PieceKind = 'S' | 'L' | 'R' | 'B';
+export const PIECE_NAME: Record<PieceKind, string> = { S: 'straight', L: 'left bend', R: 'right bend', B: 'bridge' };
+
+export interface RaceDef {
+  kind: 'race';
+  /** the start/finish straight: the corner it starts from, and which way it runs (0 +z, 1 +x, 2 -z, 3 -x) */
+  start: [number, number]; dir: 0 | 1 | 2 | 3;
+  /** what's in the box (a bend goes either way) */
+  kit: { straight: number; curve: number; bridge?: number };
+  /** places the track has to go: it must pass right over each */
+  gates?: { x: number; z: number; label: string }[];
+  /** the loop has to go all the way round this */
+  around?: { x: number; z: number; label: string };
+  /** a toy river: only a bridge can cross it, at its deck height (the track either side has to meet it) */
+  river?: { x0: number; z0: number; x1: number; z1: number; deck: number };
+  /** a pond the river runs into: no track piece can go over it */
+  pond?: { x0: number; z0: number; x1: number; z1: number };
+  laps?: number;
+  text?: { goal?: string; brief?: string[] };
+}
+
+/** what the game needs to lay track: F gets it out, Q/E pick a piece, Space lays it, Shift takes one back */
+export interface TrackKit {
+  building: boolean;
+  piece: PieceKind;
+  readonly closed: boolean;
+  /** pieces laid (not counting the start straight) */
+  readonly laid: number;
+  /** why the last piece wouldn't go down */
+  says: string;
+  cycle(d: number): void;
+  lay(kind?: PieceKind): boolean;
+  takeBack(): boolean;
+  kitHtml(): string;
+}
+
+const U = 1.2;            // a straight's length and a bend's radius: every piece end lands on a 1.2 grid
+const HW = 0.2;           // half the track's width
+const SPAN = 0.3;         // the track's tilt is read off the sand this far either side of its line
+const DS = 0.1;           // how finely the track is sampled
+const G = 10, MU = 0.6;   // grip: a flat bend of radius 1.2 is good for about 2.7
+const ACC = 4.2, VTOP = 4.2, BRAKE = 7, COAST = 0.8, GK = 0.9;
+const LAND = 1.6;         // land harder than this and it's knocked out of the slot
+const SANDY = 0.97;       // Captain Sandy drives his flat-table lap at this much of the limit
+const BOT = 0.95;         // and the bot drives yours at this much of its limit
+const F: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+
+interface Pose { i: number; j: number; d: number }
+interface Piece { kind: PieceKind; at: Pose }
+/** the track, sampled: positions, heading, bend (+ left), and the height and tilt it takes from the sand */
+interface Prof {
+  n: number; closed: boolean; len: number;
+  x: Float64Array; z: Float64Array; hd: Float64Array; k: Float64Array; s: Float64Array;
+  y: Float64Array; tilt: Float64Array; dy: Float64Array; ddy: Float64Array;
+  bridge: Uint8Array; piece: Int16Array;
+}
+
+const pieceLen = (k: PieceKind) => k === 'L' || k === 'R' ? Math.PI / 2 * U : U;
+function next(p: Pose, k: PieceKind): Pose {
+  const f = F[p.d];
+  if (k === 'L') { const l = F[(p.d + 1) % 4]; return { i: p.i + f[0] + l[0], j: p.j + f[1] + l[1], d: (p.d + 1) % 4 }; }
+  if (k === 'R') { const r = F[(p.d + 3) % 4]; return { i: p.i + f[0] + r[0], j: p.j + f[1] + r[1], d: (p.d + 3) % 4 }; }
+  return { i: p.i + f[0], j: p.j + f[1], d: p.d };
+}
+const same = (a: Pose, b: Pose) => a.i === b.i && a.j === b.j && a.d === b.d;
+
+export class RaceToy implements Toy, TrackKit {
+  readonly goal: string;
+  readonly brief: string[];
+  failMsg = ''; winMsg = '';
+  /** a line to flash up mid-race (the game shows it and clears it), and how long */
+  note: [string, number] | null = null;
+  hud = '';
+  readonly focus = new THREE.Vector3();
+  readonly driven = true;
+  /** drives itself (the bot, Watch the bot); off when it's you at the controls */
+  auto = true;
+  /** beat Captain Sandy */
+  bonus = false;
+  readonly track: TrackKit = this;
+  building = false;
+  piece: PieceKind = 'S';
+  says = '';
+
+  private pieces: Piece[] = [];
+  private P: Prof | null = null;
+  private sig = '';
+  private sandT = 0;
+  private group: THREE.Group | null = null;
+  private trackMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }));
+  private ghostMat = new THREE.MeshBasicMaterial({ color: 0x47c4ff, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
+  private ghostMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.ghostMat);
+  private props = new THREE.Group();
+  private car: THREE.Group;
+  private wheels: THREE.Mesh[] = [];
+  private ghostCar: THREE.Group;
+  private sandy = new Figure(2, 0.4, 0x2e7d32);
+  private gateMarks: THREE.Mesh[] = [];
+
+  // the race
+  private phase: 'idle' | 'bad' | 'count' | 'race' | 'done' = 'idle';
+  private t = 0;          // since G (the countdown's in it)
+  private rt = 0;         // race clock, from GO
+  private s = 0; private v = 0;
+  private air = false; private airT = 0; private cy = 0; private vy = 0;
+  private off = 0;        // out of the slot: tumbling, then put back
+  private offAt = 0;
+  private offV = new THREE.Vector3(); private offP = new THREE.Vector3();
+  private crashes = 0;
+  private stuck = 0;
+  private lap = 0; private lapStart = 0; private best = 0;
+  private gas = false; private brake = false;
+  private prof: Float64Array | null = null;   // the bot's speeds
+  private ghostT: Float64Array | null = null; // Sandy: time at each sample on lap 1 and on a flying lap
+  private ghostF: Float64Array | null = null;
+  private ghostLap1 = 0; private ghostLap = 0;
+  private sandyTime = 0;
+  private count = 0;
+
+  constructor(private d: RaceDef, private c: ToyCtx) {
+    this.goal = d.text?.goal ?? '🏁 Lay a track that joins up, then race it';
+    this.brief = d.text?.brief ?? ['🏁 Lay the track piece by piece and join it back up to the start', 'Then race it: bank the bends with sand to beat Captain Sandy'];
+    this.pieces = [{ kind: 'S', at: { i: 0, j: 0, d: d.dir } }];
+    this.car = this.makeCar(0xd8342c, false);
+    this.ghostCar = this.makeCar(0x3ccf6a, true);
+    this.ghostCar.visible = false;
+    this.trackMesh.castShadow = false; this.trackMesh.receiveShadow = true;
+    this.ghostMesh.visible = false; this.ghostMesh.renderOrder = 2;
+  }
+
+  // ---------- the pieces ----------
+  private get kitLeft() {
+    const used = { S: 0, C: 0, B: 0 };
+    for (const p of this.pieces.slice(1)) { if (p.kind === 'S') used.S++; else if (p.kind === 'B') used.B++; else used.C++; }
+    return { S: this.d.kit.straight - used.S, C: this.d.kit.curve - used.C, B: (this.d.kit.bridge ?? 0) - used.B };
+  }
+  private leftOf(k: PieceKind) { const l = this.kitLeft; return k === 'S' ? l.S : k === 'B' ? l.B : l.C; }
+  private kinds(): PieceKind[] { return this.d.kit.bridge ? ['S', 'L', 'R', 'B'] : ['S', 'L', 'R']; }
+  private end(): Pose { const l = this.pieces[this.pieces.length - 1]; return next(l.at, l.kind); }
+  get closed() { return this.pieces.length > 1 && same(this.end(), this.pieces[0].at); }
+  get laid() { return this.pieces.length - 1; }
+
+  cycle(dir: number) {
+    const ks = this.kinds(), i = ks.indexOf(this.piece);
+    this.piece = ks[(i + (dir > 0 ? 1 : ks.length - 1)) % ks.length];
+    this.ghostPiece();
+  }
+
+  /** world corner of a grid pose */
+  private wp(p: Pose): [number, number] { return [this.d.start[0] + p.i * U, this.d.start[1] + p.j * U]; }
+
+  /** a piece's centreline, every DS or so, from its start (the end isn't included: it's the next piece's start) */
+  private samplesOf(pc: Piece) {
+    const L = pieceLen(pc.kind), n = Math.round(L / DS), [x0, z0] = this.wp(pc.at), h0 = pc.at.d * Math.PI / 2;
+    const k = pc.kind === 'L' ? 1 / U : pc.kind === 'R' ? -1 / U : 0;
+    const out: { x: number; z: number; hd: number; k: number; ds: number }[] = [];
+    for (let m = 0; m < n; m++) {
+      const s = m * L / n;
+      if (k === 0) out.push({ x: x0 + Math.sin(h0) * s, z: z0 + Math.cos(h0) * s, hd: h0, k, ds: L / n });
+      else { const h = h0 + k * s; out.push({ x: x0 + (Math.cos(h0) - Math.cos(h)) / k, z: z0 + (Math.sin(h) - Math.sin(h0)) / k, hd: h, k, ds: L / n }); }
+    }
+    return out;
+  }
+
+  private inRiver(x: number, z: number, pad = 0) {
+    const r = this.d.river;
+    return !!r && x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
+  }
+  private inPond(x: number, z: number) { const r = this.d.pond; return !!r && x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1; }
+
+  /** can this piece go on the end? (and why not) */
+  private check(kind: PieceKind): string {
+    if (this.closed) return "The track's joined up! Shift takes a piece back";
+    if (this.leftOf(kind) <= 0) return `No ${PIECE_NAME[kind]}s left in the box`;
+    const pc: Piece = { kind, at: this.end() }, pts = this.samplesOf(pc), nxt = next(pc.at, kind), closes = same(nxt, this.pieces[0].at);
+    const [ex, ez] = this.wp(nxt), L = pieceLen(kind);
+    const t = this.c.terrain;
+    let wet = 0;
+    for (const p of [...pts, { x: ex, z: ez, hd: nxt.d * Math.PI / 2, k: 0, ds: 0 }]) {
+      if (Math.abs(p.x) > 5.9 || Math.abs(p.z) > 5.9) return "That's off the edge of the sandbox";
+      const rx = -Math.cos(p.hd), rz = Math.sin(p.hd);
+      for (const o of [-HW, 0, HW]) {
+        const x = p.x + rx * o, z = p.z + rz * o;
+        if (this.inPond(x, z)) return "That's in the pond";
+        if (this.inRiver(x, z, 0.06)) { wet++; continue; }   // (half a cell: the water's edge cells are solid)
+        const i = Math.round(t.gi(x)), j = Math.round(t.gi(z));
+        if (!t.inBounds(i, j)) return "That's off the edge of the sandbox";
+        if (t.solid[t.idx(i, j)]) return "There's something in the way";
+      }
+    }
+    if (kind === 'B') {
+      const [sx, sz] = this.wp(pc.at);
+      if (!wet) return 'A bridge goes over the river';
+      if (this.inRiver(sx, sz, 0.1) || this.inRiver(ex, ez, 0.1)) return 'The bridge has to reach right across the river';
+    } else if (wet) return 'Only a bridge can cross the river';
+    // not over (or through) the track that's already down, apart from where they join
+    const have = this.allSamples(), total = have.reduce((a, p) => a + p.ds, 0);
+    let along = 0;
+    for (const p of pts) {
+      let at = 0;
+      for (const q of have) {
+        const near = total - at + along < 0.5 || (closes && at + (L - along) < 0.5);
+        at += q.ds;
+        if (near) continue;
+        if (Math.hypot(p.x - q.x, p.z - q.z) < 0.3) return 'It would run into the track';
+      }
+      along += p.ds;
+    }
+    return '';
+  }
+
+  lay(kind: PieceKind = this.piece) {
+    this.says = this.check(kind);
+    if (this.says) return false;
+    this.pieces.push({ kind, at: this.end() });
+    if (this.leftOf(this.piece) <= 0) { const k = this.kinds().find(k => this.leftOf(k) > 0); if (k) this.piece = k; }
+    this.rebuild();
+    return true;
+  }
+  takeBack() {
+    if (this.pieces.length <= 1) { this.says = "That's the start: it stays"; return false; }
+    this.piece = this.pieces.pop()!.kind; this.says = '';
+    this.rebuild();
+    return true;
+  }
+  kitHtml() {
+    const l = this.kitLeft;
+    const n = (k: PieceKind) => `${k === this.piece && this.building ? '<b>' : ''}${PIECE_NAME[k]}${k === this.piece && this.building ? '</b>' : ''}`;
+    const bits = [`${n('S')} ${l.S}`, `bends ${l.C}`]; if (this.d.kit.bridge) bits.push(`${n('B')} ${l.B}`);
+    return `🏁 Track: ${bits.join(' · ')}${this.closed ? ' · <b style="color:#2e9e4f">joined up!</b>' : ''}`;
+  }
+
+  private allSamples() { return this.pieces.flatMap((p, i) => this.samplesOf(p).map(q => ({ ...q, piece: i, bridge: p.kind === 'B' }))); }
+
+  // ---------- the track on the sand ----------
+  /** sample the track and read its heights and tilt off the sand. A track piece is stiff: it doesn't follow
+   *  every little lump, so the sand's heights are smoothed along it (about half a piece) */
+  private profile(): Prof {
+    const pts = this.allSamples(), closed = this.closed;
+    if (!closed) { const [x, z] = this.wp(this.end()), l = pts[pts.length - 1]; pts.push({ x, z, hd: this.end().d * Math.PI / 2, k: 0, ds: 0, piece: l.piece, bridge: false }); }
+    const n = pts.length, t = this.c.terrain;
+    const P: Prof = { n, closed, len: 0, x: new Float64Array(n), z: new Float64Array(n), hd: new Float64Array(n), k: new Float64Array(n), s: new Float64Array(n),
+      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n) };
+    const raw = new Float64Array(n), rt = new Float64Array(n);
+    let s = 0;
+    pts.forEach((p, i) => {
+      P.x[i] = p.x; P.z[i] = p.z; P.hd[i] = p.hd; P.k[i] = p.k; P.s[i] = s; P.bridge[i] = p.bridge ? 1 : 0; P.piece[i] = p.piece; s += p.ds;
+      const rx = -Math.cos(p.hd), rz = Math.sin(p.hd);
+      if (p.bridge && this.d.river) { raw[i] = this.d.river.deck; rt[i] = 0; return; }
+      raw[i] = t.heightAt(p.x, p.z);
+      rt[i] = (t.heightAt(p.x + rx * SPAN, p.z + rz * SPAN) - t.heightAt(p.x - rx * SPAN, p.z - rz * SPAN)) / (2 * SPAN);
+    });
+    P.len = closed ? s : P.s[n - 1];
+    const at = (a: Float64Array, i: number) => closed ? a[(i % n + n) % n] : a[Math.max(0, Math.min(n - 1, i))];
+    const smooth = (a: Float64Array, r: number) => {
+      const o = new Float64Array(n);
+      for (let i = 0; i < n; i++) { let sum = 0, w = 0; for (let m = -r; m <= r; m++) { const q = r + 1 - Math.abs(m); sum += at(a, i + m) * q; w += q; } o[i] = sum / w; }
+      return o;
+    };
+    P.y = smooth(smooth(raw, 3), 3);
+    P.tilt = smooth(rt, 3).map(v => Math.max(-0.8, Math.min(0.8, v)));
+    for (let i = 0; i < n; i++) {
+      P.dy[i] = (at(P.y, i + 1) - at(P.y, i - 1)) / (2 * DS);
+      P.ddy[i] = (at(P.y, i + 1) - 2 * P.y[i] + at(P.y, i - 1)) / (DS * DS);
+    }
+    return P;
+  }
+
+  /** the speed it can take each sample at: the bends (with their banking), and the crests (it leaves the track) */
+  private limits(P: Prof, flat: boolean) {
+    const out = new Float64Array(P.n);
+    for (let i = 0; i < P.n; i++) {
+      let v = VTOP;
+      const k = Math.abs(P.k[i]);
+      if (k > 0) {
+        const b = flat ? 0 : Math.max(-0.8, Math.min(0.8, P.tilt[i] * Math.sign(P.k[i])));
+        const lat = G * Math.max(0.1, (MU + b) / Math.max(0.3, 1 - MU * b));
+        v = Math.min(v, Math.sqrt(lat / k));
+      }
+      if (!flat && P.ddy[i] < 0) v = Math.min(v, Math.sqrt(G / -P.ddy[i]));
+      out[i] = v;
+    }
+    return out;
+  }
+
+  /** the fastest you could go everywhere, accelerating and braking as hard as the car can (round and round,
+   *  or from a standing start) */
+  private speeds(P: Prof, lim: Float64Array, flat: boolean, fromRest: boolean, k = 1) {
+    const n = P.n, v = Float64Array.from(lim, x => x * k);
+    const slope = (i: number) => flat ? 0 : P.dy[i];
+    const acc = (u: number, i: number) => ACC * (1 - u / VTOP) - G * GK * slope(i);
+    const ds = (i: number) => (i + 1 < n ? P.s[i + 1] : P.len) - P.s[i];
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < n; i++) { const j = (i + 1) % n; v[j] = Math.min(v[j], Math.sqrt(Math.max(0, v[i] * v[i] + 2 * acc(v[i], i) * ds(i)))); }
+      for (let i = n - 1; i >= 0; i--) { const j = (i - 1 + n) % n; v[j] = Math.min(v[j], Math.sqrt(v[i] * v[i] + 2 * Math.max(0.5, BRAKE * 0.85 + G * GK * slope(j)) * ds(j))); }
+    }
+    if (fromRest) {
+      const w = Float64Array.from(v); w[0] = 0;
+      for (let i = 0; i + 1 < n; i++) w[i + 1] = Math.min(w[i + 1], Math.sqrt(Math.max(0, w[i] * w[i] + 2 * acc(w[i], i) * ds(i))));
+      return w;
+    }
+    return v;
+  }
+  /** time at each sample along a lap at those speeds (and the whole lap's) */
+  private times(P: Prof, v: Float64Array) {
+    const t = new Float64Array(P.n + 1);
+    for (let i = 0; i < P.n; i++) { const ds = (i + 1 < P.n ? P.s[i + 1] : P.len) - P.s[i]; t[i + 1] = t[i] + ds / Math.max(0.05, (v[i] + v[(i + 1) % P.n]) / 2); }
+    return t;
+  }
+
+  /** which samples s falls between, and how far: [before, after, fraction, s on this lap] */
+  private seg(s: number): [number, number, number, number] {
+    const P = this.P!;
+    s = P.closed ? ((s % P.len) + P.len) % P.len : Math.max(0, Math.min(P.len, s));
+    let lo = 0, hi = P.n;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P.s[m] <= s) lo = m; else hi = m; }
+    const nx = lo + 1 < P.n ? lo + 1 : P.closed ? 0 : lo, s1 = lo + 1 < P.n ? P.s[lo + 1] : P.len;
+    return [lo, nx, s1 > P.s[lo] ? Math.min(1, (s - P.s[lo]) / (s1 - P.s[lo])) : 0, s];
+  }
+  /** interpolate a profile array at distance s along the track */
+  private atS(a: Float64Array, s: number) { const [lo, nx, f] = this.seg(s); return a[lo] + (a[nx] - a[lo]) * f; }
+  /** the bot's speed for here: the lower of the samples either side (a bend's limit holds right to its end) */
+  private wantAt(s: number) { const [lo, nx] = this.seg(s); return Math.min(this.prof![lo], this.prof![nx]); }
+  private kAt(s: number) { return this.P!.k[this.seg(s)[0]]; }
+  /** heading (exact: a piece's heading turns steadily along it) */
+  private headAt(s: number) { const P = this.P!, [lo, , , ss] = this.seg(s); return P.hd[lo] + P.k[lo] * (ss - P.s[lo]); }
+
+  // ---------- visuals ----------
+  setup() {
+    // the water sits a little below the banks, as the sand was before anyone dug (kept: the banks will change)
+    const r = this.d.river, p = this.d.pond, t = this.c.terrain;
+    if (!r) return;
+    this.waterY = Math.min(t.heightAt(r.x0 - 0.2, (r.z0 + r.z1) / 2), t.heightAt(r.x1 + 0.2, (r.z0 + r.z1) / 2)) - 0.15;
+    for (const w of p ? [r, p] : [r]) solidRect(t, this.c.wallTop, w.x0, w.z0, w.x1, w.z1, this.waterY - 0.02);
+  }
+  private waterY = 0;
+  private riverY() { return this.waterY; }
+
+  visuals(g: THREE.Group) {
+    this.group = g;
+    g.add(this.trackMesh, this.ghostMesh, this.props, this.car, this.ghostCar, this.sandy.root);
+    const t = this.c.terrain;
+    const r = this.d.river;
+    if (r) {
+      const y = this.riverY() + 0.02, blue = new THREE.MeshStandardMaterial({ color: 0x3f8fe0, roughness: 0.1, metalness: 0.1 });
+      for (const w of this.d.pond ? [r, this.d.pond] : [r]) {
+        const water = new THREE.Mesh(new THREE.BoxGeometry(w.x1 - w.x0, 0.04, w.z1 - w.z0), blue);
+        water.position.set((w.x0 + w.x1) / 2, y, (w.z0 + w.z1) / 2); water.receiveShadow = true; g.add(water);
+      }
+      const p = this.d.pond;
+      if (p) {
+        // a rubber duck
+        const yellow = toyMat(0xffd21f, 0.4), duck = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), yellow); body.scale.set(1, 0.75, 1.3); duck.add(body);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), yellow); head.position.set(0, 0.11, 0.1); duck.add(head);
+        const beak = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.07, 8), toyMat(0xff7a1a, 0.4)); beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.1, 0.19); duck.add(beak);
+        duck.position.set((p.x0 + p.x1) / 2 + 0.15, y + 0.06, (p.z0 + p.z1) / 2 - 0.1); duck.rotation.y = 2.2;
+        duck.traverse(o => { o.castShadow = true; }); g.add(duck);
+      }
+      const long = r.x1 - r.x0 > r.z1 - r.z0;
+      for (let k = 0; k < 8; k++) {
+        const s = new THREE.Mesh(new THREE.BoxGeometry(long ? 0.3 : (r.x1 - r.x0) * 0.25, 0.005, long ? 0.03 : 0.3), new THREE.MeshBasicMaterial({ color: 0xe8f4ff }));
+        const u = (k + 0.5) / 8, w = 0.2 + (k % 3) * 0.3;
+        s.position.set(long ? r.x0 + (r.x1 - r.x0) * u : r.x0 + (r.x1 - r.x0) * w, y + 0.025, long ? r.z0 + (r.z1 - r.z0) * w : r.z0 + (r.z1 - r.z0) * u); g.add(s);
+      }
+    }
+    // the gates: a ring on the sand and a pennant, orange until the track goes over them
+    for (const gt of this.d.gates ?? []) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.36, 24), new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(gt.x, t.heightAt(gt.x, gt.z) + 0.03, gt.z); g.add(ring); this.gateMarks.push(ring);
+    }
+    // the start/finish: a gantry over the start straight, with Captain Sandy beside it
+    const [sx, sz] = this.d.start, h0 = this.d.dir * Math.PI / 2, rx = -Math.cos(h0), rz = Math.sin(h0);
+    const lx = sx + Math.sin(h0) * 0.15, lz = sz + Math.cos(h0) * 0.15;
+    const white = toyMat(0xf4f4f0, 0.5), gy = t.heightAt(lx, lz);
+    for (const o of [-0.36, 0.36]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.5, 6), white); p.position.set(lx + rx * o, gy + 0.25, lz + rz * o); p.castShadow = true; g.add(p); }
+    const cv = document.createElement('canvas'); cv.width = 16; cv.height = 4;
+    const cx = cv.getContext('2d')!; for (let i = 0; i < 8; i++) for (let j = 0; j < 2; j++) { cx.fillStyle = (i + j) % 2 ? '#111' : '#fff'; cx.fillRect(i * 2, j * 2, 2, 2); }
+    const tex = new THREE.CanvasTexture(cv); tex.magFilter = THREE.NearestFilter;
+    const chq = new THREE.MeshBasicMaterial({ map: tex });
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.12, 0.02), [white, white, white, white, chq, chq]);
+    banner.position.set(lx, gy + 0.5, lz); banner.rotation.y = h0; g.add(banner);
+    this.sandy.root.position.set(sx + rx * 0.6, t.heightAt(sx + rx * 0.6, sz + rz * 0.6), sz + rz * 0.6);
+    this.sandy.root.rotation.y = h0 - Math.PI / 2;
+    this.rebuild();
+    this.idle(0);
+  }
+
+  private makeCar(color: number, ghost: boolean) {
+    const car = new THREE.Group();
+    const m = (c: number) => ghost ? new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.45, depthWrite: false }) : toyMat(c, 0.35);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.05, 0.3), m(color)); body.position.y = 0.05; car.add(body);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.08), m(color)); nose.position.set(0, 0.04, 0.18); car.add(nose);
+    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 0.09), m(ghost ? 0x2a6b3c : 0x1d2a3a)); pod.position.set(0, 0.09, -0.01); car.add(pod);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.052, 0.31), m(0xffffff)); stripe.position.y = 0.051; car.add(stripe);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.012, 0.05), m(color)); wing.position.set(0, 0.11, -0.14); car.add(wing);
+    for (const [x, z] of [[-0.085, 0.1], [0.085, 0.1], [-0.085, -0.1], [0.085, -0.1]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 10), m(0x1d1d1f));
+      w.rotation.z = Math.PI / 2; w.position.set(x, 0.035, z); car.add(w); if (!ghost) this.wheels.push(w);
+    }
+    car.traverse(o => { if (!ghost) o.castShadow = true; });
+    car.rotation.order = 'YXZ';
+    return car;
+  }
+
+  /** the track's mesh: kerbs, grey lanes, the slot, a white start line, wooden planks on a bridge, and its sides */
+  private ribbon(P: Prof, ghost: boolean) {
+    const cols = [-0.23, -0.18, -0.014, 0.014, 0.18, 0.23];
+    const pos: number[] = [], col: number[] = [];
+    const c = new THREE.Color();
+    const rows = P.closed ? P.n + 1 : P.n;
+    const vx = (i: number, o: number, dy = 0): [number, number, number] => {
+      const q = i % P.n, rx = -Math.cos(P.hd[q]), rz = Math.sin(P.hd[q]);
+      return [P.x[q] + rx * o, P.y[q] + 0.03 + P.tilt[q] * o + Math.abs(P.tilt[q]) * HW + dy, P.z[q] + rz * o];   // (tilted on its low edge)
+    };
+    const quad = (a: number[], b: number[], cc: number[], d: number[], color: number) => {
+      pos.push(...a, ...cc, ...b, ...a, ...d, ...cc);   // (wound to face up)
+      c.set(color); for (let m = 0; m < 6; m++) col.push(c.r, c.g, c.b);
+    };
+    for (let i = 0; i + 1 < rows; i++) {
+      const q = i % P.n, s = P.s[q], joint = i > 0 && P.piece[q] !== P.piece[(i - 1 + P.n) % P.n];
+      const br = P.bridge[q];
+      for (let cI = 0; cI < cols.length - 1; cI++) {
+        let color: number;
+        if (cI === 0 || cI === 4) color = br ? 0x8a5a32 : (Math.floor(s / 0.15) % 2 ? 0xf4f4f0 : 0xd8342c);
+        else if (cI === 2) color = 0x141414;
+        else color = br ? 0xb98552 : P.piece[q] === 0 && s < 0.08 ? 0xf8f8f8 : joint ? 0x34373c : 0x4a4e55;
+        quad(vx(i, cols[cI]), vx(i + 1, cols[cI]), vx(i + 1, cols[cI + 1]), vx(i, cols[cI + 1]), color);
+      }
+      // the sides of the piece, down into the sand
+      for (const o of [cols[0], cols[cols.length - 1]]) quad(vx(i, o), vx(i, o, -0.07), vx(i + 1, o, -0.07), vx(i + 1, o), 0x2b2d31);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    if (!ghost) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+
+  /** rebuild the track (pieces changed, or the sand under it has) */
+  private rebuild() {
+    if (this.pieces.length === 0) return;
+    this.P = this.profile();
+    this.sig = this.sandSig(this.P);
+    if (!this.group) return;
+    this.trackMesh.geometry.dispose(); this.trackMesh.geometry = this.ribbon(this.P, false);
+    // bridge piers, down to the river bed
+    this.props.clear();
+    const P = this.P;
+    if (this.d.river) for (let i = 0; i < P.n; i++) {
+      if (!P.bridge[i] || (i > 0 && P.bridge[i - 1] && i % 4)) continue;
+      const rx = -Math.cos(P.hd[i]), rz = Math.sin(P.hd[i]), base = this.riverY() - 0.05;
+      for (const o of [-0.17, 0.17]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, P.y[i] - base, 0.04), toyMat(0x6b4426, 0.9));
+        post.position.set(P.x[i] + rx * o, (P.y[i] + base) / 2, P.z[i] + rz * o); this.props.add(post);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.06, 0.42), toyMat(0x8a5a32, 0.9));
+        rail.position.set(P.x[i] + rx * o * 1.3, P.y[i] + 0.09, P.z[i] + rz * o * 1.3); rail.rotation.y = P.hd[i]; this.props.add(rail);
+      }
+    }
+    this.gateMarks.forEach((m, i) => { const g = this.d.gates![i]; (m.material as THREE.MeshBasicMaterial).color.set(this.overGate(g) ? 0x2ecc71 : 0xff8a1f); });
+    this.ghostPiece();
+  }
+  private sandSig(P: Prof) { let s = 0; for (let i = 0; i < P.n; i += 3) s += P.y[i] * (i + 1) + P.tilt[i] * 7; return s.toFixed(3); }
+
+  /** the next piece, see-through, at the end of the track: blue if it'll go, red if not */
+  private ghostPiece() {
+    this.ghostMesh.visible = this.building && !this.closed;
+    if (!this.ghostMesh.visible) return;
+    const pc: Piece = { kind: this.piece, at: this.end() }, pts = this.samplesOf(pc), [ex, ez] = this.wp(next(pc.at, pc.kind));
+    pts.push({ x: ex, z: ez, hd: next(pc.at, pc.kind).d * Math.PI / 2, k: 0, ds: 0 });
+    // its own little profile, straight off the sand
+    const n = pts.length, t = this.c.terrain;
+    const P: Prof = { n, closed: false, len: 0, x: new Float64Array(n), z: new Float64Array(n), hd: new Float64Array(n), k: new Float64Array(n), s: new Float64Array(n),
+      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n) };
+    pts.forEach((p, i) => { P.x[i] = p.x; P.z[i] = p.z; P.hd[i] = p.hd; P.y[i] = pc.kind === 'B' && this.d.river ? this.d.river.deck : t.heightAt(p.x, p.z) + 0.02; P.piece[i] = 1; });
+    this.ghostMesh.geometry.dispose(); this.ghostMesh.geometry = this.ribbon(P, true);
+    this.ghostMat.color.set(this.check(this.piece) ? 0xff5a4a : 0x47c4ff);
+  }
+
+  private overGate(g: { x: number; z: number }) {
+    const P = this.P; if (!P) return false;
+    for (let i = 0; i < P.n; i++) if (Math.hypot(P.x[i] - g.x, P.z[i] - g.z) < 0.35) return true;
+    return false;
+  }
+  private encloses(x: number, z: number) {
+    const P = this.P!; let w = 0;
+    for (let i = 0; i < P.n; i++) {
+      const j = (i + 1) % P.n;
+      let a = Math.atan2(P.z[j] - z, P.x[j] - x) - Math.atan2(P.z[i] - z, P.x[i] - x);
+      while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI;
+      w += a;
+    }
+    return Math.abs(w) > Math.PI;
+  }
+
+  // ---------- the race ----------
+  idle(dt: number) {
+    this.sandy.update(dt);
+    // the sand under the track changes as you work: read it again now and then
+    this.sandT -= dt;
+    if (this.sandT <= 0 && this.P) {
+      this.sandT = 0.25;
+      const P = this.profile(), sig = this.sandSig(P);
+      if (sig !== this.sig) this.rebuild(); else this.ghostPiece();
+    }
+    if (this.ghostMesh.visible !== (this.building && !this.closed)) this.ghostPiece();
+    this.ghostCar.visible = false;
+    this.place(this.car, 0.06, 0);
+  }
+
+  /** put a car on the track at s */
+  private place(car: THREE.Group, s: number, lift: number) {
+    if (!this.P) return;
+    const P = this.P, x = this.atS(P.x, s), z = this.atS(P.z, s), y = this.atS(P.y, s) + 0.03 + Math.abs(this.atS(P.tilt, s)) * HW + lift;
+    car.position.set(x, y, z);
+    car.rotation.set(-Math.atan(this.atS(P.dy, s)), this.headAt(s), -Math.atan(this.atS(P.tilt, s)), 'YXZ');
+  }
+
+  start() {
+    this.rebuild();
+    this.phase = 'idle'; this.t = 0; this.rt = 0; this.s = 0; this.v = 0; this.air = false; this.off = 0; this.crashes = 0; this.stuck = 0;
+    this.lap = 0; this.lapStart = 0; this.best = 0; this.bonus = false; this.count = -1; this.hud = ''; this.note = null;
+    this.building = false; this.ghostMesh.visible = false;
+    const P = this.P!;
+    // is it a track you can race?
+    const miss = (this.d.gates ?? []).find(g => !this.overGate(g));
+    if (!this.closed) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>The track has to join back up to the start. F gets the pieces out</small>"; return; }
+    if (miss) { this.phase = 'bad'; this.failMsg = `NOT YET!<small>The track has to go ${miss.label}</small>`; return; }
+    // a bridge stands up on its legs: the sand has to come right up to both its ends
+    const t = this.c.terrain, deck = this.d.river?.deck ?? 0;
+    const dangling = this.pieces.some(pc => pc.kind === 'B' && [pc.at, next(pc.at, 'B')].some(e => { const [x, z] = this.wp(e); return t.heightAt(x, z) < deck - 0.12; }));
+    if (dangling) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>The bridge's ends are up in the air. Push sand up to both of them to make ramps</small>"; return; }
+    if (this.d.around && !this.encloses(this.d.around.x, this.d.around.z)) { this.phase = 'bad'; this.failMsg = `NOT YET!<small>The track has to go all the way ${this.d.around.label}</small>`; return; }
+    // Sandy's flat-table lap, and the bot's line round yours
+    const flat = this.speeds(P, this.limits(P, true), true, false, SANDY), flat1 = this.speeds(P, this.limits(P, true), true, true, SANDY);
+    this.ghostF = this.times(P, flat); this.ghostT = this.times(P, flat1);
+    this.ghostLap1 = this.ghostT[P.n]; this.ghostLap = this.ghostF[P.n];
+    const laps = this.d.laps ?? 3;
+    this.sandyTime = this.ghostLap1 + (laps - 1) * this.ghostLap;
+    this.prof = this.speeds(P, this.limits(P, false), false, false, BOT);
+    this.phase = 'count';
+    this.sandy.pose();
+    this.c.sound.go();
+  }
+
+  control(gas: boolean, brake: boolean) { this.gas = gas; this.brake = brake; }
+
+  update(dt: number): ToyStatus {
+    this.t += dt;
+    this.sandy.update(dt);
+    if (this.phase === 'bad') return 'fail';
+    const P = this.P!, laps = this.d.laps ?? 3;
+    if (this.phase === 'count') {
+      // 3, 2, 1, GO
+      const c = Math.floor(this.t / 0.6);
+      if (c !== this.count) { this.count = c; this.note = [c < 3 ? `<span style="font-size:1.6em">${3 - c}</span>` : 'GO!', 0.55]; this.c.sound.hit(c < 3 ? 0.01 : 0.03); }
+      this.place(this.car, 0.06, 0);
+      this.hud = `Lap 1/${laps}<small>get ready…</small>`;
+      this.focusOn();
+      if (this.t >= 1.8) { this.phase = 'race'; this.ghostCar.visible = true; }
+      return 'running';
+    }
+    this.rt += dt;
+    // Captain Sandy's ghost
+    this.place(this.ghostCar, this.ghostS(this.rt), 0.002);
+    const SUB = 4, h = dt / SUB;
+    for (let q = 0; q < SUB; q++) {
+      if (this.off > 0) { this.tumble(h); continue; }
+      let gas = this.gas, brake = this.brake;
+      if ((globalThis as { RACE?: string }).RACE === 'flat') { gas = true; brake = false; }   // (balance tools: flat out everywhere)
+      else if (this.auto && this.prof) {
+        const want = Math.min(this.wantAt(this.s), this.wantAt(this.s + this.v * 0.05));
+        gas = this.v < want - 0.02; brake = this.v > want + 0.03;
+      }
+      const slope = this.atS(P.dy, this.s);
+      let a = brake ? -BRAKE : gas ? ACC * (1 - this.v / VTOP) : -COAST;
+      a -= G * GK * slope;
+      this.v = Math.max(0, this.v + a * h);
+      const lo = this.seg(this.s)[0], k = Math.abs(P.k[lo]);
+      if (!this.air) {
+        // the slot holds it round a bend up to its grip, and more with the bend banked up (read at the sample
+        // it's on, as the bot's speeds are)
+        if (k > 0) {
+          const b = Math.max(-0.8, Math.min(0.8, P.tilt[lo] * Math.sign(P.k[lo])));
+          const lat = G * Math.max(0.1, (MU + b) / Math.max(0.3, 1 - MU * b));
+          if (this.v * this.v * k > lat) { this.deslot('bend'); continue; }
+        }
+        // over a crest faster than the track falls away, and it takes off
+        if (this.v * this.v * this.atS(P.ddy, this.s) < -G) { this.air = true; this.airT = 0; this.cy = this.atS(P.y, this.s); this.vy = this.v * slope; }
+      }
+      this.s += this.v * h;
+      if (this.air) {
+        this.cy += this.vy * h; this.vy -= G * h;
+        // a hop is fine, but in the air for more than a moment and the guide blade's come right out of the slot
+        this.airT += h;
+        if (this.airT > 0.12) { this.deslot('bump'); continue; }
+        const ty = this.atS(P.y, this.s), ts = this.atS(P.dy, this.s);
+        if (k > 0 && this.cy - ty > 0.03) { this.deslot('air'); continue; }
+        if (this.cy <= ty) {
+          const hit = (this.v * ts - this.vy) / Math.sqrt(1 + ts * ts);
+          this.air = false;
+          if (hit > LAND) { this.deslot('bump'); continue; }
+          this.v *= 1 - Math.min(0.3, hit * 0.15);
+          if (hit > 0.5) this.c.sound.hit(Math.min(0.03, hit * 0.01));
+        }
+      }
+      // laps
+      if (this.s >= P.len * (this.lap + 1)) {
+        this.lap++;
+        const lt = this.rt - this.lapStart; this.lapStart = this.rt;
+        this.best = this.best ? Math.min(this.best, lt) : lt;
+        if (this.lap >= laps) return this.finish();
+        this.note = [`LAP ${this.lap + 1}${this.lap + 1 === laps ? ' · LAST LAP!' : ''}<small>${lt.toFixed(1)} s</small>`, 1.2];
+      }
+    }
+    // stuck on a hill: it can't get up there
+    const slope = this.atS(P.dy, this.s);
+    if (this.off <= 0 && !this.air && (this.gas || this.auto) && this.v < 0.08 && slope > 0.05) this.stuck += dt; else this.stuck = 0;
+    if (this.stuck > 1.2) { this.failMsg = "TOO STEEP!<small>The little car can't get up that hill. Make the climb longer and gentler</small>"; this.sandy.play('facepalm'); return 'fail'; }
+    if (this.rt > 120) { this.failMsg = 'OUT OF TIME!'; return 'fail'; }
+    if (this.off <= 0) {
+      this.place(this.car, this.s, this.air ? this.cy - this.atS(P.y, this.s) : 0);
+      for (const w of this.wheels) w.rotation.x += this.v * dt / 0.035;
+      this.c.sound.roll(this.air ? 0 : Math.min(300, this.v * 60));
+    }
+    // the HUD: lap, clock, and how you stand against Sandy
+    const gs = this.ghostS(this.rt), gap = (gs - this.s) / Math.max(1.5, this.v);
+    this.hud = `Lap ${Math.min(laps, this.lap + 1)}/${laps} · ${this.rt.toFixed(1)}<small>${Math.abs(gap) < 0.1 ? 'side by side with Captain Sandy' : gap > 0 ? `Captain Sandy ${gap.toFixed(1)} s ahead` : `you're ${(-gap).toFixed(1)} s ahead of Captain Sandy`}</small>`;
+    this.focusOn();
+    return 'running';
+  }
+
+  /** the camera sits between the car and the middle of the track, so you see the bend coming */
+  private focusOn() {
+    const P = this.P!; let cx = 0, cz = 0;
+    for (let i = 0; i < P.n; i++) { cx += P.x[i]; cz += P.z[i]; }
+    cx /= P.n; cz /= P.n;
+    const p = this.off > 0 ? this.offP : this.car.position;
+    this.focus.set(cx + (p.x - cx) * 0.5, p.y, cz + (p.z - cz) * 0.5);
+  }
+
+  /** where Sandy's ghost is at race time t */
+  private ghostS(t: number) {
+    const P = this.P!, laps = this.d.laps ?? 3;
+    const find = (tab: Float64Array, tt: number) => {
+      let lo = 0, hi = P.n;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tab[m] <= tt) lo = m; else hi = m; }
+      const s0 = P.s[lo], s1 = lo + 1 < P.n ? P.s[lo + 1] : P.len;
+      return s0 + (s1 - s0) * Math.min(1, (tt - tab[lo]) / Math.max(1e-6, tab[lo + 1] - tab[lo]));
+    };
+    if (t >= this.sandyTime) return P.len * laps + (t - this.sandyTime) * 0.5;
+    if (t < this.ghostLap1) return find(this.ghostT!, t);
+    const lt = t - this.ghostLap1, k = Math.floor(lt / this.ghostLap);
+    return P.len * (1 + k) + find(this.ghostF!, lt - k * this.ghostLap);
+  }
+
+  private deslot(why: 'bend' | 'air' | 'bump') {
+    const P = this.P!;
+    this.crashes++;
+    if ((globalThis as { DBG?: boolean }).DBG) console.log(`deslot ${why} s=${this.s.toFixed(2)} (${(this.s % P.len).toFixed(2)}) v=${this.v.toFixed(2)} want=${this.prof ? this.atS(this.prof, this.s).toFixed(2) : '-'} k=${this.kAt(this.s).toFixed(2)} tilt=${this.atS(P.tilt, this.s).toFixed(2)} ddy=${this.atS(P.ddy, this.s).toFixed(2)}`);
+    this.off = 1.1; this.offAt = this.s; this.air = false;
+    // it flies off along the way it was going (and outward, off a bend)
+    const hd = this.headAt(this.s), k = this.kAt(this.s);
+    const fx = Math.sin(hd), fz = Math.cos(hd), rx = -Math.cos(hd), rz = Math.sin(hd), out = k > 0 ? 1 : k < 0 ? -1 : 0;
+    this.offP.copy(this.car.position);
+    this.offV.set(fx * this.v * 0.7 + rx * out * this.v * 0.5, 1.2 + this.v * 0.2, fz * this.v * 0.7 + rz * out * this.v * 0.5);
+    this.v = 0;
+    this.c.sound.hit(0.04); this.c.fx.dust(this.offP.x, this.offP.y, this.offP.z, 8, 0.8);
+    const first = this.crashes === 1;
+    this.note = why === 'bend'
+      ? [`OFF THE TRACK!${first ? '<small>Too fast for that bend. Brake (S) before it, or bank it up with sand under its outside edge</small>' : ''}`, first ? 2.4 : 1]
+      : why === 'air' ? [`OFF THE TRACK!${first ? '<small>It took off over a bump going into a bend. Flatten it, or slow down</small>' : ''}`, first ? 2.4 : 1]
+      : [`BUMPED OFF!${first ? '<small>It flew off a bump and out of the slot. Flatten it, or slow down for it</small>' : ''}`, first ? 2.4 : 1];
+    void P;
+  }
+  private tumble(h: number) {
+    this.off -= h;
+    this.offV.y -= G * h;
+    this.offP.addScaledVector(this.offV, h);
+    const g = this.c.terrain.heightAt(this.offP.x, this.offP.z);
+    if (this.offP.y < g) { this.offP.y = g; this.offV.multiplyScalar(0.4); this.offV.y = Math.abs(this.offV.y) * 0.3; }
+    this.car.position.copy(this.offP);
+    this.car.rotation.x += h * 11; this.car.rotation.z += h * 7;
+    if (this.off <= 0) {
+      // back in the slot, a little way back, from a standstill
+      this.s = Math.max(this.lap * this.P!.len, this.offAt - 0.2); this.v = 0;
+      this.place(this.car, this.s, 0);
+    }
+  }
+
+  private finish(): ToyStatus {
+    this.phase = 'done';
+    const me = this.rt, sandy = this.sandyTime;
+    this.bonus = me < sandy;
+    const p = this.car.position;
+    this.c.fx.confetti(p.x, p.y + 0.4, p.z, 120);
+    this.sandy.play(this.bonus ? 'clap' : 'cheer');
+    this.hud = `🏁 ${me.toFixed(1)} s<small>Captain Sandy ${sandy.toFixed(1)} s</small>`;
+    this.winMsg = this.bonus
+      ? `You beat Captain Sandy! ${me.toFixed(1)} s to his ${sandy.toFixed(1)} s (best lap ${this.best.toFixed(1)} s)`
+      : `Captain Sandy wins it, ${sandy.toFixed(1)} s to your ${me.toFixed(1)} s. Bank the bends with sand to take them faster`;
+    return 'win';
+  }
+
+  stop() {
+    this.phase = 'idle'; this.hud = ''; this.note = null; this.off = 0; this.air = false;
+    this.ghostCar.visible = false;
+    this.sandy.pose();
+    this.place(this.car, 0.06, 0);
+  }
+
+  trace() { return `s=${this.s.toFixed(2)} v=${this.v.toFixed(2)} lap=${this.lap} air=${this.air} off=${this.off > 0} crashes=${this.crashes} t=${this.rt.toFixed(2)} sandy=${this.sandyTime.toFixed(2)}`; }
+
+  /** a report on the track for the balance tools: length, Sandy's lap, the bot's lap, the worst bend and bump */
+  report() {
+    const P = this.profile(); this.P = P;
+    if (!P.closed) return `open track (${this.laid} pieces)`;
+    const lim = this.limits(P, false), flat = this.limits(P, true);
+    const sandy = this.times(P, this.speeds(P, flat, true, false, SANDY))[P.n], bot = this.times(P, this.speeds(P, lim, false, false, BOT))[P.n];
+    let minBend = 9, minCrest = 9, maxSlope = 0;
+    for (let i = 0; i < P.n; i++) {
+      if (P.k[i]) minBend = Math.min(minBend, lim[i]);
+      if (P.ddy[i] < 0) minCrest = Math.min(minCrest, Math.sqrt(G / -P.ddy[i]));
+      maxSlope = Math.max(maxSlope, P.dy[i]);
+    }
+    const per: string[] = [];
+    for (let pc = 0; pc < this.pieces.length; pc++) { let m = 9; for (let i = 0; i < P.n; i++) if (P.piece[i] === pc) m = Math.min(m, lim[i]); per.push(this.pieces[pc].kind + m.toFixed(1)); }
+    if ((globalThis as { DBG?: boolean }).DBG) console.log('  per piece:', per.join(' '));
+    return `len ${P.len.toFixed(1)} · Sandy lap ${sandy.toFixed(2)} · bot lap ${bot.toFixed(2)} · slowest bend ${minBend.toFixed(2)} · lowest crest ${minCrest.toFixed(2)} · steepest ${maxSlope.toFixed(2)}`;
+  }
+}

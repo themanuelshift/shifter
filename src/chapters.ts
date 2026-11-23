@@ -8,6 +8,7 @@ export interface Chapter { n: number; title: string; icon: string; blurb: string
 export const CHAPTERS: Chapter[] = [
   { n: 1, title: 'The Toy Dozer', icon: '🚜', blurb: 'Push it, pile it, flatten it. Everything starts with a bulldozer and a sandbox.' },
   { n: 2, title: 'The Toy Digger', icon: '🦾', blurb: 'Dig deep, and reach over the fences and toys the dozer can\'t drive past.' },
+  { n: 3, title: 'Race Day', icon: '🏁', blurb: 'Lay a slot-car track over the sand, bank its bends, and race Captain Sandy round it.' },
 ];
 
 /** how many scenes of the previous chapter you need to have cleared to open a chapter */

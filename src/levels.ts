@@ -77,6 +77,15 @@ const mound = (x: number, z: number, cx: number, cz: number, r: number, hgt: num
   const d = Math.hypot(x - cx, z - cz) / r;
   return d < 1 ? hgt * (1 - d * d) : 0;
 };
+/** a toy jump across a track running in -x: a gentle ramp up from x0 to its lip at x1 (hgt tall), then a drop
+ *  as steep as sand will stand; rz wide either side of cz, with soft ends */
+const kicker = (x: number, z: number, x0: number, x1: number, cz: number, rz: number, hgt: number) => {
+  const w = Math.abs(z - cz) / rz;
+  if (w >= 1) return 0;
+  const side = w < 0.6 ? 1 : (1 + Math.cos(Math.PI * (w - 0.6) / 0.4)) / 2;
+  const up = x <= x0 && x >= x1 ? hgt * (x0 - x) / (x0 - x1) : 0, down = x < x1 ? Math.max(0, hgt - (x1 - x) * 0.6) : 0;
+  return side * Math.max(up, down);
+};
 const noise = (x: number, z: number) =>
   0.02 * Math.sin(x * 3.1 + z * 1.7) + 0.015 * Math.sin(x * 7.3 - z * 5.1) + 0.01 * Math.cos(z * 11.0);
 
@@ -234,6 +243,48 @@ export const LEVELS: Level[] = [
       picnic: { x0: -2.6, z0: 1.0, x1: -1.4, z1: 1.9 }, dolls: [[-3.0, 1.9], [-1.0, 1.8]], jump: false,
       text: { goal: '🍅 Water the veg patch, keep the tea party dry', brief: ['🍅 Get the hose water over the hump to the vegetable patch', "Left alone it runs downhill into the dolls' tea party. Dig it a ditch"], win: 'The tomatoes are watered!', shallow: 'THIRSTY TOMATOES!', soaked: 'OH NO, THE TEA PARTY!<small>The water ran downhill onto the blanket. Dig it a ditch to the veg patch</small>' } },
     build: t => t.shape((x, z) => 0.5 - 0.02 * x - 0.03 * z + noise(x, z) * 0.35 + mound(x, z, -0.9, -1.2, 1.2, 0.18) - mound(x, z, 1.5, -1.3, 0.65, 0.06)),
+  },
+  // ---------- chapter 3: Race Day (a slot-car track you lay on the sand, and race) ----------
+  {
+    id: 'oval', chapter: 3,
+    title: 'The Oval',
+    blurb: "Captain Sandy got a slot-car set! Lay the track in a loop on the sand (F gets the pieces out), over the jump, and join it back up to the start. Then G and race it: W to go, S to brake. Sandy set his lap time on a flat table, so to beat him you'll want the bends banked up with sand under their outside edge (and watch that jump!).",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 200,
+    spawn: { x: -1.2, z: 2.7, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'race', start: [-2.4, 1.2], dir: 1, kit: { straight: 5, curve: 4 },
+      gates: [{ x: -1.2, z: -1.2, label: 'over the jump' }],
+      text: { goal: '🏁 Lay the track over the jump and back to the start, then race it',
+        brief: ['🏁 Lay the slot-car track piece by piece: over the jump and back round to the start', 'Then race Captain Sandy. Bank the bends with sand to beat him, and mind the jump'] } },
+    build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.3 + kicker(x, z, 0.2, -1.2, -1.2, 0.9, 0.3) + mound(x, z, 2.9, 0, 1.1, 0.4) + mound(x, z, -5.0, 0.2, 1.0, 0.35)),
+  },
+  {
+    id: 'castlerun', chapter: 3,
+    title: 'Round the Castle',
+    blurb: "This time the track has to go all the way round the sandcastle, and the castle sits on a big dune that runs right across the sandbox. The little car can't climb anything that steep. Cut it a road through the dune on both sides (push the sand you cut out to the bends, to bank them), lay the loop, and race.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 260,
+    spawn: { x: -2.7, z: 0.2, heading: 0 },
+    walls: [...frame(), { x0: -1.1, z0: -0.5, x1: -0.1, z1: 0.5, h: 2.6, kind: 'castle' }],
+    goals: [],
+    toy: { kind: 'race', start: [-3.6, -1.2], dir: 0, kit: { straight: 9, curve: 4 },
+      around: { x: -0.6, z: 0, label: 'round the castle' },
+      text: { goal: '🏁 Lay the track all the way round the castle, then race it',
+        brief: ["🏁 Lay the track all the way round the castle and back to the start", "The car can't climb the dune: cut it a gentle road through, then race Captain Sandy"] } },
+    build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.3 + (Math.abs(x + 0.6) < 1.4 ? 1.05 * (1 + Math.cos(Math.PI * (x + 0.6) / 1.4)) / 2 : 0)),
+  },
+  {
+    id: 'riverrun', chapter: 3,
+    title: 'River Run',
+    blurb: "The track has to go all the way round the duck pond, and the stream that runs into it. There's one toy bridge in the box, and it stands up on legs so the boats can get under: the little car can't hop up onto it. Build sand ramps up to both ends of the bridge, lay the loop over it, and race.",
+    tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 360,
+    spawn: { x: -3.0, z: 2.4, heading: Math.PI / 2 },
+    walls: frame(), goals: [],
+    toy: { kind: 'race', start: [-3.6, -1.2], dir: 0, kit: { straight: 9, curve: 4, bridge: 1 },
+      river: { x0: -1.05, z0: 0.9, x1: -0.15, z1: 6.4, deck: 0.75 }, pond: { x0: -1.3, z0: -0.5, x1: 0.1, z1: 0.9 },
+      around: { x: -0.6, z: 0.2, label: 'round the duck pond' },
+      text: { goal: '🏁 Lay the track round the duck pond, over the bridge, then race it',
+        brief: ['🏁 Lay the track round the duck pond and back to the start: the bridge takes it over the stream', "The bridge is up on legs: build sand ramps up to both its ends, then race Captain Sandy"] } },
+    build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.3 + mound(x, z, -2.6, 4.2, 1.2, 0.45) + mound(x, z, 1.4, 4.2, 1.2, 0.45)),
   },
   {
     id: 'road',

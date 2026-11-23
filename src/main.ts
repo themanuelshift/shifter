@@ -197,8 +197,9 @@ excavator.rockCatcher = (x, z, y, r) => haulers().some(h => h.catchRock(x, z, y,
 skid.rockCatcher = excavator.rockCatcher;
 let prevCut = false, prevRaise = false;
 function sticksHud() {
-  const total = sticks.left + sticks.placed.length;
-  $('sticksHud').innerHTML = total ? `${theme.wallIcon} ${theme.wallName}: <b>${sticks.left}</b> left · <kbd>F</kbd>/X ${sticks.building ? 'stop building' : 'build'}` : '';
+  const total = sticks.left + sticks.placed.length, tk = toy?.track;
+  $('sticksHud').innerHTML = tk ? `${tk.kitHtml()} · <kbd>F</kbd>/X ${tk.building ? 'done' : 'lay track'}`
+    : total ? `${theme.wallIcon} ${theme.wallName}: <b>${sticks.left}</b> left · <kbd>F</kbd>/X ${sticks.building ? 'stop building' : 'build'}` : '';
 }
 // tread marks: per-vertex darkening, wiped wherever the sand moves
 const marks = new Float32Array(GRID * GRID);
@@ -566,7 +567,8 @@ function coachTick(dt: number, inp: Frame) {
   const ctx: CoachCtx = { pad: usingPad, m: { kind: m.kind, gear: m.gear, x: m.pos.x, z: m.pos.y },
     fwd: a.fwd, back: a.back, cutT: a.cutT, upshift: a.up, downshift: a.down, camera: a.camera, aim: a.aim, dumps: a.dumps,
     bucket: m === excavator ? excavator.meter : 0, goal: i => Math.min(1, (goalProgress[i] ?? 0) / 0.9), tests,
-    building: sticks.building, planted: sticks.placed.length };
+    building: sticks.building || !!toy?.track?.building, planted: sticks.placed.length,
+    track: toy?.track ? { laid: toy.track.laid, closed: toy.track.closed } : null };
   if (step.done(ctx) || (step.after !== undefined && c.t > step.after)) { c.ok = 0.7; sfx.place(); if (step.page) learn(step.page); }
   coachDraw();
 }
@@ -696,7 +698,7 @@ function jobLists(l: Level, live: boolean) {
   const names = THEMES[l.tier].names;
   const kit = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => `${CREW_ICON[c.kind]} ${names[c.kind]}`).join(' · ')
     + (walls ? ` · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} (<kbd>F</kbd>)` : '');
-  const rate = l.boss ? 'Rated on how dry you keep it' : l.toy ? `⭐ it works · ⭐ by ${fmt(l.par)} · ⭐ in two tries or fewer` : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
+  const rate = l.boss ? 'Rated on how dry you keep it' : l.toy?.kind === 'race' ? `⭐ race it · ⭐ by ${fmt(l.par)} · ⭐ beat Captain Sandy` : l.toy ? `⭐ it works · ⭐ by ${fmt(l.par)} · ⭐ in two tries or fewer` : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
   return `<h4>${l.boss ? 'The water' : 'The job'}</h4><ul>${job.join('')}</ul>
     ${rules.length ? `<h4>House rules</h4><ul class="rules">${rules.join('')}</ul>` : ''}
     <ul class="kit"><li data-line="kit">${kit}</li></ul>
@@ -810,9 +812,11 @@ let wantTest = false;
 function startTest() {
   if (!toy) return;
   testing = true; tests++; testEnd = 0; toyRoll = 0;
+  if (toy.driven) { toy.auto = pilotRun; toy.control?.(false, false); }
   toy.start();
+  sticksHud();
   $('mtries').textContent = `· try ${tests}`;
-  showMsg("LET'S SEE!<small>G again or drive to stop it</small>", 1.2);
+  if (!toy.driven) showMsg("LET'S SEE!<small>G again or drive to stop it</small>", 1.2);
   letsSeeLabel();
 }
 function pickUpToy() {
@@ -836,6 +840,7 @@ function toyTick(dt: number) {
     return;
   }
   const r = toy.update(dt);
+  if (toy.note) { showMsg(toy.note[0], toy.note[1]); toy.note = null; }
   if (r === 'win') { testing = false; win(); }
   else if (r === 'fail') {
     showMsg(toy.failMsg || 'UH OH!', 2.2);
@@ -870,6 +875,7 @@ async function watchBot(l: Level) {
       return !!ev;
     },
     time: () => time,
+    track: kind => { const tk = toy?.track; if (!tk) return false; const ok = tk.lay(kind as never); if (ok) sfx.place(); sticksHud(); return ok; },
   });
   showMsg('🤖 BOT AT THE CONTROLS', 1.5);
   botBanner();
@@ -915,7 +921,7 @@ function win() {
   if (!level.toy) fx.confetti(m.pos.x, m.groundY + 0.7, m.pos.y, 160);
   rumble(0.3, 0.6, 300);
   // a boss is rated on how dry you kept things, not on the clock
-  const st = level.boss ? (worstWet < 0.2 ? 3 : worstWet < 0.6 ? 2 : 1) : level.toy ? 1 + (time <= level.par ? 1 : 0) + (tests <= 2 ? 1 : 0) : stars(level, time);
+  const st = level.boss ? (worstWet < 0.2 ? 3 : worstWet < 0.6 ? 2 : 1) : level.toy ? 1 + (time <= level.par ? 1 : 0) + ((toy?.bonus ?? tests <= 2) ? 1 : 0) : stars(level, time);
   if (pilotRun) { botResult(st); return; }
   const stage = level.stage ? stageOf(level.stage) : null;
   const earned = level.stage ? payFor(level.stage, level.pay ?? 0, st) : 0;
@@ -1020,7 +1026,7 @@ function rollovers() {
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-const TOY_ICON: Record<string, string> = { marble: '🔮', truck: '🚙', train: '🚂', climb: '🧗', siege: '🎈', pool: '🏊', delivery: '🚚' };
+const TOY_ICON: Record<string, string> = { marble: '🔮', truck: '🚙', train: '🚂', climb: '🧗', siege: '🎈', pool: '🏊', delivery: '🚚', race: '🏎️' };
 const MACHINES = [
   { name: 'Toy Dozer', icon: '🚜', need: 0, note: 'Pushes. Blade cuts & grades.' },
   { name: 'Toy Excavator', icon: '🦾', need: firstNeedFor('excavator'), note: 'Digs deep, lifts over walls. Aim with the mouse / right stick.' },
@@ -1434,9 +1440,23 @@ function frame(now: number) {
         sticks.building = false; sticksHud();
       }
       // build mode: Q/E (LB/RB) rotate the ghost stick instead of shifting; click/RT plants; RMB/LT cancels
-      if (inp.build && sticks.left + sticks.placed.length > 0) { sticks.building = !sticks.building; sticksHud(); sfx.shift(); }
+      const tk = toy?.track;
+      if (inp.build && tk) { if (!testing) { tk.building = !tk.building; sticksHud(); sfx.shift(); } }
+      else if (inp.build && sticks.left + sticks.placed.length > 0) { sticks.building = !sticks.building; sticksHud(); sfx.shift(); }
       const cutEdge = inp.cut && !prevCut, raiseEdge = inp.raise && !prevRaise;
       prevCut = inp.cut; prevRaise = inp.raise;
+      if (tk?.building) {
+        // laying track: Q/E (LB/RB) pick the piece, Space/click (RT) lays it on the end, Shift/right-click (LT) takes the last one back
+        if (inp.gearUp) { tk.cycle(1); sfx.shift(); sticksHud(); }
+        if (inp.gearDown) { tk.cycle(-1); sfx.shift(); sticksHud(); }
+        if (cutEdge) {
+          if (tk.lay()) { sfx.place(); shake = Math.max(shake, 0.04); rumble(0.4, 0.2, 100); if (tk.closed) { toast("🏁 The track's joined up! Press G to race it", 3.5); tk.building = false; } }
+          else { sfx.clunk(); showMsg(`<small>${tk.says}</small>`, 1.6); }
+          sticksHud();
+        }
+        if (raiseEdge) { if (tk.takeBack()) sfx.plop(0.5); else showMsg(`<small>${tk.says}</small>`, 1.2); sticksHud(); }
+        inp.gearUp = inp.gearDown = false; inp.cut = inp.raise = false;
+      }
       if (sticks.building) {
         if (inp.gearUp) sticks.ang += Math.PI / 8;
         if (inp.gearDown) sticks.ang -= Math.PI / 8;
@@ -1477,12 +1497,14 @@ function frame(now: number) {
         sticksHud();
       }
       if (toy && !pilot) {
-        const driving = inp.throttle || inp.turn || inp.moveX || inp.moveY || inp.cut || inp.raise;
+        // (a toy you drive takes the driving keys during the run, so only G stops it)
+        const driving = !toy.driven && (inp.throttle || inp.turn || inp.moveX || inp.moveY || inp.cut || inp.raise);
         if (!testing && (inp.test || wantTest)) startTest();
         // G again (or the button, or just getting back to work) picks the marble up and ends the run early
         else if (testing && testEnd <= 0 && (inp.test || wantTest || driving)) pickUpToy();
       }
       wantTest = false;
+      if (testing && toy?.control) toy.control(inp.throttle > 0.3 || inp.moveY > 0.3 || inp.cut, inp.throttle < -0.3 || inp.moveY < -0.3 || inp.raise);
       if (testing) { inp.moveX = inp.moveY = inp.throttle = inp.turn = 0; inp.cut = inp.raise = inp.gearUp = inp.gearDown = false; inp.tank = true; }
       for (const mc of crew) if (mc !== m) mc.update(dt, IDLE, cam, swamped, null);
       m.update(dt, inp, cam, swamped, m === excavator ? aim : null);
@@ -1547,6 +1569,8 @@ function frame(now: number) {
     // a boss is judged on how dry you keep things: the clock is the countdown
     const lv = meter ? Math.max(0, ...meter.levels) : 0;
     $('hudTimer').innerHTML = `${fmt(Math.max(0, bossT))}<small>${bossPhase === 'warn' ? 'until the water' : lv < 0.2 ? '⭐⭐⭐ bone dry' : lv < 0.6 ? '⭐⭐☆ soggy' : '⭐☆☆ hanging on'}</small>`;
+  } else if (level?.toy && testing && toy?.hud) {
+    $('hudTimer').innerHTML = toy.hud;
   } else if (level?.toy) {
     // a toy scene's stars: it works, built by par, in two tries or fewer (the clock only counts the middle one)
     $('hudTimer').innerHTML = `${fmt(time)}<small>${time <= level.par ? `⭐ for building it by ${fmt(level.par)}` : 'take your time'}</small>`;
@@ -1557,7 +1581,11 @@ function frame(now: number) {
   }
   $('hudHint').innerHTML = controlsHint(m, usingPad) + `<br>gear ${g.name}: ${g.desc} · ${usingPad ? 'Start' : 'Esc'} pause`
     + (camMode === 'fpv' && state === 'play' ? (usingPad ? (m === excavator ? '' : ' · right stick look') : ' · hold V / middle-drag: look · Z X glance') : '');
-  if (sticks.building) $('hudHint').innerHTML = usingPad
+  if (testing && toy?.driven) $('hudHint').innerHTML = usingPad ? 'RACING · RT go · LT brake · L3 stop' : 'RACING · <kbd>W</kbd> go · <kbd>S</kbd> brake · <kbd>G</kbd> stop';
+  else if (toy?.track?.building) $('hudHint').innerHTML = usingPad
+    ? 'LAYING TRACK · LB/RB pick a piece · RT lay it · LT take one back · X done'
+    : 'LAYING TRACK · Q/E pick a piece · Space or click: lay it · Shift or right-click: take one back · F done';
+  else if (sticks.building) $('hudHint').innerHTML = usingPad
     ? 'BUILDING · R-stick aim · RT plant / pick up · LB/RB rotate · LT or X done'
     : 'BUILDING · mouse aim · LMB plant / pick up · Q/E rotate · RMB or F done';
   if (state === 'play') {

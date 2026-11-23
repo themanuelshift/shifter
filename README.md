@@ -27,6 +27,7 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 | Dump truck: tip bed / honk | Shift, RMB / Space | LT / RT |
 | Switch machine (multi-machine jobs) | Tab | View / Back |
 | Popsicle sticks: build mode (Q/E rotate, click plant / pick up) | F | X (LB/RB rotate, RT plant) |
+| Race Day: lay track (Q/E pick a piece, Space lays it, Shift takes one back); race it with W / S | F, then G | X, then L3 (RT go, LT brake) |
 | Restart / menu | R / Esc | Y / Start |
 
 ## How the sand works
@@ -37,6 +38,14 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 - Rocks are rigid and solid to sand. The dozer shoves them (big ones need 1st gear), the excavator lifts small/medium ones (one fills the bucket), the truck hauls them and tips them out (`src/rocks.ts`).
 - Sand landing on a parked machine raises the BURIED meter. Full = swamped.
 
+## Race Day (`src/toys/race.ts`)
+Chapter 3 of the toy box is a slot-car track. You lay it piece by piece off the start straight, like a train
+set (straights, quarter bends, a bridge), and it rests on the sand: join it up into a loop and G races it.
+The car keeps to its slot, so a bend has a speed limit (v²/R against grip), and the sand under the track
+moves it: a bend banked up on its outside edge takes a lot more, a crest throws the car out of the slot if it
+takes off, and a hill steeper than the little motor can manage stops it. Captain Sandy's ghost is his best lap
+on a flat table, so beating him means a better track than a flat one (the bonus star).
+
 ## Sound
 Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mouth noises), **small** (Backyard — little single-cylinder engines) and **big** (Job Site — diesel, turbo, air horn, reverse alarm). The shipped packs use ElevenLabs-generated recordings in `public/audio/<pack>/` (engine loops are pitch-shifted with the revs); the synth remains as a fallback for anything missing. To swap any sound for your own recording, list it in `public/audio/manifest.json` (e.g. `{"kid": ["horn", "win"]}`) and add `public/audio/kid/horn.mp3`. Events: `engine shift clunk stall plop horn slide win tip place reverse`. `node tools/audio-demo.mjs` renders a 9-second demo of each pack to `media/`.
 
@@ -45,6 +54,7 @@ The Backyard and Job Site people are Synty **Sidekick Modern Civilians**, assemb
 
 ## Dev tools
 - `node tools/plans.mjs && npx tsx tools/bal.ts <jobId> [plan.json] [v]` — balance harness: runs a scripted strategy for any job and crew (`tools/plans/`). Pars are set to about 1.2× the bot's time.
+  Plans for race scenes end with `["track", "S"|"L"|"R"|"B"]` ops that lay the pieces; the run prints the track's report (Sandy's lap, the bot's lap, the slowest bend, the lowest crest, the steepest climb). `RACE=flat` drives flat out instead of the bot's line.
 - `npx tsx tools/realism.ts [v]` — real-world check: pushes the same stockpile with the real dozer using different techniques (slot dozing, downhill and uphill, long pushes, loading the blade by cutting) and checks the production gain or loss lands in the range real operator guides and production charts give. The guidebook teaches these, so run it after touching the dozer or the sand.
 - `npx tsx tools/exauto.ts <level> '<plan json>'` — headless excavator dig/dump autopilot.
 - `node tools/play.mjs <level> '<steps>'` — scripted keyboard/mouse play in headless Edge with screenshots.

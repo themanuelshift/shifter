@@ -23,6 +23,8 @@ export interface PilotCtx {
   cam: { fwd: THREE.Vector2; right: THREE.Vector2 };
   rocks: Rocks;
   plant(x: number, z: number, ang: number): boolean;
+  /** lay a race track piece on the end of the track */
+  track(kind: string): boolean;
   time(): number;
 }
 
@@ -127,6 +129,10 @@ export class Autopilot {
         this.caption = 'planting a wall';
         this.c.plant(op[1] as number, op[2] as number, op[3] as number);
         yield* this.hold(0.6);
+      } else if (k === 'track') {
+        this.caption = 'laying the race track';
+        this.c.track(op[1] as string);
+        yield* this.hold(0.35);
       } else if (k === 'wait') {
         this.caption = 'waiting for the right moment…';
         while (this.c.time() < (op[1] as number)) yield {};
