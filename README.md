@@ -46,9 +46,13 @@ moves it: a bend banked up on its outside edge takes a lot more, a crest throws 
 takes off, and a hill steeper than the little motor can manage stops it. Captain Sandy's ghost is his best lap
 on a flat table, so beating him means a better track than a flat one (the bonus star).
 
+Four scenes: The Oval, Round the Castle, River Run and the Grand Prix, a figure-eight that crosses over
+itself. A bridge that isn't over the river is a flyover: the track runs under the middle of it, and it stands on
+two solid abutments that hold the ramp sand back off the road below. Half straights line the crossing up.
+
 ## Toy Shelf (`src/shelf.ts`)
 Every toy-box scene you clear puts a toy on the shelf (in the menu), and a few more come from stars, from
-beating Captain Sandy on every Race Day track and from clearing the whole box: 22 in all. Cars you race with
+beating Captain Sandy on every Race Day track and from clearing the whole box: 23 in all. Cars you race with
 on Race Day (pick one on the shelf; they all race the same). Figures come and stand on the rim of the sandbox
 to watch, and cheer when a scene works. Buildings go up on the lawn round the sandbox.
 

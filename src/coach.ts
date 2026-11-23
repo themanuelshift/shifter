@@ -120,6 +120,13 @@ export const COACH: Record<string, Coaching> = {
       { kb: "The bridge stands up on legs. Push sand right up to the bank where each end goes, then stop each push a little sooner, so the ramp's long and gentle", done: () => false, after: 16, page: 'spread' },
     ],
   },
+  grandprix: {
+    steps: [
+      { kb: 'A figure-eight: turn left round the castle first, come back up through the middle, then turn right round the pond and over the bridge to the start', done: () => false, after: 16 },
+      { kb: `The crossing only lines up with half straights (${k('Q')} ${k('E')} to find them): the road has to run right under the middle of the bridge`, pad: 'The crossing only lines up with half straights (<b>LB</b> <b>RB</b> to find them): the road has to run right under the middle of the bridge', done: () => false, after: 14 },
+      { kb: "The bridge's wooden ends hold your ramp sand back off the road underneath. Push the heaps along the track right up to them", done: () => false, after: 14, page: 'spread' },
+    ],
+  },
   // the end of the toy box
   freeplay: {
     steps: [

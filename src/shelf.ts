@@ -23,7 +23,7 @@ const chapterStars = (n: number) => ({
   how: `⭐⭐⭐ on every chapter ${n} scene`,
   got: (s: Save) => LEVELS.filter(l => l.toy && (l.chapter ?? 1) === n).every(l => (s.levels[l.id]?.stars ?? 0) >= 3),
 });
-const RACES = ['oval', 'castlerun', 'riverrun'];
+const RACES = ['oval', 'castlerun', 'riverrun', 'grandprix'];
 
 export const SHELF: ShelfToy[] = [
   // cars: race with them (they all race the same: it's your track and your driving)
@@ -34,7 +34,7 @@ export const SHELF: ShelfToy[] = [
   { id: 'police', kind: 'car', icon: '🚓', name: 'Police Car', desc: 'Lights flashing, all the way round.', ...clear('oval') },
   { id: 'taxi', kind: 'car', icon: '🚕', name: 'Taxi', desc: 'Round the castle, and keep the change.', ...clear('castlerun') },
   { id: 'fire', kind: 'car', icon: '🚒', name: 'Fire Engine', desc: 'Ladder on top, in case the duck needs rescuing.', ...clear('riverrun') },
-  { id: 'gold', kind: 'car', icon: '🏆', name: 'Golden Racer', desc: 'For beating Captain Sandy on every track.', how: 'Beat Captain Sandy on all three Race Day tracks',
+  { id: 'gold', kind: 'car', icon: '🏆', name: 'Golden Racer', desc: 'For beating Captain Sandy on every track.', how: 'Beat Captain Sandy on every Race Day track',
     got: s => RACES.every(id => s.levels[id]?.bonus) },
   // figures: they come and watch
   { id: 'sandy', kind: 'figure', icon: '🧑‍✈️', name: 'Captain Sandy', desc: 'Climber, racer, soapbox champion. Your best toy.', ...start },
@@ -51,6 +51,7 @@ export const SHELF: ShelfToy[] = [
   { id: 'garage', kind: 'build', icon: '🏠', name: 'Toy Garage', desc: 'Where the soapbox racer sleeps.', ...three('derby') },
   { id: 'station', kind: 'build', icon: '🚉', name: 'Train Station', desc: 'Platform 1, for the sandbox express.', ...three('train') },
   { id: 'windmill', kind: 'build', icon: '🌬️', name: 'Windmill', desc: 'Turns when the wind blows over the sandbox.', ...chapterStars(2) },
+  { id: 'stand', kind: 'build', icon: '🏟️', name: 'Grandstand', desc: 'Seats for everyone who came to watch the Grand Prix.', ...clear('grandprix') },
   { id: 'rocket', kind: 'build', icon: '🚀', name: 'Toy Rocket', desc: 'For clearing the whole toy box. To the moon!', how: 'Clear every scene in the toy box',
     got: s => LEVELS.filter(l => l.toy).every(l => !!s.levels[l.id]) },
 ];
@@ -226,6 +227,14 @@ export function buildModel(id: string, spin: THREE.Object3D[] = []): THREE.Group
       spin.push(hub);
       break;
     }
+    case 'stand': {
+      // a grandstand: three tiers of seats under a striped roof
+      const grey = mat(0xb9b6ae, 0.9), seat = [mat(0xd8342c, 0.5), mat(0x2f6fd8, 0.5), mat(0xffc515, 0.5)];
+      for (let k = 0; k < 3; k++) { box(g, grey, 1.0, 0.12 + k * 0.14, 0.18, 0, (0.12 + k * 0.14) / 2, 0.18 - k * 0.18); box(g, seat[k], 0.96, 0.04, 0.08, 0, 0.14 + k * 0.14, 0.2 - k * 0.18); }
+      for (const x of [-0.48, 0.48]) box(g, grey, 0.04, 0.75, 0.04, x, 0.375, -0.2);
+      for (let k = 0; k < 5; k++) box(g, k % 2 ? mat(0xf4f4f0, 0.6) : mat(0xd8342c, 0.6), 0.2, 0.03, 0.6, -0.4 + k * 0.2, 0.76, 0.0);
+      break;
+    }
     default: {
       // the rocket
       const white = mat(0xf4f4f0, 0.4), red = mat(0xd8342c, 0.4);
@@ -266,7 +275,7 @@ export class ShelfDisplay {
       if (fig) this.figs.push(fig);
     });
     // buildings on the lawn behind the far corners and sides
-    const spots: [number, number, number][] = [[-H - 1.4, -H - 1.4, 0.8], [H - 1.5, -H - 1.5, -0.2], [-H - 1.5, H - 1.8, 1.4], [0.6, -H - 1.7, 0], [-H - 1.6, 0.4, 1.57], [H + 1.5, -H + 1.6, -1.2]];
+    const spots: [number, number, number][] = [[-H - 1.4, -H - 1.4, 0.8], [H - 1.5, -H - 1.5, -0.2], [-H - 1.5, H - 1.8, 1.4], [0.6, -H - 1.7, 0], [-H - 1.6, 0.4, 1.57], [H + 1.5, -H + 1.6, -1.2], [-3.0, -H - 1.6, 0.15]];
     owned(s).filter(t => t.kind === 'build').forEach((t, i) => {
       const [x, z, r] = spots[i % spots.length];
       const b = buildModel(t.id, this.spin); b.position.set(x, 0, z); b.rotation.y = r; this.group.add(b);

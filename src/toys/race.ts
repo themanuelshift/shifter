@@ -15,19 +15,23 @@ import { carModel } from '../shelf';
 // Captain Sandy's ghost is his best lap on a flat table: the same pieces, no banking, no bumps, no hills. Beat
 // him and you've built (and driven) a better track than a flat one: that's the bonus star.
 
-export type PieceKind = 'S' | 'L' | 'R' | 'B';
-export const PIECE_NAME: Record<PieceKind, string> = { S: 'straight', L: 'left bend', R: 'right bend', B: 'bridge' };
+export type PieceKind = 'S' | 'L' | 'R' | 'B' | 'H';
+export const PIECE_NAME: Record<PieceKind, string> = { S: 'straight', L: 'left bend', R: 'right bend', B: 'bridge', H: 'half straight' };
 
 export interface RaceDef {
   kind: 'race';
   /** the start/finish straight: the corner it starts from, and which way it runs (0 +z, 1 +x, 2 -z, 3 -x) */
   start: [number, number]; dir: 0 | 1 | 2 | 3;
-  /** what's in the box (a bend goes either way) */
-  kit: { straight: number; curve: number; bridge?: number };
+  /** what's in the box (a bend goes either way; a half straight is half a straight) */
+  kit: { straight: number; curve: number; bridge?: number; half?: number };
   /** places the track has to go: it must pass right over each */
   gates?: { x: number; z: number; label: string }[];
-  /** the loop has to go all the way round this */
-  around?: { x: number; z: number; label: string };
+  /** the loop has to go all the way round each of these */
+  around?: { x: number; z: number; label: string }[];
+  /** a bridge stands this high when it isn't over the river (a flyover, over the track itself) */
+  deck?: number;
+  /** a figure-eight: the track has to cross over itself, on a bridge */
+  figure8?: boolean;
   /** a toy river: only a bridge can cross it, at its deck height (the track either side has to meet it) */
   river?: { x0: number; z0: number; x1: number; z1: number; deck: number };
   /** a pond the river runs into: no track piece can go over it */
@@ -56,7 +60,7 @@ export interface TrackKit {
   kitHtml(): string;
 }
 
-const U = 1.2;            // a straight's length and a bend's radius: every piece end lands on a 1.2 grid
+const U = 1.2;            // a straight's length and a bend's radius: every piece end lands on a 0.6 grid (half straights)
 const HW = 0.2;           // half the track's width
 const SPAN = 0.3;         // the track's tilt is read off the sand this far either side of its line
 const DS = 0.1;           // how finely the track is sampled
@@ -67,6 +71,7 @@ const SANDY = 0.97;       // Captain Sandy drives his flat-table lap at this muc
 const BOT = 0.95;         // and the bot drives yours at this much of its limit
 const F: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
+/** where a piece starts: a corner of the half-piece grid (0.6 apart) and the way it runs */
 interface Pose { i: number; j: number; d: number }
 interface Piece { kind: PieceKind; at: Pose }
 /** the track, sampled: positions, heading, bend (+ left), and the height and tilt it takes from the sand */
@@ -75,14 +80,17 @@ interface Prof {
   x: Float64Array; z: Float64Array; hd: Float64Array; k: Float64Array; s: Float64Array;
   y: Float64Array; tilt: Float64Array; dy: Float64Array; ddy: Float64Array;
   bridge: Uint8Array; piece: Int16Array;
+  /** how far along its own piece each sample is */
+  u: Float64Array;
 }
 
-const pieceLen = (k: PieceKind) => k === 'L' || k === 'R' ? Math.PI / 2 * U : U;
+const pieceLen = (k: PieceKind) => k === 'L' || k === 'R' ? Math.PI / 2 * U : k === 'H' ? U / 2 : U;
 function next(p: Pose, k: PieceKind): Pose {
   const f = F[p.d];
-  if (k === 'L') { const l = F[(p.d + 1) % 4]; return { i: p.i + f[0] + l[0], j: p.j + f[1] + l[1], d: (p.d + 1) % 4 }; }
-  if (k === 'R') { const r = F[(p.d + 3) % 4]; return { i: p.i + f[0] + r[0], j: p.j + f[1] + r[1], d: (p.d + 3) % 4 }; }
-  return { i: p.i + f[0], j: p.j + f[1], d: p.d };
+  if (k === 'L') { const l = F[(p.d + 1) % 4]; return { i: p.i + 2 * (f[0] + l[0]), j: p.j + 2 * (f[1] + l[1]), d: (p.d + 1) % 4 }; }
+  if (k === 'R') { const r = F[(p.d + 3) % 4]; return { i: p.i + 2 * (f[0] + r[0]), j: p.j + 2 * (f[1] + r[1]), d: (p.d + 3) % 4 }; }
+  const n = k === 'H' ? 1 : 2;
+  return { i: p.i + n * f[0], j: p.j + n * f[1], d: p.d };
 }
 const same = (a: Pose, b: Pose) => a.i === b.i && a.j === b.j && a.d === b.d;
 
@@ -152,12 +160,14 @@ export class RaceToy implements Toy, TrackKit {
 
   // ---------- the pieces ----------
   private get kitLeft() {
-    const used = { S: 0, C: 0, B: 0 };
-    for (const p of this.pieces.slice(1)) { if (p.kind === 'S') used.S++; else if (p.kind === 'B') used.B++; else used.C++; }
-    return { S: this.d.kit.straight - used.S, C: this.d.kit.curve - used.C, B: (this.d.kit.bridge ?? 0) - used.B };
+    const used = { S: 0, C: 0, B: 0, H: 0 };
+    for (const p of this.pieces.slice(1)) { if (p.kind === 'S') used.S++; else if (p.kind === 'B') used.B++; else if (p.kind === 'H') used.H++; else used.C++; }
+    return { S: this.d.kit.straight - used.S, C: this.d.kit.curve - used.C, B: (this.d.kit.bridge ?? 0) - used.B, H: (this.d.kit.half ?? 0) - used.H };
   }
-  private leftOf(k: PieceKind) { const l = this.kitLeft; return k === 'S' ? l.S : k === 'B' ? l.B : l.C; }
-  private kinds(): PieceKind[] { return this.d.kit.bridge ? ['S', 'L', 'R', 'B'] : ['S', 'L', 'R']; }
+  private leftOf(k: PieceKind) { const l = this.kitLeft; return k === 'S' ? l.S : k === 'B' ? l.B : k === 'H' ? l.H : l.C; }
+  private kinds(): PieceKind[] { return ['S', 'L', 'R', ...(this.d.kit.half ? ['H' as const] : []), ...(this.d.kit.bridge ? ['B' as const] : [])]; }
+  /** how high a bridge stands: the river's deck, or the flyover's */
+  private get deck() { return this.d.river?.deck ?? this.d.deck ?? 0.8; }
   private end(): Pose { const l = this.pieces[this.pieces.length - 1]; return next(l.at, l.kind); }
   get closed() { return this.pieces.length > 1 && same(this.end(), this.pieces[0].at); }
   get laid() { return this.pieces.length - 1; }
@@ -169,7 +179,7 @@ export class RaceToy implements Toy, TrackKit {
   }
 
   /** world corner of a grid pose */
-  private wp(p: Pose): [number, number] { return [this.d.start[0] + p.i * U, this.d.start[1] + p.j * U]; }
+  private wp(p: Pose): [number, number] { return [this.d.start[0] + p.i * U / 2, this.d.start[1] + p.j * U / 2]; }
 
   /** a piece's centreline, every DS or so, from its start (the end isn't included: it's the next piece's start) */
   private samplesOf(pc: Piece) {
@@ -212,10 +222,10 @@ export class RaceToy implements Toy, TrackKit {
     }
     if (kind === 'B') {
       const [sx, sz] = this.wp(pc.at);
-      if (!wet) return 'A bridge goes over the river';
-      if (this.inRiver(sx, sz, 0.1) || this.inRiver(ex, ez, 0.1)) return 'The bridge has to reach right across the river';
+      if (wet && (this.inRiver(sx, sz, 0.1) || this.inRiver(ex, ez, 0.1))) return 'The bridge has to reach right across the river';
     } else if (wet) return 'Only a bridge can cross the river';
-    // not over (or through) the track that's already down, apart from where they join
+    // not over (or through) the track that's already down, apart from where they join, and apart from going
+    // under (or over) the middle of a bridge
     const have = this.allSamples(), total = have.reduce((a, p) => a + p.ds, 0);
     let along = 0;
     for (const p of pts) {
@@ -224,7 +234,11 @@ export class RaceToy implements Toy, TrackKit {
         const near = total - at + along < 0.5 || (closes && at + (L - along) < 0.5);
         at += q.ds;
         if (near) continue;
-        if (Math.hypot(p.x - q.x, p.z - q.z) < 0.3) return 'It would run into the track';
+        if (Math.hypot(p.x - q.x, p.z - q.z) >= 0.3) continue;
+        const mid = (u: number) => Math.abs(u - U / 2) < 0.35;
+        if (kind === 'B' && !q.bridge && mid(along)) continue;
+        if (kind !== 'B' && q.bridge && mid(q.u)) continue;
+        return kind === 'B' || q.bridge ? 'It has to cross right under the middle of the bridge' : 'It would run into the track';
       }
       along += p.ds;
     }
@@ -234,14 +248,20 @@ export class RaceToy implements Toy, TrackKit {
   lay(kind: PieceKind = this.piece, force = false) {
     this.says = force ? (this.closed || this.leftOf(kind) <= 0 ? 'no' : '') : this.check(kind);
     if (this.says) return false;
-    this.pieces.push({ kind, at: this.end() });
+    const pc: Piece = { kind, at: this.end() };
+    this.pieces.push(pc);
+    if (kind === 'B') this.abutments(pc);
     if (this.leftOf(this.piece) <= 0) { const k = this.kinds().find(k => this.leftOf(k) > 0); if (k) this.piece = k; }
     this.rebuild();
     return true;
   }
   takeBack() {
     if (this.pieces.length <= 1) { this.says = "That's the start: it stays"; return false; }
-    this.piece = this.pieces.pop()!.kind; this.says = '';
+    const pc = this.pieces.pop()!;
+    this.piece = pc.kind; this.says = '';
+    // a flyover's abutments come out with it
+    for (const k of this.abut.get(pc) ?? []) { this.c.terrain.solid[k] = 0; this.c.wallTop[k] = 0; }
+    this.abut.delete(pc);
     this.rebuild();
     return true;
   }
@@ -250,33 +270,50 @@ export class RaceToy implements Toy, TrackKit {
     const hand = this.building ? ` · laying a <b>${PIECE_NAME[this.piece]}</b>` : '';
     // (Free Play: all the track you want)
     if (this.d.kit.straight >= 99) return `🏁 Track: ${this.laid} pieces down${hand}${joined}`;
-    const bits = [`straight ${l.S}`, `bends ${l.C}`]; if (this.d.kit.bridge) bits.push(`bridge ${l.B}`);
+    const bits = [`straight ${l.S}`, `bends ${l.C}`]; if (this.d.kit.half) bits.push(`half ${l.H}`); if (this.d.kit.bridge) bits.push(`bridge ${l.B}`);
     return `🏁 Track: ${bits.join(' · ')}${hand}${joined}`;
   }
   near(x: number, z: number, r: number) {
     for (const p of this.allSamples()) if (Math.hypot(p.x - x, p.z - z) < r) return true;
     return false;
   }
+  /** A flyover (a bridge that isn't over the river) stands on two abutments, solid blocks across its ends just
+   *  inside the span: they hold the ramp sand back from the road underneath (and a blade can't shove sand past
+   *  them), with room between for the road to run under the middle */
+  private abut = new Map<Piece, number[]>();
+  private abutments(pc: Piece) {
+    const pts = this.samplesOf(pc), mid = pts[Math.floor(pts.length / 2)];
+    if (this.inRiver(mid.x, mid.z, 0.06)) return;
+    const t = this.c.terrain, [x0, z0] = this.wp(pc.at), h = pc.at.d * Math.PI / 2, fx = Math.sin(h), fz = Math.cos(h), cells: number[] = [];
+    for (let j = 0; j < t.n; j++) for (let i = 0; i < t.n; i++) {
+      const dx = t.wx(i) - x0, dz = t.wz(j) - z0, u = dx * fx + dz * fz, a = Math.abs(dx * fz - dz * fx);
+      if (a > 0.45 || !((u > 0.05 && u < 0.33) || (u > U - 0.33 && u < U - 0.05))) continue;
+      const k = t.idx(i, j);
+      if (t.solid[k]) continue;
+      t.solid[k] = 1; this.c.wallTop[k] = this.deck; cells.push(k);
+    }
+    this.abut.set(pc, cells);
+  }
   /** the pieces laid after the start straight, in order (Free Play remembers them) */
   get laidKinds() { return this.pieces.slice(1).map(p => p.kind).join(''); }
 
-  private allSamples() { return this.pieces.flatMap((p, i) => this.samplesOf(p).map(q => ({ ...q, piece: i, bridge: p.kind === 'B' }))); }
+  private allSamples() { return this.pieces.flatMap((p, i) => { let u = 0; return this.samplesOf(p).map(q => { const o = { ...q, piece: i, bridge: p.kind === 'B', u }; u += q.ds; return o; }); }); }
 
   // ---------- the track on the sand ----------
   /** sample the track and read its heights and tilt off the sand. A track piece is stiff: it doesn't follow
    *  every little lump, so the sand's heights are smoothed along it (about half a piece) */
   private profile(): Prof {
     const pts = this.allSamples(), closed = this.closed;
-    if (!closed) { const [x, z] = this.wp(this.end()), l = pts[pts.length - 1]; pts.push({ x, z, hd: this.end().d * Math.PI / 2, k: 0, ds: 0, piece: l.piece, bridge: false }); }
+    if (!closed) { const [x, z] = this.wp(this.end()), l = pts[pts.length - 1]; pts.push({ x, z, hd: this.end().d * Math.PI / 2, k: 0, ds: 0, piece: l.piece, bridge: false, u: 0 }); }
     const n = pts.length, t = this.c.terrain;
     const P: Prof = { n, closed, len: 0, x: new Float64Array(n), z: new Float64Array(n), hd: new Float64Array(n), k: new Float64Array(n), s: new Float64Array(n),
-      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n) };
+      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n), u: new Float64Array(n) };
     const raw = new Float64Array(n), rt = new Float64Array(n);
     let s = 0;
     pts.forEach((p, i) => {
-      P.x[i] = p.x; P.z[i] = p.z; P.hd[i] = p.hd; P.k[i] = p.k; P.s[i] = s; P.bridge[i] = p.bridge ? 1 : 0; P.piece[i] = p.piece; s += p.ds;
+      P.x[i] = p.x; P.z[i] = p.z; P.hd[i] = p.hd; P.k[i] = p.k; P.s[i] = s; P.bridge[i] = p.bridge ? 1 : 0; P.piece[i] = p.piece; P.u[i] = p.u; s += p.ds;
       const rx = -Math.cos(p.hd), rz = Math.sin(p.hd);
-      if (p.bridge && this.d.river) { raw[i] = this.d.river.deck; rt[i] = 0; return; }
+      if (p.bridge) { raw[i] = this.deck; rt[i] = 0; return; }
       raw[i] = t.heightAt(p.x, p.z);
       rt[i] = (t.heightAt(p.x + rx * SPAN, p.z + rz * SPAN) - t.heightAt(p.x - rx * SPAN, p.z - rz * SPAN)) / (2 * SPAN);
     });
@@ -358,12 +395,13 @@ export class RaceToy implements Toy, TrackKit {
   // ---------- visuals ----------
   setup() {
     // the water sits a little below the banks, as the sand was before anyone dug (kept: the banks will change)
-    const r = this.d.river, p = this.d.pond, t = this.c.terrain;
+    const ws = this.waters(), t = this.c.terrain, r = ws[0];
     if (!r) return;
     this.waterY = Math.min(t.heightAt(r.x0 - 0.2, (r.z0 + r.z1) / 2), t.heightAt(r.x1 + 0.2, (r.z0 + r.z1) / 2)) - 0.15;
-    for (const w of p ? [r, p] : [r]) solidRect(t, this.c.wallTop, w.x0, w.z0, w.x1, w.z1, this.waterY - 0.02);
+    for (const w of ws) solidRect(t, this.c.wallTop, w.x0, w.z0, w.x1, w.z1, this.waterY - 0.02);
   }
   private waterY = 0;
+  private waters() { return [this.d.river, this.d.pond].filter((w): w is { x0: number; z0: number; x1: number; z1: number } => !!w); }
   private riverY() { return this.waterY; }
 
   visuals(g: THREE.Group) {
@@ -371,9 +409,9 @@ export class RaceToy implements Toy, TrackKit {
     g.add(this.trackMesh, this.ghostMesh, this.props, this.car, this.ghostCar, this.sandy.root);
     const t = this.c.terrain;
     const r = this.d.river;
-    if (r) {
+    if (r || this.d.pond) {
       const y = this.riverY() + 0.02, blue = new THREE.MeshStandardMaterial({ color: 0x3f8fe0, roughness: 0.1, metalness: 0.1 });
-      for (const w of this.d.pond ? [r, this.d.pond] : [r]) {
+      for (const w of this.waters()) {
         const water = new THREE.Mesh(new THREE.BoxGeometry(w.x1 - w.x0, 0.04, w.z1 - w.z0), blue);
         water.position.set((w.x0 + w.x1) / 2, y, (w.z0 + w.z1) / 2); water.receiveShadow = true; g.add(water);
       }
@@ -387,11 +425,11 @@ export class RaceToy implements Toy, TrackKit {
         duck.position.set((p.x0 + p.x1) / 2 + 0.15, y + 0.06, (p.z0 + p.z1) / 2 - 0.1); duck.rotation.y = 2.2;
         duck.traverse(o => { o.castShadow = true; }); g.add(duck);
       }
-      const long = r.x1 - r.x0 > r.z1 - r.z0;
-      for (let k = 0; k < 8; k++) {
-        const s = new THREE.Mesh(new THREE.BoxGeometry(long ? 0.3 : (r.x1 - r.x0) * 0.25, 0.005, long ? 0.03 : 0.3), new THREE.MeshBasicMaterial({ color: 0xe8f4ff }));
+      const long = !!r && r.x1 - r.x0 > r.z1 - r.z0;
+      for (let k = 0; k < (r ? 8 : 0); k++) {
+        const s = new THREE.Mesh(new THREE.BoxGeometry(long ? 0.3 : (r!.x1 - r!.x0) * 0.25, 0.005, long ? 0.03 : 0.3), new THREE.MeshBasicMaterial({ color: 0xe8f4ff }));
         const u = (k + 0.5) / 8, w = 0.2 + (k % 3) * 0.3;
-        s.position.set(long ? r.x0 + (r.x1 - r.x0) * u : r.x0 + (r.x1 - r.x0) * w, y + 0.025, long ? r.z0 + (r.z1 - r.z0) * w : r.z0 + (r.z1 - r.z0) * u); g.add(s);
+        s.position.set(long ? r!.x0 + (r!.x1 - r!.x0) * u : r!.x0 + (r!.x1 - r!.x0) * w, y + 0.025, long ? r!.z0 + (r!.z1 - r!.z0) * w : r!.z0 + (r!.z1 - r!.z0) * u); g.add(s);
       }
     }
     // the gates: a ring on the sand and a pennant, orange until the track goes over them
@@ -477,14 +515,22 @@ export class RaceToy implements Toy, TrackKit {
     // bridge piers, down to the river bed
     this.props.clear();
     const P = this.P;
-    if (this.d.river) for (let i = 0; i < P.n; i++) {
+    for (let i = 0; i < P.n; i++) {
       if (!P.bridge[i] || (i > 0 && P.bridge[i - 1] && i % 4)) continue;
-      const rx = -Math.cos(P.hd[i]), rz = Math.sin(P.hd[i]), base = this.riverY() - 0.05;
+      const rx = -Math.cos(P.hd[i]), rz = Math.sin(P.hd[i]), base = this.d.river ? this.riverY() - 0.05 : this.c.terrain.heightAt(P.x[i], P.z[i]) - 0.05;
       for (const o of [-0.17, 0.17]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, P.y[i] - base, 0.04), toyMat(0x6b4426, 0.9));
         post.position.set(P.x[i] + rx * o, (P.y[i] + base) / 2, P.z[i] + rz * o); this.props.add(post);
         const rail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.06, 0.42), toyMat(0x8a5a32, 0.9));
         rail.position.set(P.x[i] + rx * o * 1.3, P.y[i] + 0.09, P.z[i] + rz * o * 1.3); rail.rotation.y = P.hd[i]; this.props.add(rail);
+      }
+    }
+    for (const pc of this.abut.keys()) {
+      const [x0, z0] = this.wp(pc.at), h = pc.at.d * Math.PI / 2, fx = Math.sin(h), fz = Math.cos(h);
+      for (const u of [0.19, U - 0.19]) {
+        const x = x0 + fx * u, z = z0 + fz * u, base = this.c.terrain.heightAt(x, z) - 0.1;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.92, this.deck - base, 0.28), toyMat(0x8a5a32, 0.85));
+        b.position.set(x, (this.deck + base) / 2, z); b.rotation.y = h; b.castShadow = b.receiveShadow = true; this.props.add(b);
       }
     }
     this.gateMarks.forEach((m, i) => { const g = this.d.gates![i]; (m.material as THREE.MeshBasicMaterial).color.set(this.overGate(g) ? 0x2ecc71 : 0xff8a1f); });
@@ -501,8 +547,8 @@ export class RaceToy implements Toy, TrackKit {
     // its own little profile, straight off the sand
     const n = pts.length, t = this.c.terrain;
     const P: Prof = { n, closed: false, len: 0, x: new Float64Array(n), z: new Float64Array(n), hd: new Float64Array(n), k: new Float64Array(n), s: new Float64Array(n),
-      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n) };
-    pts.forEach((p, i) => { P.x[i] = p.x; P.z[i] = p.z; P.hd[i] = p.hd; P.y[i] = pc.kind === 'B' && this.d.river ? this.d.river.deck : t.heightAt(p.x, p.z) + 0.02; P.piece[i] = 1; });
+      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n), u: new Float64Array(n) };
+    pts.forEach((p, i) => { P.x[i] = p.x; P.z[i] = p.z; P.hd[i] = p.hd; P.y[i] = pc.kind === 'B' ? this.deck : t.heightAt(p.x, p.z) + 0.02; P.piece[i] = 1; });
     this.ghostMesh.geometry.dispose(); this.ghostMesh.geometry = this.ribbon(P, true);
     this.ghostMat.color.set(this.check(this.piece) ? 0xff5a4a : 0x47c4ff);
   }
@@ -511,6 +557,15 @@ export class RaceToy implements Toy, TrackKit {
     const P = this.P; if (!P) return false;
     for (let i = 0; i < P.n; i++) if (Math.hypot(P.x[i] - g.x, P.z[i] - g.z) < 0.35) return true;
     return false;
+  }
+  /** samples of the track that go under a bridge */
+  private crossings() {
+    const P = this.P!, out: number[] = [];
+    for (let i = 0; i < P.n; i++) {
+      if (P.bridge[i]) continue;
+      for (let j = 0; j < P.n; j++) if (P.bridge[j] && Math.abs(P.u[j] - U / 2) < 0.2 && Math.hypot(P.x[i] - P.x[j], P.z[i] - P.z[j]) < 0.3) { out.push(i); break; }
+    }
+    return out;
   }
   private encloses(x: number, z: number) {
     const P = this.P!; let w = 0;
@@ -557,10 +612,15 @@ export class RaceToy implements Toy, TrackKit {
     if (!this.closed) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>The track has to join back up to the start. F gets the pieces out</small>"; return; }
     if (miss) { this.phase = 'bad'; this.failMsg = `NOT YET!<small>The track has to go ${miss.label}</small>`; return; }
     // a bridge stands up on its legs: the sand has to come right up to both its ends
-    const t = this.c.terrain, deck = this.d.river?.deck ?? 0;
+    const t = this.c.terrain, deck = this.deck;
     const dangling = this.pieces.some(pc => pc.kind === 'B' && [pc.at, next(pc.at, 'B')].some(e => { const [x, z] = this.wp(e); return t.heightAt(x, z) < deck - 0.12; }));
     if (dangling) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>The bridge's ends are up in the air. Push sand up to both of them to make ramps</small>"; return; }
-    if (this.d.around && !this.encloses(this.d.around.x, this.d.around.z)) { this.phase = 'bad'; this.failMsg = `NOT YET!<small>The track has to go all the way ${this.d.around.label}</small>`; return; }
+    const out = (this.d.around ?? []).find(a => !this.encloses(a.x, a.z));
+    if (out) { this.phase = 'bad'; this.failMsg = `NOT YET!<small>The track has to go all the way ${out.label}</small>`; return; }
+    // where it crosses itself: the road underneath has to fit under the bridge
+    const cross = this.crossings();
+    if (this.d.figure8 && !cross.length) { this.phase = 'bad'; this.failMsg = 'NOT YET!<small>A figure-eight has to cross over itself: run the track under the middle of the bridge</small>'; return; }
+    if (cross.some(i => P.y[i] > deck - 0.22)) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>There's too much sand under the bridge: the cars underneath would hit it</small>"; return; }
     // Sandy's flat-table lap, and the bot's line round yours
     const flat = this.speeds(P, this.limits(P, true), true, false, SANDY), flat1 = this.speeds(P, this.limits(P, true), true, true, SANDY);
     this.ghostF = this.times(P, flat); this.ghostT = this.times(P, flat1);
