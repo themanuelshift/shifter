@@ -30,6 +30,8 @@ export interface CoachCtx {
   building: boolean; planted: number;
 }
 
+import type { PageId } from './guidebook';
+
 export interface CoachStep {
   /** what to do, keyboard and mouse (HTML) */
   kb: string;
@@ -38,6 +40,8 @@ export interface CoachStep {
   done: (c: CoachCtx) => boolean;
   /** a tip rather than a task: moves on by itself after this many seconds */
   after?: number;
+  /** the Dozer Guidebook page this step teaches: ticking it off adds the page */
+  page?: PageId;
 }
 
 export interface Coaching { /** coach it every time, not just until it's cleared */ always?: boolean; steps: CoachStep[] }
@@ -60,13 +64,30 @@ export const COACH: Record<string, Coaching> = {
   // second scene: the blade's cut, and the gears
   train: {
     steps: [
-      { kb: `New trick: hold ${k('Space')} as you drive to drop the blade and cut into the hump`, pad: 'New trick: hold <b>RT</b> as you drive to drop the blade and cut into the hump', done: c => c.cutT > 1.2 },
-      { kb: `Tap ${k('E')} to shift up a gear. Higher gears are quick for driving back, but too weak to push`, pad: 'Tap <b>RB</b> to shift up a gear. Higher gears are quick for driving back, but too weak to push', done: c => c.upshift },
+      { kb: `New trick: hold ${k('Space')} as you drive to drop the blade and cut into the hump`, pad: 'New trick: hold <b>RT</b> as you drive to drop the blade and cut into the hump', done: c => c.cutT > 1.2, page: 'cut' },
+      { kb: `Tap ${k('E')} to shift up a gear. Higher gears are quick for driving back, but too weak to push`, pad: 'Tap <b>RB</b> to shift up a gear. Higher gears are quick for driving back, but too weak to push', done: c => c.upshift, page: 'gears' },
       { kb: `Tap ${k('Q')} to drop back to 1st before you push again`, pad: 'Tap <b>LB</b> to drop back to 1st before you push again', done: c => c.m.gear === 0 && c.downshift },
       { kb: `Tip: ${k('Z')} ${k('X')} turn the camera, the mouse wheel zooms`, pad: 'Tip: the d-pad turns the camera (◀ ▶) and zooms (▲ ▼)', done: c => c.camera, after: 8 },
       { kb: `Make the bed smooth and level, then ${k('G')}`, pad: 'Make the bed smooth and level, then <b>L3</b>', done: c => c.tests > 0 },
     ],
   },
+  // a long, gentle ramp: spreading in lifts, and keeping straight on slopes
+  climb: {
+    steps: [
+      { kb: `Captain Sandy needs a long, gentle ramp. Build it in layers: hold ${k('Shift')} as you push and the blade lays the sand down as it goes`, pad: 'Captain Sandy needs a long, gentle ramp. Build it in layers: hold <b>LT</b> as you push and the blade lays the sand down as it goes', done: () => false, after: 14, page: 'spread' },
+      { kb: 'Drive straight up and down your ramp, never across it: side-on, a dozer tips', done: () => false, after: 10, page: 'slopes' },
+    ],
+  },
+  // cut and fill: the dune's sand makes the ramp, and it's downhill all the way to the platform
+  delivery: {
+    steps: [
+      { kb: "Cut the road through the dune and push its sand on downhill toward the platform: it's easier going down", done: () => false, after: 12, page: 'downhill' },
+      { kb: `For the ramp, stop each push a little sooner than the last, then lift the blade a touch (${k('Shift')}) to spread it gentle`, pad: 'For the ramp, stop each push a little sooner than the last, then lift the blade a touch (<b>LT</b>) to spread it gentle', done: () => false, after: 14, page: 'spread' },
+    ],
+  },
+  // grown-up jobs with something buried or a lawn you mustn't touch
+  gasline: { steps: [{ kb: "See the yellow paint? There's a gas main just under it. Over a service, let go of the blade and let it float", done: () => false, after: 12, page: 'float' }] },
+  lawn: { steps: [{ kb: 'Cut only on the heap. Over the lawn, let go of the blade: it floats at track level and only skims', done: () => false, after: 12, page: 'float' }] },
   // the first scene with popsicle sticks
   truckjump: {
     steps: [

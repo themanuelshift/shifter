@@ -34,6 +34,11 @@ export class Dozer extends Tracked {
   blade: BladeMode = 'float';
   bladeY = 0;
   load = 0;             // ratio of pile resistance to gear torque
+  /** sand carried by the blade and sand rolled off its ends, since the game last reset them (the guidebook's
+   *  "slot dozing" page watches the ratio) */
+  carried = 0; spilled = 0;
+  /** shoving a rock this frame */
+  pushingRock = false;
   private lug = 0;
   private bladeMesh = new THREE.Group();
   /** blade width, with the shop's wide blade */
@@ -68,6 +73,7 @@ export class Dozer extends Tracked {
     let pile = 0;
     // a raised blade still catches anything taller than the gap under it
     const pushing = (this.v > 0.01 || throttle > 0) ? this.rocksOnBlade().filter(r => this.blade !== 'raise' || r.r * 1.1 > this.bladeY + 0.05) : [];
+    this.pushingRock = pushing.length > 0;
     if (this.v > 0.01 || throttle > 0) pile = this.measurePile(bladeBottom);
     for (const r of pushing) pile += rockMass(r.r) * ROCK_K;
     this.load = pile / g.torque;
@@ -169,7 +175,9 @@ export class Dozer extends Tracked {
     const top = Math.max(bottom + PILE_MAX, tallest);
     const sp = sides.length ? Math.min(0.6, spill) : 0;
     let rest = pour(h, ahead, carry * (1 - sp), top);
-    rest = pour(h, sides, carry * sp + rest, top + 0.05);
+    const offEnds = carry * sp + rest;
+    rest = pour(h, sides, offEnds, top + 0.05);
+    this.carried += carry; this.spilled += offEnds - rest;
     if (rest > 1e-6) {
       const strip: number[] = [];
       this.forCells(BLADE_F0, BLADE_F1, -this.bw / 2, this.bw / 2, k => strip.push(k));

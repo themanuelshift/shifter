@@ -4,6 +4,8 @@ export interface Save {
   xp: number;
   levels: Record<string, { stars: number; best: number }>;
   patches: string[];
+  /** Dozer Guidebook pages found (guidebook.ts) */
+  guide?: string[];
   unlockAll?: boolean;
   /** money in the bank (career.ts) */
   cash?: number;

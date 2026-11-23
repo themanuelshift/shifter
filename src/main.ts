@@ -14,6 +14,7 @@ import { Rain } from './rain';
 import { makeToy, type Toy, type ToyCtx } from './toys';
 import { CHAPTERS, chapterOpen, toOpen } from './chapters';
 import { COACH, type CoachStep, type CoachCtx } from './coach';
+import { PAGES, pageOf, type PageId } from './guidebook';
 import { Autopilot, hasPlan, loadPlan } from './autopilot';
 import { stageOf, payFor, fmtMoney, STAGES, UPGRADES, applyUpgrades, extraSticks } from './career';
 import { peopleUpdate, peopleEvent } from './people';
@@ -566,8 +567,57 @@ function coachTick(dt: number, inp: Frame) {
     fwd: a.fwd, back: a.back, cutT: a.cutT, upshift: a.up, downshift: a.down, camera: a.camera, aim: a.aim, dumps: a.dumps,
     bucket: m === excavator ? excavator.meter : 0, goal: i => Math.min(1, (goalProgress[i] ?? 0) / 0.9), tests,
     building: sticks.building, planted: sticks.placed.length };
-  if (step.done(ctx) || (step.after !== undefined && c.t > step.after)) { c.ok = 0.7; sfx.place(); }
+  if (step.done(ctx) || (step.after !== undefined && c.t > step.after)) { c.ok = 0.7; sfx.place(); if (step.page) learn(step.page); }
   coachDraw();
+}
+
+// ---------- the Dozer Guidebook (guidebook.ts): a page turns up when the game notices you could use it ----------
+function learn(id: PageId) {
+  const got = save.guide ?? (save.guide = []);
+  if (got.includes(id) || pilot) return false;
+  got.push(id); store(save);
+  const p = pageOf(id);
+  toast(`📖 New guidebook page: ${p.title}. ${p.tip}`, 6);
+  gw.cool = 20;   // and give it time to sink in before the next one
+  return true;
+}
+const gw = { pushing: false, dist: 0, endT: 0, upT: 0, spreadT: 0, cool: 0 };
+function guideTick(dt: number, inp: Frame) {
+  // (not while the bot drives, and not on top of a scene's coaching: one voice at a time)
+  if (pilot || (coach && coach.i < coach.steps.length)) return;
+  if (gw.cool > 0) { gw.cool -= dt; return; }
+  for (const c of crew) if (c.tipRisk > 0.8 && !c.rolled) learn('slopes');
+  if (m !== dozer) return;
+  const fwd = m.v > 0.05;
+  if (dozer.hint.startsWith('STALLED') || dozer.hint.includes('lugging')) learn('gears');
+  if (inp.cut && fwd && dozer.load > 0.5) learn('cut');
+  if (fwd && dozer.pushingRock) learn('rocks');
+  gw.upT = fwd && dozer.load > 0.5 && dozer.slope > 0.08 ? gw.upT + dt : 0;          // shoving a full blade uphill
+  if (gw.upT > 1.5) learn('downhill');
+  gw.spreadT = fwd && inp.raise && dozer.load > 0.3 ? gw.spreadT + dt : 0;          // pushing a load with the blade lifted
+  if (gw.spreadT > 1) learn('spread');
+  // a push lasts from when a loaded blade starts forward to when it stops: was it long, and did it spill a lot?
+  if (fwd && dozer.load > 0.25) {
+    if (!gw.pushing) { gw.pushing = true; gw.dist = 0; dozer.carried = dozer.spilled = 0; }
+    gw.dist += m.v * dt; gw.endT = 0;
+  } else if (gw.pushing && (gw.endT += dt) > 0.4) {
+    gw.pushing = false;
+    if (gw.dist > 4.5) learn('short');
+    else if (gw.dist > 1.5 && dozer.carried > 0.2 && dozer.spilled > dozer.carried * 0.2) learn('slot');
+  }
+  // a buried service or a lawn you mustn't dig, once its warning starts to climb
+  if (rules.level.some(v => v > 0.25) && level?.rules?.some(r => r.type === 'borrow' || (r.type === 'keep' && ['gas', 'water', 'cable', 'lawn'].includes(r.prop ?? '')))) learn('float');
+}
+
+/** the guidebook in the menu: the pages you've found, and blanks for the rest */
+function guideHtml() {
+  const got = save.guide ?? [];
+  const page = (id: PageId) => { const p = pageOf(id); return `<div class="card" style="cursor:default"><div class="t">${p.icon} ${p.title}</div>
+    <div class="d"><b>${p.tip}</b></div><div class="d">${p.why}</div><div class="d" style="opacity:.7">${p.how}</div></div>`; };
+  return `<h3>📖 Dozer Guidebook <span style="font:800 13px Nunito,sans-serif;opacity:.65">${got.length} of ${PAGES.length} pages found${save.unlockAll ? ' (all shown: everything is unlocked)' : ''}</span></h3>
+    <p style="margin:0 0 8px;font-size:13px">Grandpa's old operator's manual. Real dozing tricks, and they work here too: each page turns up when you need it.</p>
+    <div class="cards">${PAGES.map(p => got.includes(p.id) || save.unlockAll ? page(p.id)
+      : '<div class="card locked" style="cursor:default"><div class="t">❔ A page still to find</div><div class="d">Keep dozing.</div></div>').join('')}</div>`;
 }
 
 function coachDraw() {
@@ -750,8 +800,8 @@ function showMsg(html: string, dur = 0) {
   m.style.opacity = html ? '1' : '0';
   msgTimer = dur;
 }
-let toastQ: string[] = [], toastT = 0;
-function toast(s: string) { toastQ.push(s); }
+let toastQ: [string, number][] = [], toastT = 0;
+function toast(s: string, dur = 2.5) { toastQ.push([s, dur]); }
 
 function stars(l: Level, t: number) { return t <= l.par * 0.6 ? 3 : t <= l.par ? 2 : 1; }
 
@@ -1027,6 +1077,7 @@ function playMenu() {
     ${chapters}
     <div class="judgebar" style="margin-top:18px"><div><b>When I grow up…</b> The real machines: jobs for the neighbours, apprentice work on a building site, and the floods.</div>
       <button class="btn" id="bGrown">🏗 Grown-up jobs ▶</button></div>
+    ${guideHtml()}
     <h3>Controls</h3>
     <div class="controls">
       <div><kbd>W</kbd><kbd>S</kbd> forward/back · <kbd>A</kbd><kbd>D</kbd> turn — or left stick · <kbd>Space</kbd>/<kbd>LMB</kbd> cut or scoop · <kbd>Shift</kbd>/<kbd>RMB</kbd> lift or dump</div>
@@ -1037,6 +1088,7 @@ function playMenu() {
 
 function openMenu() {
   state = 'menu';
+  toastQ.length = 0;   // tips and pages still queued from the job are in the guidebook now
   $('result').classList.remove('show');
   $('brief').classList.remove('show');
   $('pause').classList.remove('show');
@@ -1082,6 +1134,7 @@ function openMenu() {
     <h3>Garage</h3><div class="cards">${machines}</div>
     <h3>Gear shop</h3><div class="cards">${shop}</div>
     <h3>Hi-Vis Patches</h3><div class="patches">${patches}</div>
+    ${guideHtml()}
     <h3>Controls</h3>
     <div class="controls">
       <div><kbd>W</kbd><kbd>S</kbd> forward/back · <kbd>A</kbd><kbd>D</kbd> turn — or left stick (screen relative)</div>
@@ -1449,6 +1502,7 @@ function frame(now: number) {
       bladeMoved = 0;
       measureGoals();
       if (!pilot) coachTick(dt, inp); else coachDraw();   // (the bot at the controls doesn't need tips)
+      guideTick(dt, inp);
       const broke = rules.update(crew, rocks.list);
       rules.hud();
 
@@ -1514,7 +1568,7 @@ function frame(now: number) {
     else if (m.hint) showMsg(`<small>${m.hint}</small>`, 0.2);
   }
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) showMsg(''); }
-  if (toastQ.length && toastT <= 0) { const t = $('toast'); t.textContent = toastQ.shift()!; t.style.opacity = '1'; toastT = 2.5; }
+  if (toastQ.length && toastT <= 0) { const t = $('toast'), [txt, dur] = toastQ.shift()!; t.textContent = txt; t.style.opacity = '1'; toastT = dur; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = '0'; }
   sand(state === 'play' ? sandRate : 0, state === 'play' && focused);
   grind(state === 'play' ? rocks.scrape : 0, state === 'play' && focused);
