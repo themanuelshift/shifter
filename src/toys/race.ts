@@ -43,10 +43,15 @@ export interface TrackKit {
   readonly closed: boolean;
   /** pieces laid (not counting the start straight) */
   readonly laid: number;
+  /** the pieces laid after the start straight, in order */
+  readonly laidKinds: string;
   /** why the last piece wouldn't go down */
   says: string;
   cycle(d: number): void;
-  lay(kind?: PieceKind): boolean;
+  /** lay a piece on the end (force: no checks, for putting a saved track back) */
+  lay(kind?: PieceKind, force?: boolean): boolean;
+  /** is any of the track within r of x, z? */
+  near(x: number, z: number, r: number): boolean;
   takeBack(): boolean;
   kitHtml(): string;
 }
@@ -226,8 +231,8 @@ export class RaceToy implements Toy, TrackKit {
     return '';
   }
 
-  lay(kind: PieceKind = this.piece) {
-    this.says = this.check(kind);
+  lay(kind: PieceKind = this.piece, force = false) {
+    this.says = force ? (this.closed || this.leftOf(kind) <= 0 ? 'no' : '') : this.check(kind);
     if (this.says) return false;
     this.pieces.push({ kind, at: this.end() });
     if (this.leftOf(this.piece) <= 0) { const k = this.kinds().find(k => this.leftOf(k) > 0); if (k) this.piece = k; }
@@ -241,11 +246,19 @@ export class RaceToy implements Toy, TrackKit {
     return true;
   }
   kitHtml() {
-    const l = this.kitLeft;
-    const n = (k: PieceKind) => `${k === this.piece && this.building ? '<b>' : ''}${PIECE_NAME[k]}${k === this.piece && this.building ? '</b>' : ''}`;
-    const bits = [`${n('S')} ${l.S}`, `bends ${l.C}`]; if (this.d.kit.bridge) bits.push(`${n('B')} ${l.B}`);
-    return `🏁 Track: ${bits.join(' · ')}${this.closed ? ' · <b style="color:#2e9e4f">joined up!</b>' : ''}`;
+    const l = this.kitLeft, joined = this.closed ? ' · <b style="color:#2e9e4f">joined up!</b>' : '';
+    const hand = this.building ? ` · laying a <b>${PIECE_NAME[this.piece]}</b>` : '';
+    // (Free Play: all the track you want)
+    if (this.d.kit.straight >= 99) return `🏁 Track: ${this.laid} pieces down${hand}${joined}`;
+    const bits = [`straight ${l.S}`, `bends ${l.C}`]; if (this.d.kit.bridge) bits.push(`bridge ${l.B}`);
+    return `🏁 Track: ${bits.join(' · ')}${hand}${joined}`;
   }
+  near(x: number, z: number, r: number) {
+    for (const p of this.allSamples()) if (Math.hypot(p.x - x, p.z - z) < r) return true;
+    return false;
+  }
+  /** the pieces laid after the start straight, in order (Free Play remembers them) */
+  get laidKinds() { return this.pieces.slice(1).map(p => p.kind).join(''); }
 
   private allSamples() { return this.pieces.flatMap((p, i) => this.samplesOf(p).map(q => ({ ...q, piece: i, bridge: p.kind === 'B' }))); }
 

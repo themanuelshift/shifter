@@ -52,6 +52,13 @@ beating Captain Sandy on every Race Day track and from clearing the whole box: 2
 on Race Day (pick one on the shelf; they all race the same). Figures come and stand on the rim of the sandbox
 to watch, and cheer when a scene works. Buildings go up on the lawn round the sandbox.
 
+## Free Play (`src/freeplay.ts`)
+The end of the toy box (chapter 4, open once Race Day is cleared, or with Unlock everything): the whole
+sandbox with no goal and no clock. The dozer and the toy digger (Tab), and F steps through the build tools:
+all the race track you want, 40 popsicle sticks, and every toy off your shelf to set out (Q/E pick one, click
+puts it down, right-click picks one up). Lay a loop and G races it against Captain Sandy. The sandbox is saved
+(sand, track, sticks, toys and machines) whenever you leave it and every 15 seconds; R twice clears it.
+
 ## Sound
 Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mouth noises), **small** (Backyard — little single-cylinder engines) and **big** (Job Site — diesel, turbo, air horn, reverse alarm). The shipped packs use ElevenLabs-generated recordings in `public/audio/<pack>/` (engine loops are pitch-shifted with the revs); the synth remains as a fallback for anything missing. To swap any sound for your own recording, list it in `public/audio/manifest.json` (e.g. `{"kid": ["horn", "win"]}`) and add `public/audio/kid/horn.mp3`. Events: `engine shift clunk stall plop horn slide win tip place reverse`. `node tools/audio-demo.mjs` renders a 9-second demo of each pack to `media/`.
 

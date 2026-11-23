@@ -29,6 +29,7 @@ import { musicTier, musicUpdate } from './music';
 import { initLook } from './look';
 import { RuleBook, Broken, ruleIcon } from './rules';
 import { SHELF, has, owned, myCar, ShelfDisplay, type ShelfToy } from './shelf';
+import { Placer, loadSandbox, storeSandbox, clearSandbox, packHeights, unpackHeights } from './freeplay';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -185,6 +186,36 @@ let testing = false, tests = 0, testEnd = 0, toyRoll = 0;
 // the Toy Shelf's toys, set out round the sandbox in the toy scenes
 const shelfShow = new ShelfDisplay(terrain.size / 2, 0.9);
 scene.add(shelfShow.group);
+// Free Play: toys you set out in the sandbox, the build tool in your hand (F cycles them), and remembering it all
+const placer = new Placer(terrain);
+scene.add(placer.group);
+type FreeTool = 'off' | 'track' | 'sticks' | 'toys';
+let freeTool: FreeTool = 'off', freeSaveT = 0, clearArm = 0, skipFreeSave = false;
+function saveFree() {
+  if (!level?.free || !toy?.track) return;
+  storeSandbox({ h: packHeights(terrain.h), track: toy.track.laidKinds, sticks: sticks.placed.map(p => [p.x, p.z, p.ang]),
+    toys: placer.placed.map(p => [p.id, p.x, p.z, p.ang]), crew: crew.map(c => [c.kind, c.pos.x, c.pos.y, c.heading]) });
+}
+/** put back the sandbox you built last time (the sand, sticks, track and toys; the machines come after) */
+function restoreFree() {
+  const sb = loadSandbox();
+  if (!sb || !unpackHeights(sb.h, terrain.h)) return null;
+  for (const k of sb.track) toy?.track?.lay(k as never, true);
+  for (const [x, z, ang] of sb.sticks) { sticks.building = true; sticks.ang = ang; sticks.aimAt(x, z, 0, 99, 99); sticks.act(); }
+  sticks.building = false;
+  for (const [id, x, z, ang] of sb.toys) placer.drop(x, z, id, ang);
+  return sb;
+}
+function setFreeTool(t: FreeTool) {
+  freeTool = t;
+  const tk = toy?.track;
+  if (tk) tk.building = t === 'track';
+  sticks.building = t === 'sticks';
+  placer.active = t === 'toys';
+  sticksHud();
+}
+window.addEventListener('pagehide', () => saveFree());
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveFree(); });
 const toyCtx: ToyCtx = {
   terrain, wallTop, water, fx,
   sound: { hit: e => rockHit(e), roll: r => { toyRoll = r; }, splash: sz => splash(sz), go: () => sfx.horn() },
@@ -202,6 +233,12 @@ skid.rockCatcher = excavator.rockCatcher;
 let prevCut = false, prevRaise = false;
 function sticksHud() {
   const total = sticks.left + sticks.placed.length, tk = toy?.track;
+  if (level?.free) {
+    const tools: [FreeTool, string][] = [['track', '🏁 track'], ['sticks', `${theme.wallIcon} sticks`], ['toys', '🧸 toys']];
+    const now = freeTool === 'track' && tk ? tk.kitHtml() : freeTool === 'sticks' ? `${theme.wallIcon} ${sticks.left} sticks left` : freeTool === 'toys' && placer.current ? `🧸 In your hand: ${placer.current.icon} <b>${placer.current.name}</b>` : 'driving';
+    $('sticksHud').innerHTML = `<kbd>F</kbd>/X ${tools.map(([t, n]) => t === freeTool ? `<b>${n}</b>` : `<span style="opacity:.55">${n}</span>`).join(' · ')}<br>${now}`;
+    return;
+  }
   $('sticksHud').innerHTML = tk ? `${tk.kitHtml()} · <kbd>F</kbd>/X ${tk.building ? 'done' : 'lay track'}`
     : total ? `${theme.wallIcon} ${theme.wallName}: <b>${sticks.left}</b> left · <kbd>F</kbd>/X ${sticks.building ? 'stop building' : 'build'}` : '';
 }
@@ -454,6 +491,8 @@ const $ = (id: string) => document.getElementById(id)!;
 /** Start (or restart) a job. With `brief`, the briefing card comes up first and the clock waits for it
  *  (from the menu and "Next job"); restarts and retries go straight back to work. */
 function startLevel(l: Level, brief = false) {
+  if (level?.free && !skipFreeSave) saveFree();
+  skipFreeSave = false;
   level = l;
   pilot = null; pilotRun = false; botBanner();
   terrain.h.fill(0); terrain.solid.fill(0); terrain.block.fill(0);
@@ -471,6 +510,9 @@ function startLevel(l: Level, brief = false) {
   toy = l.toy ? makeToy(l.toy, toyCtx) : null;
   toy?.setup();
   testing = false; tests = 0; testEnd = 0;
+  sticks.reset(l.exactSticks ? l.sticks ?? 0 : extraSticks(save.upgrades ?? [], l.sticks ?? 0));
+  placer.reset(save); placer.group.visible = !!l.free; freeTool = 'off'; clearArm = 0; freeSaveT = 0;
+  const sandbox = l.free ? restoreFree() : null;
   rocks.clear();
   for (const [x, z, r] of l.rocks ?? []) rocks.add(x, z, r);
   marks.fill(0); prevH.set(terrain.h); fx.clear(); shake = 0;
@@ -480,7 +522,6 @@ function startLevel(l: Level, brief = false) {
   bossPhase = l.boss ? 'warn' : 'none'; bossT = l.boss?.warning ?? 0; worstWet = 0;
   meter = l.boss ? new FloodMeter(l.boss.protect, l.boss.tolerance ?? 0.12) : null;
   camYaw = camYawTarget = 0;
-  sticks.reset(l.exactSticks ? l.sticks ?? 0 : extraSticks(save.upgrades ?? [], l.sticks ?? 0));
   zoneOf.fill(0);
   l.goals.forEach((g, gi) => {
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
@@ -496,6 +537,7 @@ function startLevel(l: Level, brief = false) {
   crew = spec.map(c => byKind[c.kind]);
   for (const mc of ALL) mc.mesh.visible = crew.includes(mc);
   spec.forEach((c, i) => crew[i].place(c.x, c.z, c.heading));
+  for (const [kind, x, z, hd] of sandbox?.crew ?? []) crew.find(c => c.kind === kind)?.place(x, z, hd);
   // one idle tick poses the models where they were placed, and puts the toy at its start (nothing else moves
   // them during the briefing)
   for (const mc of crew) mc.update(1 / 60, IDLE, cam, false, null);
@@ -632,8 +674,8 @@ function shelfHtml() {
     <p style="margin:0 0 8px;font-size:13px">Every scene you clear puts a toy on the shelf, and stars and races win a few more.</p>
     <div class="shelf">
       ${shelf('car', '🏎️ Cars', 'race with one on Race Day: click to pick it')}
-      ${shelf('figure', '🧍 Figures', 'they come and watch from the edge of the sandbox')}
-      ${shelf('build', '🏰 Buildings', 'they go up round the sandbox')}
+      ${shelf('figure', '🧍 Figures', 'they come and watch from the edge of the sandbox, and you can set them out in Free Play')}
+      ${shelf('build', '🏰 Buildings', 'they go up round the sandbox, and you can set them out in Free Play')}
     </div>`;
 }
 
@@ -713,7 +755,7 @@ function jobTag(l: Level) {
 /** the job, the rules, the kit: shared by the briefing and the pause screen (`live` adds progress) */
 function jobLists(l: Level, live: boolean) {
   const pct = (i: number) => live ? `<span class="pct">${$('gp' + i)?.textContent ?? ''}</span>` : '';
-  const job = l.toy ? [...(toy && level === l ? toy.brief : []).map((b, i) => `<li data-line="g${i}">${b}</li>`), `<li>Shape the sand, then press <kbd>G</kbd>: <b>Let's see!</b> As many tries as you like.</li>`]
+  const job = l.toy ? [...(toy && level === l ? toy.brief : []).map((b, i) => `<li data-line="g${i}">${b}</li>`), ...(l.free ? [] : [`<li>Shape the sand, then press <kbd>G</kbd>: <b>Let's see!</b> As many tries as you like.</li>`])]
     : l.boss
     ? [`<li data-line="src">${live ? $('bossClock')?.innerHTML ?? '' : `💧 Water in <b>${fmt(l.boss.warning)}</b>, then hold it back for <b>${fmt(l.boss.hold)}</b>`}</li>`,
        ...l.boss.protect.map((p, i) => `<li data-line="p${i}">🏠 ${p.label}</li>`),
@@ -723,9 +765,10 @@ function jobLists(l: Level, live: boolean) {
   const walls = l.exactSticks ? l.sticks ?? 0 : extraSticks(save.upgrades ?? [], l.sticks ?? 0);
   const names = THEMES[l.tier].names;
   const kit = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => `${CREW_ICON[c.kind]} ${names[c.kind]}`).join(' · ')
-    + (walls ? ` · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} (<kbd>F</kbd>)` : '');
-  const rate = l.boss ? 'Rated on how dry you keep it' : l.toy?.kind === 'race' ? `⭐ race it · ⭐ by ${fmt(l.par)} · ⭐ beat Captain Sandy` : l.toy ? `⭐ it works · ⭐ by ${fmt(l.par)} · ⭐ in two tries or fewer` : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
-  return `<h4>${l.boss ? 'The water' : 'The job'}</h4><ul>${job.join('')}</ul>
+    + (l.free ? ` · 🏁 all the track you want · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} · 🧸 your shelf toys (<kbd>F</kbd>)`
+      : walls ? ` · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} (<kbd>F</kbd>)` : '');
+  const rate = l.free ? 'No stars here: it\'s yours to play with. <kbd>R</kbd> twice clears the sandbox' : l.boss ? 'Rated on how dry you keep it' : l.toy?.kind === 'race' ? `⭐ race it · ⭐ by ${fmt(l.par)} · ⭐ beat Captain Sandy` : l.toy ? `⭐ it works · ⭐ by ${fmt(l.par)} · ⭐ in two tries or fewer` : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
+  return `<h4>${l.boss ? 'The water' : l.free ? 'The sandbox' : 'The job'}</h4><ul>${job.join('')}</ul>
     ${rules.length ? `<h4>House rules</h4><ul class="rules">${rules.join('')}</ul>` : ''}
     <ul class="kit"><li data-line="kit">${kit}</li></ul>
     <div class="keys">${rate}</div>`;
@@ -867,7 +910,12 @@ function toyTick(dt: number) {
   }
   const r = toy.update(dt);
   if (toy.note) { showMsg(toy.note[0], toy.note[1]); toy.note = null; }
-  if (r === 'win') { testing = false; win(); }
+  if (r === 'win' && level?.free) {
+    // Free Play: no result screen, just the cheering, then back to building
+    showMsg(`🏁 ${toy.winMsg}`, 3.2); sfx.win(); placer.cheer(); shelfShow.cheer();
+    testEnd = 3;
+  }
+  else if (r === 'win') { testing = false; win(); }
   else if (r === 'fail') {
     showMsg(toy.failMsg || 'UH OH!', 2.2);
     sfx.stall(); peopleEvent('stall');
@@ -1101,7 +1149,7 @@ function playMenu() {
         <div class="tier">${TOY_ICON[l.toy!.kind]} ${(l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => CREW_ICON[c.kind]).join('')}${startHere ? ' · <b style="color:#c47f00">👉 Start here</b>' : ''}</div>
         <div class="t">${open ? '' : '🔒 '}${l.title}</div>
         <div class="d">${l.blurb}</div>
-        <div class="s">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div></button>`;
+        <div class="s">${l.free ? '🌟 no goal, no clock' : '⭐'.repeat(st) + '☆'.repeat(3 - st)}</div></button>`;
     }).join('');
     return `<div class="tierhead ${open ? '' : 'locked'}"><b>${open ? '' : '🔒 '}Chapter ${ch.n} · ${ch.icon} ${ch.title}</b> — ${open ? ch.blurb : `clear ${need} more in chapter ${ch.n - 1} to open it`}</div>
       <div class="cards">${cards}</div>`;
@@ -1446,13 +1494,16 @@ function frame(now: number) {
   if (document.body.dataset.state !== state) document.body.dataset.state = state;   // the CSS shows the HUD by state
   if (state === 'play' && level) {
     if (inp.pause) pauseJob();
-    else if (inp.reset) { resets++; startLevel(level); }
+    else if (inp.reset && level.free && clearArm <= 0) { clearArm = 2.5; showMsg('CLEAR THE SANDBOX?<small>Press R again to flatten everything and start over</small>', 2.5); }
+    else if (inp.reset) { if (level.free) { clearSandbox(); skipFreeSave = true; } resets++; startLevel(level); }
     else if (!focused && !usingPad && !pilot) {
       // lost focus: hold everything (timer included) until they click back in
       showMsg('PAUSED<small>Click the game to keep digging</small>', 0.2);
     }
     else {
       time += dt;
+      if (clearArm > 0) clearArm -= dt;
+      if (level.free && (freeSaveT += dt) > 15) { freeSaveT = 0; saveFree(); }
       if (inp.view) { camMode = camMode === 'iso' ? 'fpv' : 'iso'; sfx.shift(); }
       if (inp.orbit && camMode !== 'fpv') camYawTarget += inp.orbit;
       // the bot at the controls: any driving input from you takes over, otherwise it drives
@@ -1476,7 +1527,13 @@ function frame(now: number) {
       }
       // build mode: Q/E (LB/RB) rotate the ghost stick instead of shifting; click/RT plants; RMB/LT cancels
       const tk = toy?.track;
-      if (inp.build && tk) { if (!testing) { tk.building = !tk.building; sticksHud(); sfx.shift(); } }
+      if (level.free) {
+        // Free Play: F steps through the tools (track, sticks, toys, and back to driving)
+        if (freeTool === 'track' && !tk?.building) freeTool = 'off';
+        if (freeTool === 'sticks' && !sticks.building) freeTool = 'off';
+        if (inp.build && !testing) { setFreeTool(({ off: 'track', track: 'sticks', sticks: 'toys', toys: 'off' } as const)[freeTool]); sfx.shift(); }
+      }
+      else if (inp.build && tk) { if (!testing) { tk.building = !tk.building; sticksHud(); sfx.shift(); } }
       else if (inp.build && sticks.left + sticks.placed.length > 0) { sticks.building = !sticks.building; sticksHud(); sfx.shift(); }
       const cutEdge = inp.cut && !prevCut, raiseEdge = inp.raise && !prevRaise;
       prevCut = inp.cut; prevRaise = inp.raise;
@@ -1499,8 +1556,15 @@ function frame(now: number) {
         if (raiseEdge) { sticks.building = false; sticksHud(); }
         inp.cut = inp.raise = false;
       }
+      const toyDrop = placer.active && cutEdge, toyLift = placer.active && raiseEdge;
+      if (placer.active) {
+        // setting out toys: Q/E (LB/RB) pick one off the shelf, click (RT) puts it down, right-click (LT) picks one up
+        if (inp.gearUp) { placer.cycle(1); sfx.shift(); sticksHud(); }
+        if (inp.gearDown) { placer.cycle(-1); sfx.shift(); sticksHud(); }
+        inp.gearUp = inp.gearDown = false; inp.cut = inp.raise = false;
+      }
       // aim: mouse ray onto the sand, or right stick around the machine
-      if ((m === excavator || sticks.building) && !pilot) {
+      if ((m === excavator || sticks.building || placer.active) && !pilot) {
         if (usingPad) {
           const mag = Math.hypot(inp.aimX, inp.aimY);
           if (mag > 0.2) {
@@ -1515,7 +1579,16 @@ function frame(now: number) {
         aim.y = surfaceAt(aim.x, aim.z);
       } else if (pilot) aim.y = surfaceAt(aim.x, aim.z);
       sticks.aimAt(aim.x, aim.z, aim.y, m.pos.x, m.pos.y);
-      if (sticks.building && cutEdge) {
+      if (placer.active) {
+        placer.ang = Math.atan2(camera.position.x - aim.x, camera.position.z - aim.z);   // toys face you
+        placer.aimAt(aim.x, aim.z);
+        if (toyDrop) { if (placer.drop(aim.x, aim.z)) { sfx.place(); fx.dust(aim.x, aim.y, aim.z, 5, 0.5); } else sfx.clunk(); }
+        if (toyLift) { if (placer.lift(aim.x, aim.z)) sfx.plop(0.5); else sfx.clunk(); }
+      }
+      // (a stick can't go down across the race track)
+      const onTrack = sticks.building && cutEdge && sticks.mode === 'place' && !!toy?.track && [-0.6, -0.3, 0, 0.3, 0.6].some(u => toy!.track!.near(aim.x + Math.sin(sticks.ang) * u, aim.z + Math.cos(sticks.ang) * u, 0.35));
+      if (onTrack) { sfx.clunk(); showMsg("<small>That's on the race track</small>", 1.2); }
+      if (sticks.building && cutEdge && !onTrack) {
         const ev = sticks.act();
         if (ev) rules.rebase(ev.x, ev.z);
         if (ev?.type === 'place') {
@@ -1580,7 +1653,7 @@ function frame(now: number) {
     else if (inp.pause) { if (usingPad) beginJob(); else openMenu(); }
   } else if (state === 'pause') {
     if (inp.pause || inp.confirm) resumeJob();
-    else if (inp.reset && level) { resets++; startLevel(level); }
+    else if (inp.reset && level && !level.free) { resets++; startLevel(level); }
   } else {
     // keep sand alive in the background
     terrain.relax();
@@ -1596,6 +1669,7 @@ function frame(now: number) {
   reticle.visible = state === 'play' && m === excavator && !sticks.building;
   sticks.update(dt);
   shelfShow.update(dt);
+  placer.update(dt);
   rules.animate(dt);
   if (reticle.visible) {
     reticle.position.set(aim.x, aim.y + 0.03, aim.z);
@@ -1607,6 +1681,8 @@ function frame(now: number) {
     $('hudTimer').innerHTML = `${fmt(Math.max(0, bossT))}<small>${bossPhase === 'warn' ? 'until the water' : lv < 0.2 ? '⭐⭐⭐ bone dry' : lv < 0.6 ? '⭐⭐☆ soggy' : '⭐☆☆ hanging on'}</small>`;
   } else if (level?.toy && testing && toy?.hud) {
     $('hudTimer').innerHTML = toy.hud;
+  } else if (level?.free) {
+    $('hudTimer').innerHTML = `FREE PLAY<small>build anything · G races your track</small>`;
   } else if (level?.toy) {
     // a toy scene's stars: it works, built by par, in two tries or fewer (the clock only counts the middle one)
     $('hudTimer').innerHTML = `${fmt(time)}<small>${time <= level.par ? `⭐ for building it by ${fmt(level.par)}` : 'take your time'}</small>`;
@@ -1618,6 +1694,9 @@ function frame(now: number) {
   $('hudHint').innerHTML = controlsHint(m, usingPad) + `<br>gear ${g.name}: ${g.desc} · ${usingPad ? 'Start' : 'Esc'} pause`
     + (camMode === 'fpv' && state === 'play' ? (usingPad ? (m === excavator ? '' : ' · right stick look') : ' · hold V / middle-drag: look · Z X glance') : '');
   if (testing && toy?.driven) $('hudHint').innerHTML = usingPad ? 'RACING · RT go · LT brake · L3 stop' : 'RACING · <kbd>W</kbd> go · <kbd>S</kbd> brake · <kbd>G</kbd> stop';
+  else if (placer.active) $('hudHint').innerHTML = usingPad
+    ? 'TOYS · LB/RB pick a toy · RT put it down · LT pick one up · X next tool'
+    : 'TOYS · Q/E pick a toy · click: put it down · right-click: pick one up · F next tool';
   else if (toy?.track?.building) $('hudHint').innerHTML = usingPad
     ? 'LAYING TRACK · LB/RB pick a piece · RT lay it · LT take one back · X done'
     : 'LAYING TRACK · Q/E pick a piece · Space or click: lay it · Shift or right-click: take one back · F done';
@@ -1766,5 +1845,5 @@ addEventListener('resize', () => {
 
 // debug hook for automated play-testing
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
-  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), toy: () => toy, test: () => startTest(), watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
+  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), toy: () => toy, placer: () => placer, test: () => startTest(), watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
   state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob };

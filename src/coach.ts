@@ -120,6 +120,13 @@ export const COACH: Record<string, Coaching> = {
       { kb: "The bridge stands up on legs. Push sand right up to the bank where each end goes, then stop each push a little sooner, so the ramp's long and gentle", done: () => false, after: 16, page: 'spread' },
     ],
   },
+  // the end of the toy box
+  freeplay: {
+    steps: [
+      { kb: `Free Play! ${k('F')} steps through your tools: track, popsicle sticks, then the toys off your shelf. ${k('F')} once more and you're driving again`, pad: 'Free Play! <b>X</b> steps through your tools: track, popsicle sticks, then the toys off your shelf', done: c => c.building, after: 14 },
+      { kb: `${k('Tab')} swaps to the toy digger. Lay a loop of track anywhere and ${k('G')} races it`, pad: '<b>View</b> swaps to the toy digger. Lay a loop of track anywhere and <b>L3</b> races it', done: () => false, after: 12 },
+    ],
+  },
   // chapter 2: the toy digger
   deepend: {
     steps: [
