@@ -1770,12 +1770,15 @@ function frame(now: number) {
   if (fpv) {
     m.mesh.updateMatrixWorld(true);
     if (cabless) {
-      // kid's-eye: crouched right behind the toy, looking where it's working
+      // kid's-eye: up behind the toy, looking down over it at the blade, so you can see where the sand's going.
+      // The mouse wheel raises and lowers it (and pulls it back as it goes up)
       const yaw = m === excavator ? excavator.houseYaw : m.heading;
       const dx = Math.sin(yaw), dz = Math.cos(yaw);
-      fpvPos.set(m.pos.x - dx * 1.5, m.groundY + 0.75, m.pos.y - dz * 1.5);
-      fpvLook.set(m.pos.x + dx * 1.6, m.groundY + 0.15, m.pos.y + dz * 1.6);
-      wantFov = 55;
+      // (a little over its right shoulder, so the cab doesn't hide the blade)
+      const up = 0.6 + 1.3 * zoom, back = 1.3 + 0.6 * zoom, side = 0.45;
+      fpvPos.set(m.pos.x - dx * back + dz * side, m.groundY + up, m.pos.y - dz * back - dx * side);
+      fpvLook.set(m.pos.x + dx * 1.4, m.groundY, m.pos.y + dz * 1.4);
+      wantFov = 60;
     } else {
       m.eye.getWorldPosition(fpvPos);
       m.eyeLook.getWorldPosition(fpvLook);
