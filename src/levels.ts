@@ -257,7 +257,7 @@ export const LEVELS: Level[] = [
     toy: { kind: 'race', start: [-2.4, 1.2], dir: 1, kit: { straight: 5, curve: 4 }, stakes: 'SLLSSLL',
       gates: [{ x: -1.2, z: -1.2, label: 'over the jump' }],
       text: { goal: '🏁 Lay the track over the jump and back to the start, then race it',
-        brief: ['🏁 Lay the slot-car track piece by piece: over the jump and back round to the start', 'Then race Captain Sandy. Bank the bends with sand to beat him, and mind the jump'] } },
+        brief: ['🏁 Lay the slot-car track piece by piece: over the jump and back round to the start', 'Then race Captain Sandy: you have to beat him. Heap sand against the outside of each bend until its flag goes green, and mind the jump'] } },
     build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.3 + kicker(x, z, 0.2, -1.2, -1.2, 0.9, 0.3) + mound(x, z, 2.9, 0, 1.1, 0.4) + mound(x, z, -5.0, 0.2, 1.0, 0.35)),
   },
   {
@@ -314,7 +314,7 @@ export const LEVELS: Level[] = [
     spawn: { x: -1.2, z: 0.6, heading: Math.PI / 2 },
     crew: [{ kind: 'dozer', x: -1.2, z: 0.6, heading: Math.PI / 2 }, { kind: 'excavator', x: -3.4, z: -2.6, heading: Math.PI / 4 }],
     walls: frame(), goals: [],
-    toy: { kind: 'race', start: [-1.2, 3.6], dir: 1, kit: { straight: 99, curve: 99 },
+    toy: { kind: 'race', start: [-1.2, 3.6], dir: 1, kit: { straight: 99, curve: 99 }, casual: true,
       text: { goal: '🌟 Free Play: build anything. Lay a loop of track and G races it',
         brief: ['🌟 No goal and no clock: shape the sand however you like', '<kbd>F</kbd> gets your build tools out: track, popsicle sticks, and the toys off your shelf. Lay a loop, then <kbd>G</kbd> to race it'] } },
     build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.4 + mound(x, z, 2.6, -2.4, 1.8, 0.7) + mound(x, z, -3.6, -3.2, 1.1, 0.35) + mound(x, z, 3.8, 2.2, 1.0, 0.3)),

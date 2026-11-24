@@ -106,7 +106,7 @@ export const COACH: Record<string, Coaching> = {
       { kb: `The orange stakes mark out the track. ${k('Space')} lays the next piece along them (${k('Q')} ${k('E')} would pick a different one)`, pad: 'The orange stakes mark out the track. <b>RT</b> lays the next piece along them (<b>LB</b> <b>RB</b> would pick a different one)', done: c => (c.track?.laid ?? 0) >= 3 },
       { kb: `Follow the stakes over the jump and back round to the start. ${k('Shift')} takes the last piece back`, pad: 'Follow the stakes over the jump and back round to the start. <b>LT</b> takes the last piece back', done: c => !!c.track?.closed },
       { kb: `Press ${k('G')} to race! ${k('W')} goes, ${k('S')} brakes. Too fast into a bend and it flies off`, pad: 'Press <b>L3</b> to race! <b>RT</b> goes, <b>LT</b> brakes. Too fast into a bend and it flies off', done: c => c.tests > 0 },
-      { kb: "To beat Captain Sandy, bank the bends: push sand up under their outside edge, so the car can lean into them. The track sits on whatever sand's under it", done: () => false, after: 16 },
+      { kb: "You have to beat Captain Sandy to win. Shove a heap of sand up against the outside of each bend: when its flag goes green you can take it flat out", done: () => false, after: 16 },
     ],
   },
   castlerun: {

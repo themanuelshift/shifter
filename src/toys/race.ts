@@ -7,13 +7,16 @@ import { carModel } from '../shelf';
 // up into a loop, press G, and you race it: W is the throttle, S the brake, and the car keeps to the slot.
 //
 // The track rests on the sand, so the dozer work is the racing line:
-//  - a bend has a speed limit (v²/R against grip), and a bend banked up on sand under its outside edge takes
-//    a lot more. Too fast and the car flies out of the slot (it's put back, but you lose the time)
+//  - a bend has a speed limit (v²/R against grip), and a bend banked up on sand takes a lot more: the sand
+//    under its outside edge tilted up, or simply a heap shoved up against the outside of it (a berm, like a
+//    dirt track). Too fast and the car flies out of the slot (it's put back, but you lose the time). Each
+//    bend has a flag: red, brake for it; amber, quicker; green, flat out
 //  - a bump is a crest: over it too fast and the car leaves the track, and lands hard, or lands on a bend
 //  - a hill too steep for the little motor and it can't get up at all
 //
-// Captain Sandy's ghost is his best lap on a flat table: the same pieces, no banking, no bumps, no hills. Beat
-// him and you've built (and driven) a better track than a flat one: that's the bonus star.
+// Captain Sandy's ghost is his best lap on a flat table: the same pieces, no banking, no bumps, no hills. You
+// have to beat him to win the race, so the sand has to be better than flat (driving slowly can't do it).
+// Beat him by a mile for the third star.
 
 export type PieceKind = 'S' | 'L' | 'R' | 'B' | 'H';
 export const PIECE_NAME: Record<PieceKind, string> = { S: 'straight', L: 'left bend', R: 'right bend', B: 'bridge', H: 'half straight' };
@@ -43,6 +46,8 @@ export interface RaceDef {
   pond?: { x0: number; z0: number; x1: number; z1: number };
   laps?: number;
   text?: { goal?: string; brief?: string[] };
+  /** just for fun (Free Play): finishing is enough, Captain Sandy doesn't have to be beaten */
+  casual?: boolean;
 }
 
 /** what the game needs to lay track: F gets it out, Q/E pick a piece, Space lays it, Shift takes one back */
@@ -68,6 +73,8 @@ export interface TrackKit {
 const U = 1.2;            // a straight's length and a bend's radius: every piece end lands on a 0.6 grid (half straights)
 const HW = 0.2;           // half the track's width
 const SPAN = 0.3;         // the track's tilt is read off the sand this far either side of its line
+const BERM = 0.5;         // and a berm (a heap against the outside of a bend) this far out: sand up here banks it too
+const MILE = 0.92;        // beat Sandy's time by this much (8%) for the third star
 const DS = 0.1;           // how finely the track is sampled
 const G = 10, MU = 0.6;   // grip: a flat bend of radius 1.2 is good for about 2.7
 const ACC = 4.2, VTOP = 4.2, BRAKE = 7, COAST = 0.8, GK = 0.9;
@@ -84,6 +91,8 @@ interface Prof {
   n: number; closed: boolean; len: number;
   x: Float64Array; z: Float64Array; hd: Float64Array; k: Float64Array; s: Float64Array;
   y: Float64Array; tilt: Float64Array; dy: Float64Array; ddy: Float64Array;
+  /** how much the bend here is banked, for the car (+ helps): the tilt under it, or a berm outside it */
+  bank: Float64Array;
   bridge: Uint8Array; piece: Int16Array;
   /** how far along its own piece each sample is */
   u: Float64Array;
@@ -112,6 +121,8 @@ export class RaceToy implements Toy, TrackKit {
   auto = true;
   /** beat Captain Sandy */
   bonus = false;
+  /** beat him by a mile: the third star */
+  starBonus = false;
   readonly track: TrackKit = this;
   building = false;
   piece: PieceKind = 'S';
@@ -159,7 +170,7 @@ export class RaceToy implements Toy, TrackKit {
 
   constructor(private d: RaceDef, private c: ToyCtx) {
     this.goal = d.text?.goal ?? '🏁 Lay a track that joins up, then race it';
-    this.brief = [...(d.text?.brief ?? ['🏁 Lay the track piece by piece and join it back up to the start', 'Then race it: bank the bends with sand to beat Captain Sandy']),
+    this.brief = [...(d.text?.brief ?? ['🏁 Lay the track piece by piece and join it back up to the start', 'Then race Captain Sandy: you have to beat him. Heap sand against the outside of each bend until its flag goes green']),
       ...(d.stakes ? ['📍 The orange survey stakes mark out a track that works: laying track follows them (or pick your own pieces and go your own way)'] : []),
       ...(d.fill ? ['🔵 The blue-topped stakes are driven to the height a ramp has to reach: fill until the sand comes up to their tops'] : [])];
     this.plan = (d.stakes ?? '').split('') as PieceKind[];
@@ -336,8 +347,8 @@ export class RaceToy implements Toy, TrackKit {
     if (!closed) { const [x, z] = this.wp(this.end()), l = pts[pts.length - 1]; pts.push({ x, z, hd: this.end().d * Math.PI / 2, k: 0, ds: 0, piece: l.piece, bridge: false, u: 0 }); }
     const n = pts.length, t = this.c.terrain;
     const P: Prof = { n, closed, len: 0, x: new Float64Array(n), z: new Float64Array(n), hd: new Float64Array(n), k: new Float64Array(n), s: new Float64Array(n),
-      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n), u: new Float64Array(n) };
-    const raw = new Float64Array(n), rt = new Float64Array(n);
+      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bank: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n), u: new Float64Array(n) };
+    const raw = new Float64Array(n), rt = new Float64Array(n), rb = new Float64Array(n), lb = new Float64Array(n);
     let s = 0;
     pts.forEach((p, i) => {
       P.x[i] = p.x; P.z[i] = p.z; P.hd[i] = p.hd; P.k[i] = p.k; P.s[i] = s; P.bridge[i] = p.bridge ? 1 : 0; P.piece[i] = p.piece; P.u[i] = p.u; s += p.ds;
@@ -345,6 +356,9 @@ export class RaceToy implements Toy, TrackKit {
       if (p.bridge) { raw[i] = this.deck; rt[i] = 0; return; }
       raw[i] = t.heightAt(p.x, p.z);
       rt[i] = (t.heightAt(p.x + rx * SPAN, p.z + rz * SPAN) - t.heightAt(p.x - rx * SPAN, p.z - rz * SPAN)) / (2 * SPAN);
+      // a berm: the highest the sand stands just off this side of the track (wherever exactly the heap ended up)
+      rb[i] = Math.max(t.heightAt(p.x + rx * BERM, p.z + rz * BERM), t.heightAt(p.x + rx * (BERM + 0.2), p.z + rz * (BERM + 0.2))) - raw[i];
+      lb[i] = Math.max(t.heightAt(p.x - rx * BERM, p.z - rz * BERM), t.heightAt(p.x - rx * (BERM + 0.2), p.z - rz * (BERM + 0.2))) - raw[i];
     });
     P.len = closed ? s : P.s[n - 1];
     const at = (a: Float64Array, i: number) => closed ? a[(i % n + n) % n] : a[Math.max(0, Math.min(n - 1, i))];
@@ -355,6 +369,23 @@ export class RaceToy implements Toy, TrackKit {
     };
     P.y = smooth(smooth(raw, 3), 3);
     P.tilt = smooth(rt, 3).map(v => Math.max(-0.8, Math.min(0.8, v)));
+    // the bank: tilted sand under the outside edge (+r is the outside of a left bend), or a berm standing up
+    // outside it, like a dirt track (a heap about a fifth of a unit tall there is enough to take the bend flat out)
+    const rbs = smooth(rb, 3), lbs = smooth(lb, 3);
+    for (let i = 0; i < n; i++) {
+      const sk = Math.sign(P.k[i]);
+      if (!sk || P.bridge[i]) continue;
+      const under = P.tilt[i] * sk, berm = Math.max(0, Math.min(0.8, (sk > 0 ? rbs[i] : lbs[i]) / BERM * 1.2));
+      P.bank[i] = Math.max(-0.8, Math.min(0.8, Math.max(under, berm)));
+    }
+    // a bend is one stiff piece: it's banked as well as its sand is on average, not just at its weakest point
+    for (let i = 0; i < n; i++) {
+      const sk = Math.sign(P.k[i]); if (!sk || P.bridge[i]) continue;
+      let j = i; while (j + 1 < n && Math.sign(P.k[j + 1]) === sk && !P.bridge[j + 1]) j++;
+      let sum = 0; for (let q = i; q <= j; q++) sum += P.bank[q];
+      for (let q = i; q <= j; q++) P.bank[q] = sum / (j - i + 1);
+      i = j;
+    }
     for (let i = 0; i < n; i++) {
       P.dy[i] = (at(P.y, i + 1) - at(P.y, i - 1)) / (2 * DS);
       P.ddy[i] = (at(P.y, i + 1) - 2 * P.y[i] + at(P.y, i - 1)) / (DS * DS);
@@ -369,7 +400,7 @@ export class RaceToy implements Toy, TrackKit {
       let v = VTOP;
       const k = Math.abs(P.k[i]);
       if (k > 0) {
-        const b = flat ? 0 : Math.max(-0.8, Math.min(0.8, P.tilt[i] * Math.sign(P.k[i])));
+        const b = flat ? 0 : P.bank[i];
         const lat = G * Math.max(0.1, (MU + b) / Math.max(0.3, 1 - MU * b));
         v = Math.min(v, Math.sqrt(lat / k));
       }
@@ -435,7 +466,7 @@ export class RaceToy implements Toy, TrackKit {
 
   visuals(g: THREE.Group) {
     this.group = g;
-    g.add(this.trackMesh, this.ghostMesh, this.props, this.car, this.ghostCar, this.sandy.root);
+    g.add(this.trackMesh, this.ghostMesh, this.props, this.car, this.ghostCar, this.sandy.root, this.flags);
     const t = this.c.terrain;
     const r = this.d.river;
     if (r || this.d.pond) {
@@ -591,12 +622,41 @@ export class RaceToy implements Toy, TrackKit {
     return g;
   }
 
+  /** a flag beside each bend, on its outside: red, you'll have to brake for it; amber, quicker; green, flat out */
+  private flags = new THREE.Group();
+  private flagMats = [0xe0402a, 0xf2b417, 0x3fbf4a].map(c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
+  private bendFlags(P: Prof) {
+    this.flags.clear();
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f0 });
+    for (let i = 0; i < P.n; i++) {
+      const sk = Math.sign(P.k[i]);
+      if (!sk || P.bridge[i] || (i > 0 && Math.sign(P.k[i - 1]) === sk)) continue;
+      let j = i; while (j + 1 < P.n && Math.sign(P.k[j + 1]) === sk && !P.bridge[j + 1]) j++;
+      // the bend's limit is its slowest sample
+      let vb = VTOP;
+      for (let q = i; q <= j; q++) {
+        const k = Math.abs(P.k[q]), b = P.bank[q];
+        vb = Math.min(vb, Math.sqrt(G * Math.max(0.1, (MU + b) / Math.max(0.3, 1 - MU * b)) / k));
+      }
+      const vflat = Math.sqrt(G * MU / Math.abs(P.k[i]));
+      const col = vb >= VTOP * 0.97 ? 2 : vb >= vflat * 1.12 ? 1 : 0;
+      const m = (i + j) >> 1, rx = -Math.cos(P.hd[m]) * sk, rz = Math.sin(P.hd[m]) * sk;
+      const x = P.x[m] + rx * 0.66, z = P.z[m] + rz * 0.66, y = this.c.terrain.heightAt(x, z);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.55, 5), poleMat); pole.position.set(x, y + 0.275, z);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.15), this.flagMats[col]); flag.position.set(x + 0.11, y + 0.47, z);
+      flag.rotation.y = Math.PI / 4;
+      this.flags.add(pole, flag);
+      i = j;
+    }
+  }
+
   /** rebuild the track (pieces changed, or the sand under it has) */
   private rebuild() {
     if (this.pieces.length === 0) return;
     this.P = this.profile();
     this.sig = this.sandSig(this.P);
     if (!this.group) return;
+    this.bendFlags(this.P);
     this.trackMesh.geometry.dispose(); this.trackMesh.geometry = this.ribbon(this.P, false);
     // bridge piers, down to the river bed
     this.props.clear();
@@ -622,7 +682,7 @@ export class RaceToy implements Toy, TrackKit {
     this.gateMarks.forEach((m, i) => { const g = this.d.gates![i]; (m.material as THREE.MeshBasicMaterial).color.set(this.overGate(g) ? 0x2ecc71 : 0xff8a1f); });
     this.ghostPiece();
   }
-  private sandSig(P: Prof) { let s = 0; for (let i = 0; i < P.n; i += 3) s += P.y[i] * (i + 1) + P.tilt[i] * 7; return s.toFixed(3); }
+  private sandSig(P: Prof) { let s = 0; for (let i = 0; i < P.n; i += 3) s += P.y[i] * (i + 1) + P.tilt[i] * 7 + P.bank[i] * 5; return s.toFixed(3); }
 
   /** the next piece, see-through, at the end of the track: blue if it'll go, red if not */
   private ghostPiece() {
@@ -636,7 +696,7 @@ export class RaceToy implements Toy, TrackKit {
     // its own little profile, straight off the sand
     const n = pts.length, t = this.c.terrain;
     const P: Prof = { n, closed: false, len: 0, x: new Float64Array(n), z: new Float64Array(n), hd: new Float64Array(n), k: new Float64Array(n), s: new Float64Array(n),
-      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n), u: new Float64Array(n) };
+      y: new Float64Array(n), tilt: new Float64Array(n), dy: new Float64Array(n), ddy: new Float64Array(n), bank: new Float64Array(n), bridge: new Uint8Array(n), piece: new Int16Array(n), u: new Float64Array(n) };
     pts.forEach((p, i) => { P.x[i] = p.x; P.z[i] = p.z; P.hd[i] = p.hd; P.y[i] = pc.kind === 'B' ? this.deck : t.heightAt(p.x, p.z) + 0.02; P.piece[i] = 1; });
     this.ghostMesh.geometry.dispose(); this.ghostMesh.geometry = this.ribbon(P, true);
     this.ghostMat.color.set(this.check(this.piece) ? 0xff5a4a : 0x47c4ff);
@@ -762,7 +822,7 @@ export class RaceToy implements Toy, TrackKit {
         // the slot holds it round a bend up to its grip, and more with the bend banked up (read at the sample
         // it's on, as the bot's speeds are)
         if (k > 0) {
-          const b = Math.max(-0.8, Math.min(0.8, P.tilt[lo] * Math.sign(P.k[lo])));
+          const b = P.bank[lo];
           const lat = G * Math.max(0.1, (MU + b) / Math.max(0.3, 1 - MU * b));
           if (this.v * this.v * k > lat) { this.deslot('bend'); continue; }
         }
@@ -873,6 +933,14 @@ export class RaceToy implements Toy, TrackKit {
     this.phase = 'done';
     const me = this.rt, sandy = this.sandyTime;
     this.bonus = me < sandy;
+    this.starBonus = me < sandy * MILE;
+    if (!this.bonus && !this.d.casual) {
+      // a race is won by beating him: on a flat track you can't, however well you drive
+      this.sandy.play('fistpump');
+      this.hud = `🏁 ${me.toFixed(1)} s<small>Captain Sandy ${sandy.toFixed(1)} s</small>`;
+      this.failMsg = `CAPTAIN SANDY WINS!<small>${sandy.toFixed(1)} s to your ${me.toFixed(1)} s. Shove sand up against the outside of the bends until their flags go green</small>`;
+      return 'fail';
+    }
     const p = this.car.position;
     this.c.fx.confetti(p.x, p.y + 0.4, p.z, 120);
     this.sandy.play(this.bonus ? 'clap' : 'cheer');

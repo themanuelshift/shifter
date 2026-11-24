@@ -767,7 +767,7 @@ function jobLists(l: Level, live: boolean) {
   const kit = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => `${CREW_ICON[c.kind]} ${names[c.kind]}`).join(' · ')
     + (l.free ? ` · 🏁 all the track you want · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} · 🧸 your shelf toys (<kbd>F</kbd>)`
       : walls ? ` · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} (<kbd>F</kbd>)` : '');
-  const rate = l.free ? 'No stars here: it\'s yours to play with. <kbd>R</kbd> twice clears the sandbox' : l.boss ? 'Rated on how dry you keep it' : l.toy?.kind === 'race' ? `⭐ race it · ⭐ by ${fmt(l.par)} · ⭐ beat Captain Sandy` : l.toy ? `⭐ it works · ⭐ by ${fmt(l.par)} · ⭐ in two tries or fewer` : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
+  const rate = l.free ? 'No stars here: it\'s yours to play with. <kbd>R</kbd> twice clears the sandbox' : l.boss ? 'Rated on how dry you keep it' : l.toy?.kind === 'race' ? `⭐ beat Captain Sandy · ⭐ by ${fmt(l.par)} · ⭐ beat him by a mile` : l.toy ? `⭐ it works · ⭐ by ${fmt(l.par)} · ⭐ in two tries or fewer` : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
   return `<h4>${l.boss ? 'The water' : l.free ? 'The sandbox' : 'The job'}</h4><ul>${job.join('')}</ul>
     ${rules.length ? `<h4>House rules</h4><ul class="rules">${rules.join('')}</ul>` : ''}
     <ul class="kit"><li data-line="kit">${kit}</li></ul>
@@ -995,7 +995,7 @@ function win() {
   if (!level.toy) fx.confetti(m.pos.x, m.groundY + 0.7, m.pos.y, 160);
   rumble(0.3, 0.6, 300);
   // a boss is rated on how dry you kept things, not on the clock
-  const st = level.boss ? (worstWet < 0.2 ? 3 : worstWet < 0.6 ? 2 : 1) : level.toy ? 1 + (time <= level.par ? 1 : 0) + ((toy?.bonus ?? tests <= 2) ? 1 : 0) : stars(level, time);
+  const st = level.boss ? (worstWet < 0.2 ? 3 : worstWet < 0.6 ? 2 : 1) : level.toy ? 1 + (time <= level.par ? 1 : 0) + ((toy?.starBonus ?? toy?.bonus ?? tests <= 2) ? 1 : 0) : stars(level, time);
   if (pilotRun) { botResult(st); return; }
   const stage = level.stage ? stageOf(level.stage) : null;
   const earned = level.stage ? payFor(level.stage, level.pay ?? 0, st) : 0;

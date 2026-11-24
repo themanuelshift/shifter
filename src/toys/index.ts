@@ -65,6 +65,8 @@ export interface Toy {
   note?: [string, number] | null;
   /** earned the bonus star (beat Captain Sandy), instead of the two-tries star */
   bonus?: boolean;
+  /** the third star, when the toy has its own rule for it (a race: beat Captain Sandy by a mile) */
+  starBonus?: boolean;
   /** track pieces to lay: F gets them out instead of sticks */
   track?: TrackKit;
 }
