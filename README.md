@@ -48,7 +48,9 @@ on a flat table, so beating him means a better track than a flat one (the bonus 
 
 Four scenes: The Oval, Round the Castle, River Run and the Grand Prix, a figure-eight that crosses over
 itself. A bridge that isn't over the river is a flyover: the track runs under the middle of it, and it stands on
-two solid abutments that hold the ramp sand back off the road below. Half straights line the crossing up.
+two solid abutments that hold the ramp sand back off the road below. Half straights line the crossing up. Each scene is staked
+out like a real site: orange-flagged survey stakes and a string line mark a layout that works (laying track
+follows them unless you pick another piece), and blue-topped grade stakes stand at the height a ramp has to reach.
 
 ## Toy Shelf (`src/shelf.ts`)
 Every toy-box scene you clear puts a toy on the shelf (in the menu), and a few more come from stars, from

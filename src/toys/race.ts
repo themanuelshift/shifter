@@ -32,6 +32,11 @@ export interface RaceDef {
   deck?: number;
   /** a figure-eight: the track has to cross over itself, on a bridge */
   figure8?: boolean;
+  /** a layout that works, staked out on the sand like a surveyor would (the pieces after the start straight).
+   *  Laying track follows the stakes unless you pick something else */
+  stakes?: string;
+  /** blue tops: grade stakes driven to the height the sand should come up to (a ramp from a to b), [x, z, y] */
+  fill?: { a: [number, number, number]; b: [number, number, number] }[];
   /** a toy river: only a bridge can cross it, at its deck height (the track either side has to meet it) */
   river?: { x0: number; z0: number; x1: number; z1: number; deck: number };
   /** a pond the river runs into: no track piece can go over it */
@@ -113,6 +118,11 @@ export class RaceToy implements Toy, TrackKit {
   says = '';
 
   private pieces: Piece[] = [];
+  /** the staked-out layout, and its stakes (per piece, so they come out as the track covers them) */
+  private plan: PieceKind[] = [];
+  private stakeGroup = new THREE.Group();
+  private stakeSets: { piece: number; posts: THREE.Object3D[]; pts: [number, number][]; lines: THREE.Mesh[] }[] = [];
+  private suggested = -1;
   private P: Prof | null = null;
   private sig = '';
   private sandT = 0;
@@ -149,7 +159,10 @@ export class RaceToy implements Toy, TrackKit {
 
   constructor(private d: RaceDef, private c: ToyCtx) {
     this.goal = d.text?.goal ?? '🏁 Lay a track that joins up, then race it';
-    this.brief = d.text?.brief ?? ['🏁 Lay the track piece by piece and join it back up to the start', 'Then race it: bank the bends with sand to beat Captain Sandy'];
+    this.brief = [...(d.text?.brief ?? ['🏁 Lay the track piece by piece and join it back up to the start', 'Then race it: bank the bends with sand to beat Captain Sandy']),
+      ...(d.stakes ? ['📍 The orange survey stakes mark out a track that works: laying track follows them (or pick your own pieces and go your own way)'] : []),
+      ...(d.fill ? ['🔵 The blue-topped stakes are driven to the height a ramp has to reach: fill until the sand comes up to their tops'] : [])];
+    this.plan = (d.stakes ?? '').split('') as PieceKind[];
     this.pieces = [{ kind: 'S', at: { i: 0, j: 0, d: d.dir } }];
     this.car = carModel(c.car ?? 'racer', this.wheels); this.car.rotation.order = 'YXZ';
     this.ghostCar = this.makeCar(0x3ccf6a, true);
@@ -251,6 +264,7 @@ export class RaceToy implements Toy, TrackKit {
     const pc: Piece = { kind, at: this.end() };
     this.pieces.push(pc);
     if (kind === 'B') this.abutments(pc);
+    this.placeStakes();
     if (this.leftOf(this.piece) <= 0) { const k = this.kinds().find(k => this.leftOf(k) > 0); if (k) this.piece = k; }
     this.rebuild();
     return true;
@@ -262,12 +276,15 @@ export class RaceToy implements Toy, TrackKit {
     // a flyover's abutments come out with it
     for (const k of this.abut.get(pc) ?? []) { this.c.terrain.solid[k] = 0; this.c.wallTop[k] = 0; }
     this.abut.delete(pc);
+    this.suggested = -1;
+    this.placeStakes();
     this.rebuild();
     return true;
   }
   kitHtml() {
     const l = this.kitLeft, joined = this.closed ? ' · <b style="color:#2e9e4f">joined up!</b>' : '';
-    const hand = this.building ? ` · laying a <b>${PIECE_NAME[this.piece]}</b>` : '';
+    const staked = this.nextStaked, off = this.plan.length && !staked && !this.closed && this.onStakes() < this.laid;
+    const hand = this.building ? ` · laying a <b>${PIECE_NAME[this.piece]}</b>${staked && staked === this.piece ? ' (on the stakes)' : off ? ' · <span style="opacity:.7">off the stakes: Shift takes pieces back</span>' : ''}` : '';
     // (Free Play: all the track you want)
     if (this.d.kit.straight >= 99) return `🏁 Track: ${this.laid} pieces down${hand}${joined}`;
     const bits = [`straight ${l.S}`, `bends ${l.C}`]; if (this.d.kit.half) bits.push(`half ${l.H}`); if (this.d.kit.bridge) bits.push(`bridge ${l.B}`);
@@ -293,6 +310,18 @@ export class RaceToy implements Toy, TrackKit {
       t.solid[k] = 1; this.c.wallTop[k] = this.deck; cells.push(k);
     }
     this.abut.set(pc, cells);
+  }
+  /** how many of the laid pieces follow the stakes, from the start (-1: none staked out) */
+  private onStakes() {
+    if (!this.plan.length) return -1;
+    let n = 0;
+    while (n < this.pieces.length - 1 && n < this.plan.length && this.pieces[n + 1].kind === this.plan[n]) n++;
+    return n;
+  }
+  /** still on the stakes, with more to go? then the next piece is the one they mark */
+  get nextStaked(): PieceKind | null {
+    const n = this.onStakes();
+    return n >= 0 && n === this.pieces.length - 1 && n < this.plan.length ? this.plan[n] : null;
   }
   /** the pieces laid after the start straight, in order (Free Play remembers them) */
   get laidKinds() { return this.pieces.slice(1).map(p => p.kind).join(''); }
@@ -437,6 +466,8 @@ export class RaceToy implements Toy, TrackKit {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.36, 24), new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2; ring.position.set(gt.x, t.heightAt(gt.x, gt.z) + 0.03, gt.z); g.add(ring); this.gateMarks.push(ring);
     }
+    this.buildStakes();
+    g.add(this.stakeGroup);
     // the start/finish: a gantry over the start straight, with Captain Sandy beside it
     const [sx, sz] = this.d.start, h0 = this.d.dir * Math.PI / 2, rx = -Math.cos(h0), rz = Math.sin(h0);
     const lx = sx + Math.sin(h0) * 0.15, lz = sz + Math.cos(h0) * 0.15;
@@ -452,6 +483,61 @@ export class RaceToy implements Toy, TrackKit {
     this.sandy.root.rotation.y = h0 - Math.PI / 2;
     this.rebuild();
     this.idle(0);
+  }
+
+  /** Survey stakes along the staked-out layout (orange flagging, a string line between them), and blue tops
+   *  for the ramps: posts whose tops sit at the height the sand has to reach */
+  private buildStakes() {
+    this.stakeGroup.clear(); this.stakeSets = [];
+    const wood = toyMat(0xd9b98a, 0.85), flag = new THREE.MeshBasicMaterial({ color: 0xff7a1a, side: THREE.DoubleSide });
+    const string = new THREE.MeshBasicMaterial({ color: 0xff9a3c });
+    let at = next(this.pieces[0].at, 'S');
+    this.plan.forEach((kind, i) => {
+      const pc: Piece = { kind, at }, pts = this.samplesOf(pc), L = pieceLen(kind);
+      // a stake where the piece starts, and along a bend every third of the way
+      const marks = kind === 'L' || kind === 'R' ? [0, Math.round(pts.length / 3), Math.round(pts.length * 2 / 3)] : [0];
+      const set = { piece: i, posts: [] as THREE.Object3D[], pts: [] as [number, number][], lines: [] as THREE.Mesh[] };
+      for (const m of marks) {
+        const p = pts[m], post = new THREE.Group();
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.26, 0.03), wood); stick.position.y = 0.11; post.add(stick);
+        const tape = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.035), flag); tape.position.set(0.045, 0.2, 0); post.add(tape);
+        post.rotation.y = p.hd + Math.PI / 2;
+        post.traverse(o => { o.castShadow = true; });
+        this.stakeGroup.add(post); set.posts.push(post); set.pts.push([p.x, p.z]);
+      }
+      // the string runs on to the next piece's first stake
+      const [ex, ez] = this.wp(next(pc.at, kind));
+      set.pts.push([ex, ez]);
+      for (let k = 0; k + 1 < set.pts.length; k++) { const line = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 1), string); this.stakeGroup.add(line); set.lines.push(line); }
+      this.stakeSets.push(set);
+      at = next(at, kind);
+      void L;
+    });
+    // blue tops
+    const blue = toyMat(0x2f7fe0, 0.4);
+    for (const f of this.d.fill ?? []) {
+      const [ax, az, ay] = f.a, [bx, bz, by] = f.b, len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / 0.35));
+      const rx = -(bz - az) / len, rz = (bx - ax) / len;
+      for (let k = 0; k <= n; k++) for (const o of [-0.36, 0.36]) {
+        const u = k / n, x = ax + (bx - ax) * u + rx * o, z = az + (bz - az) * u + rz * o, y = ay + (by - ay) * u;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.6, 0.03), wood); post.position.set(x, y - 0.3, z); this.stakeGroup.add(post);
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.025, 0.045), blue); top.position.set(x, y, z); this.stakeGroup.add(top);
+      }
+    }
+    this.placeStakes();
+  }
+  /** stand the stakes on the sand as it is now, and pull the ones the track has covered */
+  private placeStakes() {
+    const t = this.c.terrain, done = Math.max(0, this.onStakes()), racing = this.phase !== 'idle';
+    for (const set of this.stakeSets) {
+      const show = set.piece >= done && !racing;
+      const tops = set.pts.map(([x, z]) => new THREE.Vector3(x, t.heightAt(x, z) + 0.22, z));
+      set.posts.forEach((p, k) => { p.visible = show; p.position.set(tops[k].x, tops[k].y - 0.22, tops[k].z); });
+      set.lines.forEach((l, k) => {
+        const a = tops[k], b = tops[k + 1];
+        l.visible = show; l.position.copy(a).add(b).multiplyScalar(0.5); l.scale.z = a.distanceTo(b); l.lookAt(b);
+      });
+    }
   }
 
   private makeCar(color: number, ghost: boolean) {
@@ -542,6 +628,9 @@ export class RaceToy implements Toy, TrackKit {
   private ghostPiece() {
     this.ghostMesh.visible = this.building && !this.closed;
     if (!this.ghostMesh.visible) return;
+    // on the stakes: pick up the piece they mark next (once per piece, so Q/E can still choose another)
+    const want = this.nextStaked;
+    if (want && this.suggested !== this.laid) { this.suggested = this.laid; this.piece = want; }
     const pc: Piece = { kind: this.piece, at: this.end() }, pts = this.samplesOf(pc), [ex, ez] = this.wp(next(pc.at, pc.kind));
     pts.push({ x: ex, z: ez, hd: next(pc.at, pc.kind).d * Math.PI / 2, k: 0, ds: 0 });
     // its own little profile, straight off the sand
@@ -587,6 +676,7 @@ export class RaceToy implements Toy, TrackKit {
       this.sandT = 0.25;
       const P = this.profile(), sig = this.sandSig(P);
       if (sig !== this.sig) this.rebuild(); else this.ghostPiece();
+      this.placeStakes();
     }
     if (this.ghostMesh.visible !== (this.building && !this.closed)) this.ghostPiece();
     this.ghostCar.visible = false;
@@ -629,6 +719,7 @@ export class RaceToy implements Toy, TrackKit {
     this.sandyTime = this.ghostLap1 + (laps - 1) * this.ghostLap;
     this.prof = this.speeds(P, this.limits(P, false), false, false, BOT);
     this.phase = 'count';
+    this.placeStakes();
     this.sandy.pose();
     this.c.sound.go();
   }
@@ -794,6 +885,7 @@ export class RaceToy implements Toy, TrackKit {
 
   stop() {
     this.phase = 'idle'; this.hud = ''; this.note = null; this.off = 0; this.air = false;
+    this.placeStakes();
     this.ghostCar.visible = false;
     this.sandy.pose();
     this.place(this.car, 0.06, 0);

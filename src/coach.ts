@@ -103,8 +103,8 @@ export const COACH: Record<string, Coaching> = {
   oval: {
     steps: [
       { kb: `Captain Sandy's slot-car set! Press ${k('F')} to get the track pieces out`, pad: "Captain Sandy's slot-car set! Press <b>X</b> to get the track pieces out", done: c => c.building || (c.track?.laid ?? 0) > 0 },
-      { kb: `${k('Q')} ${k('E')} pick a piece, ${k('Space')} lays it on the end of the track. Try a straight, then two bends`, pad: '<b>LB</b> <b>RB</b> pick a piece, <b>RT</b> lays it on the end of the track. Try a straight, then two bends', done: c => (c.track?.laid ?? 0) >= 3 },
-      { kb: `Bring it round over the jump and join it back up to the start. ${k('Shift')} takes the last piece back`, pad: 'Bring it round over the jump and join it back up to the start. <b>LT</b> takes the last piece back', done: c => !!c.track?.closed },
+      { kb: `The orange stakes mark out the track. ${k('Space')} lays the next piece along them (${k('Q')} ${k('E')} would pick a different one)`, pad: 'The orange stakes mark out the track. <b>RT</b> lays the next piece along them (<b>LB</b> <b>RB</b> would pick a different one)', done: c => (c.track?.laid ?? 0) >= 3 },
+      { kb: `Follow the stakes over the jump and back round to the start. ${k('Shift')} takes the last piece back`, pad: 'Follow the stakes over the jump and back round to the start. <b>LT</b> takes the last piece back', done: c => !!c.track?.closed },
       { kb: `Press ${k('G')} to race! ${k('W')} goes, ${k('S')} brakes. Too fast into a bend and it flies off`, pad: 'Press <b>L3</b> to race! <b>RT</b> goes, <b>LT</b> brakes. Too fast into a bend and it flies off', done: c => c.tests > 0 },
       { kb: "To beat Captain Sandy, bank the bends: push sand up under their outside edge, so the car can lean into them. The track sits on whatever sand's under it", done: () => false, after: 16 },
     ],
@@ -117,14 +117,13 @@ export const COACH: Record<string, Coaching> = {
   },
   riverrun: {
     steps: [
-      { kb: "The bridge stands up on legs. Push sand right up to the bank where each end goes, then stop each push a little sooner, so the ramp's long and gentle", done: () => false, after: 16, page: 'spread' },
+      { kb: "The bridge stands up on legs. See the blue-topped stakes either side of it? Fill the ramps until the sand comes up to their tops: push sand right up to the bank, then stop each push a little sooner", done: () => false, after: 18, page: 'spread' },
     ],
   },
   grandprix: {
     steps: [
-      { kb: 'A figure-eight: turn left round the castle first, come back up through the middle, then turn right round the pond and over the bridge to the start', done: () => false, after: 16 },
-      { kb: `The crossing only lines up with half straights (${k('Q')} ${k('E')} to find them): the road has to run right under the middle of the bridge`, pad: 'The crossing only lines up with half straights (<b>LB</b> <b>RB</b> to find them): the road has to run right under the middle of the bridge', done: () => false, after: 14 },
-      { kb: "The bridge's wooden ends hold your ramp sand back off the road underneath. Push the heaps along the track right up to them", done: () => false, after: 14, page: 'spread' },
+      { kb: 'The stakes mark out the figure-eight: left round the castle, back up through the middle, then right round the pond and over the bridge', done: () => false, after: 16 },
+      { kb: "Fill the ramps up to the blue-topped stakes. The bridge's wooden ends hold the sand back off the road underneath: push the heaps along the track right up to them", done: () => false, after: 16, page: 'spread' },
     ],
   },
   // the end of the toy box
