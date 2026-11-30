@@ -76,7 +76,7 @@ export class PoolToy implements Toy {
     this.goal = d.text?.goal ?? '🏊 Fill the dolls\' pool, keep the picnic dry';
     this.brief = d.text?.brief ?? ['🏊 The hose fills the dolls\' pool: it has to end up deep enough to splash in', 'It gives more water than the pool holds, and the spare runs downhill toward the picnic. Give it somewhere else to go'];
     const tints = d.look === 'hydrant' ? [0xd8342c, 0xf2b417, 0xd8342c] : [0xff7ac6, 0xf2b417, 0x47c4ff];
-    this.figs = d.dolls.map((_, i) => new Figure(3 + i, 0.45, tints[i % 3]));
+    this.figs = d.dolls.map((_, i) => new Figure(3 + i, 0.45, tints[i % 3], d.look === 'hydrant' ? 'firefighter' : undefined));
     this.lk = d.look === 'volcano' ? new VolcanoLook(d, c) : d.look === 'hydrant' ? new FireLook(d, c) : null;
   }
 

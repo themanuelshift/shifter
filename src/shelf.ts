@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Save } from './progress';
 import { LEVELS } from './levels';
-import { Figure } from './people';
+import { Figure, type Look } from './people';
 
 // The Toy Shelf: the toys you collect by clearing the toy box. Every scene you clear puts one more on the shelf,
 // and a few more turn up for stars. Cars drive round the track you lay in Free Play; figures come and watch from
@@ -146,10 +146,10 @@ export function carModel(id: string, spin: THREE.Mesh[] = []): THREE.Group {
 
 /** a figure that comes to watch: a person (with their own pose and moves), or a duck, or a dinosaur */
 export function figureModel(id: string): { root: THREE.Object3D; fig: Figure | null } {
-  const people: Record<string, [number, number]> = {
-    sandy: [2, 0x2e7d32], doll: [5, 0xf08ab5], driver: [3, 0x2f6fd8], courier: [4, 0x8a5a32], soldier: [1, 0x4a6b2f], gardener: [6, 0x6aa84f],
+  const people: Record<string, [number, number, Look?]> = {
+    sandy: [2, 0x2e7d32], doll: [5, 0xf08ab5], driver: [3, 0xff8a1f, 'pilot'], courier: [4, 0x8a5a32, 'mover'], soldier: [1, 0x4a6b2f], gardener: [6, 0xd8342c, 'firefighter'],
   };
-  if (people[id]) { const [civ, tint] = people[id]; const f = new Figure(civ, 0.4, tint); return { root: f.root, fig: f }; }
+  if (people[id]) { const [civ, tint, look] = people[id]; const f = new Figure(civ, 0.4, tint, look); return { root: f.root, fig: f }; }
   const g = new THREE.Group();
   if (id === 'duck') {
     const y = mat(0xffd21f, 0.4);

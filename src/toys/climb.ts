@@ -215,7 +215,7 @@ export class ClimbToy implements Toy {
     // Pirate Pete: a tricorn hat with a skull on it, and a cutlass
     const pete = new Figure(5, 0.55, 0x2a2a30); this.pete = pete;
     const hat = new THREE.Group(), black = plastic(0x1c1c22, 0.7);
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.014, 3), black); brim.rotation.y = Math.PI / 2; hat.add(brim);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.014, 3), black); hat.add(brim);
     const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.05, 0.05, 12), black); crown.position.y = 0.03; hat.add(crown);
     const skull = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), plastic(0xf6f2e6, 0.5)); skull.position.set(0, 0.03, 0.048); hat.add(skull);
     const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.051, 0.051, 0.012, 12), plastic(0xd8342c, 0.5)); ribbon.position.y = 0.012; hat.add(ribbon);
