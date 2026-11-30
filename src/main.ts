@@ -220,7 +220,7 @@ const toyCtx: ToyCtx = {
   terrain, wallTop, water, fx,
   sound: { hit: e => rockHit(e), roll: r => { toyRoll = r; }, splash: sz => splash(sz), go: () => sfx.horn(), say: line => sfx.say(line) },
   shake: a => { shake = Math.max(shake, a); },
-  machines: () => crew.map(c => ({ x: c.pos.x, z: c.pos.y })),
+  machines: () => crew.map(c => ({ x: c.pos.x, z: c.pos.y, heading: c.heading })),
 };
 /** garden hoses spraying on a boss job: where the nozzle is and which way it points */
 const hoseJets: { x: number; y: number; z: number; dx: number; dz: number }[] = [];
@@ -1574,8 +1574,9 @@ function frame(now: number) {
         if (inp.gearDown) { placer.cycle(-1); sfx.shift(); sticksHud(); }
         inp.gearUp = inp.gearDown = false; inp.cut = inp.raise = false;
       }
-      // aim: mouse ray onto the sand, or right stick around the machine
-      if ((m === excavator || sticks.building || placer.active) && !pilot) {
+      // aim: mouse ray onto the sand, or right stick around the machine (held still while a toy runs, so the
+      // digger's arm doesn't chase the camera over the toy)
+      if ((m === excavator || sticks.building || placer.active) && !pilot && !testing) {
         if (usingPad) {
           const mag = Math.hypot(inp.aimX, inp.aimY);
           if (mag > 0.2) {

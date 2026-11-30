@@ -1,12 +1,14 @@
 import type { Level } from '../levels';
-import { frame, noise } from '../shape';
+import { frame, mound, noise } from '../shape';
 
-// The Floor Is Lava! (placeholder: flat sand and the stub toy, for the scene's agent to build on; see
-// tools/design/kidbox.json)
+// The Floor Is Lava! Captain Sandy is on the couch cushion and has to get to the toy box without touching the
+// floor. The sand is low (under the lava), and a heap sits beside each gap: push them onto his way so they
+// poke up out of the lava as stepping stones.
 const level: Level = {
   id: 'lava',
   title: 'The Floor Is Lava!',
-  blurb: "THE FLOOR IS LAVA! Captain Sandy is on the couch cushion, and he has to get to the toy box without touching the floor. He can jump a little gap, but not a big one. Push the sand into stepping stones that poke up out of the lava!",
+  icon: '🔥',
+  blurb: "THE FLOOR IS LAVA! Captain Sandy is stuck on the couch cushion and needs to get to the toy box. He can jump a little gap, but not a big one. Push the sand heaps into stepping stones that poke up out of the lava. If it glows, it's hot!",
   tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 160,
   spawn: { x: -3.3, z: -3.4, heading: 0 },
   walls: frame(), goals: [],
@@ -15,6 +17,7 @@ const level: Level = {
       { what: 'books', x0: 0.0, z0: -0.4, x1: 0.7, z1: 0.4, top: 0.58 }, { what: 'step', x0: 3.0, z0: -0.5, x1: 3.4, z1: 0.5, top: 0.58 },
       { what: 'toybox', x0: 3.4, z0: -0.9, x1: 5.0, z1: 0.9, top: 0.80 }],
     rules: { maxSlope: 0.6, maxStep: 0.15, maxDrop: 0.5, leap: 4, leapRise: 0.12, leapDrop: 0.3 } },
-  build: t => t.shape((x, z) => 0.36 + noise(x, z) * 0.25),
+  build: t => t.shape((x, z) => 0.32 + noise(x, z) * 0.25
+    + mound(x, z, -3.3, -2.0, 1.2, 0.3) + mound(x, z, -0.9, 2.1, 1.3, 0.3) + mound(x, z, 1.85, -2.2, 1.5, 0.32)),
 };
 export default level;

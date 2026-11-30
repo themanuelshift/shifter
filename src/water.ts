@@ -311,15 +311,21 @@ export class Water {
     if (!this.mesh.visible) return;
     const pos = this.geo.attributes.position as THREE.BufferAttribute, h = this.t.h, w = this.w, c = this.colors;
     const mat = this.mesh.material as THREE.MeshStandardMaterial, lava = this.tint === 'lava', cr = Math.min(1, Math.max(0, this.crust));
-    if (lava) { mat.emissive.setHex(0xff4a00); mat.emissiveIntensity = 0.7 * (1 - cr); } else mat.emissiveIntensity = 0;
+    // (lava's not shiny like water, and its crust is rough rock)
+    if (lava) { mat.emissive.setHex(0xff4a00); mat.emissiveIntensity = 0.5 * (1 - cr); mat.roughness = 0.45 + 0.5 * cr; } else { mat.emissiveIntensity = 0; mat.roughness = 0.08; }
+    const n = this.t.n, tm = this.time;
     for (let k = 0; k < w.length; k++) {
       const d = w[k];
       pos.setY(k, d > 0.004 ? h[k] + d : h[k] - 0.02);
       const deep = Math.min(1, d / 0.25);
       if (lava) {
-        // glowing orange, deeper red where it's thick, going dark as it cools
-        const r = 1 - 0.2 * deep, g = 0.45 - 0.25 * deep, b = 0.05;
-        c[k * 4] = r + (0.18 - r) * cr; c[k * 4 + 1] = g + (0.12 - g) * cr; c[k * 4 + 2] = b + (0.1 - b) * cr;
+        // glowing orange, deeper red where it's thick, with hot yellow veins creeping along it; the thin front
+        // is the hottest. It goes dark as it cools, the veins last, so the crust has glowing cracks for a bit
+        const i = k % n, j = (k / n) | 0, f = 0.5 + 0.5 * Math.sin(i * 0.9 + j * 0.4 - tm * 3 + 1.5 * Math.sin(j * 0.5 + tm * 0.8));
+        const vein = f * f * f * f, front = Math.max(0, 1 - d / 0.03);
+        const r = 1 - 0.2 * deep, g = 0.42 - 0.22 * deep + 0.33 * vein + 0.25 * front, b = 0.05 + 0.12 * vein * front;
+        const crack = vein * Math.sqrt(1 - cr) * Math.min(1, cr * 3);
+        c[k * 4] = r + (0.2 - r) * cr + 0.75 * crack; c[k * 4 + 1] = g + (0.15 - g) * cr + 0.12 * crack; c[k * 4 + 2] = b + (0.13 - b) * cr;
         c[k * 4 + 3] = d > 0.004 ? 0.95 : 0;
         continue;
       }

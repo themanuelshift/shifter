@@ -49,8 +49,8 @@ export interface ToyCtx {
   };
   /** shake the camera (it takes the bigger of this and whatever shake is going already; 0.25 is a big thump) */
   shake(a: number): void;
-  /** where your machines are parked (x, z): a toy can't see them otherwise. Not every harness has it */
-  machines?(): { x: number; z: number }[];
+  /** where your machines are parked (x, z) and which way they face (heading: forward is (sin, cos)): a toy can't see them otherwise. Not every harness has it */
+  machines?(): { x: number; z: number; heading?: number }[];
 }
 
 export interface Toy {

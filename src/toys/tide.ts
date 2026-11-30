@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import type { Rect } from '../levels';
-import type { Toy, ToyCtx, ToyStatus } from './index';
+import { FloodMeter, type Source } from '../water';
+import { Figure } from '../people';
+import { edgeSeeds, levelFill } from './fill';
+import { dollhouse, levelPost, plastic, type Dollhouse } from './props';
+import { floorAt, solidRect, type Toy, type ToyCtx, type ToyStatus } from './index';
 
-// High Tide at the Dollhouse: the sea comes in along one edge (Water's edge source, held at `max`), and your sand
-// wall across the gap between the dunes has to keep the garden tea party dry. (A stub for now: the scene's agent
-// fills it in.)
+// High Tide at the Dollhouse: the sea comes in along one edge (Water's edge source, rising to `max`), and your
+// sand wall across the gap between the dunes has to keep the dolls' garden tea party dry. While you build it's low
+// tide (levelFill, so you can see the sea). If the sea gets in, the dolls topple and the whole dollhouse floats off.
 
 export interface TideDef {
   kind: 'tide';
@@ -13,24 +17,457 @@ export interface TideDef {
   /** how long the tide runs (seconds) */
   seconds: number;
   erosion?: number; soak?: number;
+  /** low tide, while you build (and where the run starts from) */
+  low?: number;
   /** the garden that has to stay dry (FloodMeter, with this tolerance), and the dolls at the tea party */
   garden: Rect; tolerance?: number;
   dolls: [number, number][];
+  table?: [number, number];
   /** the dollhouse (solid), and the striped posts with the blue high-tide band */
   house: Rect & { top: number };
   posts: [number, number][]; band: number;
+  /** the sea monster and the rubber duck, out in the sea */
+  monster?: [number, number]; duck?: [number, number];
+  /** the gap between the dunes: x from, x to, and the dunes' line (z) */
+  gap?: [number, number, number];
+  /** the kid's words: the fail lines for a low bit (fail), a gap at the dune ends (ends), and no wall at all (none) */
+  text?: { goal?: string; brief?: string[]; win?: string; fail?: string; ends?: string; none?: string };
 }
 
+const WET = 0.02, PARTY_S = 3.4;
+const DOLL_TINT = [0xff7ac6, 0xb07cff, 0x47c4ff];
+
 export class TideToy implements Toy {
-  readonly goal = '🌊 Keep the high tide out of the dollhouse garden';
-  readonly brief = [this.goal];
+  readonly goal: string;
+  readonly brief: string[];
   failMsg = ''; winMsg = '';
   readonly focus = new THREE.Vector3();
-  constructor(private d: TideDef, private c: ToyCtx) {}
-  setup() {}
-  visuals(_g: THREE.Group) {}
-  idle(_dt: number) { const r = this.d.garden; this.focus.set((r.x0 + r.x1) / 2, 0.5, (r.z0 + r.z1) / 2); }
-  start() { this.c.sound.go(); }
-  update(_dt: number): ToyStatus { this.failMsg = 'NOT BUILT YET'; return 'fail'; }
-  stop() {}
+  private figs: Figure[];
+  private down: boolean[] = [];
+  private meter: FloodMeter | null = null;
+  private t = 0;
+  private phase: 'run' | 'float' | 'party' = 'run';
+  private pt = 0;
+  private fillT = 0;
+  private mask: Uint8Array = new Uint8Array(0);
+  private weak = new THREE.Vector3();
+  /** the lowest top of the wall across the gap, and how much of the gap has any wall at all */
+  private crestMin = 0; private built = 0;
+  /** the lowest top away from the dune ends (high enough there, low at an end: the sea sneaks round it) */
+  private midMin = 0;
+  /** the wall's height across the gap when the run started (for tuning: bal.ts prints report()) */
+  private profile = '';
+  /** where each doll hops from (the start of a hop), and to (the wall top, or the roof) */
+  private from: THREE.Vector3[] = [];
+  private to: THREE.Vector3[] = [];
+  // visuals (not there headless)
+  private g: THREE.Group | null = null;
+  private house: Dollhouse | null = null;
+  private houseY = 0;
+  private monster: Monster | null = null;
+  private duck: THREE.Group | null = null;
+  /** where the duck's floating (your machines nudge it out of the way) */
+  private duckP = new THREE.Vector2();
+  private party: THREE.Group | null = null;
+  private rainbow: THREE.Group | null = null;
+  private bow: THREE.MeshBasicMaterial[] = [];
+  private clock = 0;
+  /** the sea (Water's edge source: once it's through the wall it surges a little higher, so the garden floods) */
+  private sea: Extract<Source, { kind: 'edge' }> | null = null;
+  /** how long the dollhouse has been afloat (-1: not yet), and which way it drifts */
+  private afloat = -1;
+  private drift = new THREE.Vector2();
+  private lap = 0;
+
+  constructor(private d: TideDef, private c: ToyCtx) {
+    this.goal = d.text?.goal ?? '🌊 Keep the high tide out of the dollhouse garden';
+    this.brief = d.text?.brief ?? [this.goal];
+    this.figs = d.dolls.map((_, i) => new Figure(4 + (i % 3), 0.4, DOLL_TINT[i % 3]));
+    this.down = d.dolls.map(() => false);
+  }
+
+  private get gap(): [number, number, number] { return this.d.gap ?? [-1.8, 1.8, -2]; }
+  private get low() { return this.d.low ?? this.d.level - 0.04; }
+
+  setup() {
+    const h = this.d.house;
+    solidRect(this.c.terrain, this.c.wallTop, h.x0, h.z0, h.x1, h.z1, h.top);
+    this.c.water.reset(null);
+  }
+
+  visuals(g: THREE.Group) {
+    this.g = g;
+    const h = this.d.house;
+    // the dollhouse, its door facing the garden and the sea
+    const hw = h.x1 - h.x0, hd = h.z1 - h.z0;
+    this.house = dollhouse({ w: hw, d: hd, h: 0.6 });
+    this.house.g.rotation.y = Math.PI;
+    g.add(this.house.g);
+    // the striped posts with the blue high-tide band
+    for (const [x, z] of this.d.posts) { const p = levelPost(this.d.band, 0x2f7bff); p.position.set(x, 0, z); p.scale.set(2, 1, 2); g.add(p); }
+    // the tea party: a little table, a teapot and cups
+    if (this.d.table) { this.party = teaParty(); g.add(this.party); }
+    for (const f of this.figs) g.add(f.root);
+    if (this.d.monster) { this.monster = seaMonster(); this.monster.g.scale.setScalar(1.5); g.add(this.monster.g); }
+    if (this.d.duck) { this.duck = rubberDuck(); this.duckP.set(...this.d.duck); g.add(this.duck); }
+    // the rainbow, for when it holds
+    this.rainbow = new THREE.Group();
+    const cols = [0xff4b4b, 0xff9a2e, 0xffe14a, 0x5fd35a, 0x4aa8ff, 0x9a6bff];
+    const [x0, x1, gz] = this.gap, span = (x1 - x0) / 2 + 0.2;
+    cols.forEach((c, i) => {
+      const m = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(span - i * 0.075, 0.042, 6, 40, Math.PI), m);
+      arc.renderOrder = 3; this.rainbow!.add(arc); this.bow.push(m);
+    });
+    this.rainbow.position.set((x0 + x1) / 2, 0.6, gz - 1.3);
+    this.rainbow.visible = false;
+    g.add(this.rainbow);
+    this.pose();
+  }
+
+  /** everything back where it starts: dolls round the table, the house on its lawn, the monster in the sea */
+  private pose() {
+    const t = this.c.terrain, h = this.d.house;
+    this.d.dolls.forEach(([x, z], i) => {
+      const r = this.figs[i].root, [tx, tz] = this.d.table ?? [x, z - 1];
+      r.visible = true; r.position.set(x, t.heightAt(x, z), z);
+      r.rotation.set(0, Math.atan2(tx - x, tz - z), 0);
+    });
+    if (this.house) {
+      const cx = (h.x0 + h.x1) / 2, cz = (h.z0 + h.z1) / 2;
+      this.houseY = Math.min(t.heightAt(cx, h.z0 + 0.1), t.heightAt(cx, cz)) - 0.01;
+      this.house.g.position.set(cx, this.houseY, cz); this.house.g.rotation.set(0, Math.PI, 0); this.house.door.rotation.y = 0;
+    }
+    if (this.party && this.d.table) { const [x, z] = this.d.table; this.party.position.set(x, t.heightAt(x, z), z); this.party.rotation.set(0, 0, 0); }
+    if (this.rainbow) { this.rainbow.visible = false; for (const m of this.bow) m.opacity = 0; }
+  }
+
+  /** the sea's surface at a point (or the sand, if it's dry there) */
+  private surf(x: number, z: number) { return this.c.terrain.heightAt(x, z) + this.c.water.depthAt(x, z); }
+
+  private animSea(dt: number, level: number) {
+    this.clock += dt;
+    const m = this.monster, k = this.clock;
+    if (m && this.d.monster) {
+      const [mx, mz] = this.d.monster, [gx0, gx1, gz] = this.gap;
+      m.g.position.set(mx, level - 0.04 + Math.sin(k * 1.6) * 0.025 - m.sink, mz);
+      m.g.rotation.y = Math.atan2((gx0 + gx1) / 2 - 1 - mx, gz - 1.6 - mz);
+      m.humps.forEach((hp, i) => { hp.position.y = Math.sin(k * 2.4 - i * 0.9) * 0.035; });
+      m.neck.rotation.x = 0.25 + Math.sin(k * 1.3) * 0.08 - m.rear; m.head.rotation.x = -m.neck.rotation.x * 0.8;
+      m.head.rotation.z = Math.sin(k * 0.9) * 0.12;
+      m.tail.rotation.z = 0.4 + Math.sin(k * 3) * 0.3;
+    }
+    if (this.duck && this.d.duck) {
+      // bobbing about, and bumped along by any machine that comes too close
+      for (const mc of this.c.machines?.() ?? []) {
+        const dx = this.duckP.x - mc.x, dz = this.duckP.y - mc.z, dl = Math.hypot(dx, dz);
+        if (dl < 0.75 && dl > 1e-3) this.duckP.addScaledVector(new THREE.Vector2(dx, dz), (0.75 - dl) / dl * Math.min(1, dt * 6));
+      }
+      const x = this.duckP.x + Math.sin(k * 0.4) * 0.15, z = this.duckP.y;
+      this.duck.position.set(x, Math.max(this.surf(x, z), level - 0.01) - 0.035 + Math.sin(k * 2.2) * 0.012, z);
+      this.duck.rotation.set(Math.sin(k * 1.7) * 0.12, 2.6 + Math.sin(k * 0.5) * 0.5, Math.sin(k * 2.1) * 0.1);
+    }
+  }
+
+  idle(dt: number) {
+    this.pose();
+    for (const f of this.figs) f.update(dt);
+    if (!this.g) return;
+    // low tide: the sea sits on the beach, and you can see where it'd seep in (4 times a second is plenty)
+    this.fillT -= dt;
+    if (this.fillT <= 0) { this.fillT = 0.25; this.mask = levelFill(this.c, edgeSeeds(this.c.terrain, this.d.side), this.low, this.mask); }
+    if (this.monster) { this.monster.rear = 0; this.monster.sink = 0; this.monster.smile(1); }
+    this.animSea(dt, this.low);
+    const r = this.d.garden; this.focus.set((r.x0 + r.x1) / 2, 0.5, (r.z0 + r.z1) / 2);
+  }
+
+  /** how high the wall is across the gap: the lowest of its tops (and where), sticks and all */
+  private crest() {
+    const t = this.c.terrain, [x0, x1, gz] = this.gap;
+    let lo = Infinity, n = 0, hi = 0; this.profile = ''; this.midMin = Infinity;
+    for (let x = x0 + 0.05; x <= x1 - 0.05; x += 0.1) {
+      let top = -1, tz = gz;
+      for (let z = gz - 0.8; z <= gz + 0.6; z += 0.1) { const y = floorAt(t, this.c.wallTop, x, z); if (y > top) { top = y; tz = z; } }
+      if (top < lo) { lo = top; this.weak.set(x, top, tz); }
+      n++; if (top >= this.d.band - 0.08) hi++;
+      if (Math.min(x - x0, x1 - x) >= 0.6) this.midMin = Math.min(this.midMin, top);
+      this.profile += top.toFixed(2).slice(1) + ' ';
+    }
+    this.crestMin = lo; this.built = hi / Math.max(1, n);
+    return lo;
+  }
+
+  start() {
+    this.pose();
+    this.t = 0; this.pt = 0; this.phase = 'run'; this.down = this.d.dolls.map(() => false);
+    this.sea = { kind: 'edge', side: this.d.side, level: this.d.level, rise: this.d.rise, max: this.d.max, from: -6.4, to: 6.4 };
+    this.c.water.reset({ sources: [this.sea],
+      soak: this.d.soak ?? 0.0005, erosion: this.d.erosion ?? 0.5 });
+    // the run starts from the low tide you could see while you built
+    this.mask = levelFill(this.c, edgeSeeds(this.c.terrain, this.d.side), this.low, this.mask);
+    this.c.water.active = true;
+    this.meter = new FloodMeter([this.d.garden], this.d.tolerance ?? 0.1);
+    this.crest(); this.start0 = this.profile;
+    this.focus.copy(this.weak);
+    this.c.sound.go();
+    this.c.sound.say('tide');
+    if (this.monster) { this.monster.rear = 0; this.monster.sink = 0; this.monster.smile(1); }
+  }
+
+  private level() { return Math.min(this.d.max, this.d.level + this.d.rise * this.t); }
+
+  update(dt: number): ToyStatus {
+    this.t += dt;
+    const w = this.c.water, t = this.c.terrain;
+    w.step(dt);
+    const lvl = this.level();
+    this.animSea(dt, lvl);
+    if (this.phase === 'run') this.running(dt);
+    // a doll standing in water goes over (and once the sea's in, it's all over)
+    this.d.dolls.forEach(([x, z], i) => {
+      if (!this.down[i] && w.depthAt(x, z) > WET) {
+        this.down[i] = true; this.c.sound.splash(0.4);
+        this.c.fx.splash(x, t.heightAt(x, z) + 0.03, z, 12, 0, 0, 0.8, 0.02);
+      }
+    });
+    const flooded = this.meter!.update(dt, w);
+    if (this.phase === 'run' && (this.down.some(Boolean) || flooded)) {
+      this.phase = 'float'; this.pt = 0; this.afloat = -1;
+      if (this.sea) this.sea.max = this.d.band - 0.015;
+      this.c.sound.say('eep'); this.c.shake(0.06);
+      this.failMsg = this.why();
+    }
+    if (this.phase === 'float') { w.step(dt); return this.floating(dt); }
+    if (this.phase === 'party') return this.partying(dt);
+    for (const f of this.figs) f.update(dt);
+    // it held
+    if (this.t >= this.d.seconds) {
+      this.phase = 'party'; this.pt = 0;
+      this.winMsg = this.d.text?.win ?? 'High and dry! The tea party is saved.';
+      this.crest();
+      const [x0, x1] = this.gap, n = this.d.dolls.length;
+      this.from = this.figs.map(f => f.root.position.clone());
+      this.to = this.d.dolls.map((_, i) => {
+        const x = x0 + 0.5 + (x1 - x0 - 1) * (n > 1 ? i / (n - 1) : 0.5);
+        let top = -1, tz = this.gap[2];
+        for (let z = this.gap[2] - 1.4; z <= this.gap[2] + 0.8; z += 0.1) { const y = floorAt(t, this.c.wallTop, x, z); if (y > top) { top = y; tz = z; } }
+        return new THREE.Vector3(x, top, tz);
+      });
+      this.c.sound.say('wooo');
+    }
+    return 'running';
+  }
+
+  /** what went wrong, from the wall as it was when the tide came: nothing there, the ends, or a low bit */
+  private why() {
+    const tx = this.d.text, [x0, x1] = this.gap;
+    if (this.built < 0.4) return tx?.none ?? 'SPLOOSH!<small>Nothing stopped the sea! Push the heaps into the gap between the dunes, higher than the blue line</small>';
+    if (Math.min(this.weak.x - x0, x1 - this.weak.x) < 0.6 && this.midMin >= this.d.band - 0.02) return tx?.ends ?? 'SPLOOSH!<small>The sea sneaked round the end of your wall. Join it right up to the dunes, higher than the blue line</small>';
+    return tx?.fail ?? 'SPLOOSH!<small>The sea found the low bit of your wall. Build it higher than the blue line, all the way from dune to dune</small>';
+  }
+
+  /** the tide comes in: splashes along the front, the camera on the weakest bit of the wall */
+  private running(dt: number) {
+    const t = this.c.terrain, w = this.c.water, [x0, x1, gz] = this.gap;
+    if (this.monster) {
+      // the sea monster rears up and splashes down: here comes the tide!
+      const u = this.t / 1.1;
+      this.monster.rear = u < 1 ? Math.sin(u * Math.PI) * 0.7 : 0;
+      if (this.t - dt < 0.75 && this.t >= 0.75 && this.d.monster) {
+        const [mx, mz] = this.d.monster;
+        this.c.fx.splash(mx, this.level(), mz, 40, 0, 0, 1.6, 0.035); this.c.sound.splash(1); this.c.shake(0.08);
+      }
+    }
+    // the duck rides in on the tide, as far as the water goes
+    if (this.duck && this.d.duck) {
+      const p = this.duckP;
+      if (w.depthAt(p.x, p.y + 0.25) > 0.03 && p.y < gz - 0.9) p.y += dt * 0.12;
+    }
+    // waves lap at the front, mostly round the gap
+    if (this.g) for (let k = 0; k < 3; k++) {
+      const x = x0 - 0.3 + Math.random() * (x1 - x0 + 0.6);
+      for (let z = gz + 1.0; z > gz - 3.5; z -= 0.1) if (w.depthAt(x, z) > 0.006) {
+        if (Math.random() < 0.5) this.c.fx.splash(x, t.heightAt(x, z) + w.depthAt(x, z), z, 2, 0, 0.4, 0.5, 0.016);
+        break;
+      }
+    }
+    // watch the weakest bit of the wall: that's where the sea will try first
+    const y = Math.max(this.weak.y, this.level());
+    this.focus.lerp(new THREE.Vector3(this.weak.x * 0.6, y, this.weak.z + 0.4), Math.min(1, dt * 2));
+    this.lap -= dt;
+    if (this.lap <= 0 && this.t > 4) { this.lap = 0.7 + Math.random() * 0.6; this.c.sound.splash(0.12 + Math.random() * 0.1); }
+  }
+
+  /** the sea's in: the dolls go over, the garden floods, then the whole dollhouse floats off with them waving
+   *  from the roof */
+  private floating(dt: number): ToyStatus {
+    const p = this.pt += dt, w = this.c.water, h = this.d.house, hs = this.house;
+    const cx = (h.x0 + h.x1) / 2, cz = (h.z0 + h.z1) / 2;
+    this.figs.forEach((f, i) => {
+      if (this.afloat < 0.3 && this.down[i]) f.root.rotation.x = Math.min(Math.PI / 2, f.root.rotation.x + dt * 6);
+      f.update(dt);
+    });
+    if (this.party && this.d.table && w.depthAt(...this.d.table) > WET) this.party.rotation.z = Math.min(1.4, this.party.rotation.z + dt * 3);
+    // the water gets to the house (or near enough): off it goes
+    if (this.afloat < 0 && (w.depthAt(cx, h.z0 - 0.15) > 0.008 || p > 1.6)) {
+      this.afloat = 0;
+      // drift off into the deepest of the flood, steering clear of your machines
+      const ms = this.c.machines?.() ?? [];
+      let best = -1; this.drift.set(0, -1);
+      for (let a = -1.4; a <= 1.41; a += 0.35) {
+        const dx = Math.sin(a), dz = -Math.cos(a), x = cx + dx * 1.3, z = cz + dz * 1.3;
+        const score = w.depthAt(x, z) + w.depthAt(cx + dx * 0.8, cz + dz * 0.8) - (ms.some(m => Math.hypot(m.x - x, m.z - z) < 1.2) ? 1 : 0);
+        if (score > best) { best = score; this.drift.set(dx, dz); }
+      }
+      this.c.sound.splash(0.8); this.c.shake(0.05);
+    }
+    if (this.afloat < 0 || !hs) {
+      if (this.afloat >= 0) this.afloat += dt;
+      this.focus.lerp(new THREE.Vector3((this.weak.x + cx) / 2, 0.6, (this.weak.z + h.z0) / 2), Math.min(1, dt * 2));
+      return this.afloat > 2.4 ? 'fail' : 'running';
+    }
+    // up it bobs, and off it drifts, turning slowly
+    const ft = this.afloat += dt, lift = Math.min(1, ft / 0.6), go = Math.max(0, ft - 0.3) * 0.6;
+    const hx = cx + this.drift.x * go, hz = cz + this.drift.y * go;
+    const y = Math.max(this.houseY + 0.14 * lift, this.surf(hx, hz) - 0.04) + Math.sin(ft * 3.2) * 0.025 * lift;
+    hs.g.position.set(hx, y, hz);
+    hs.g.rotation.set(Math.sin(ft * 2.3) * 0.07 * lift, Math.PI + Math.max(0, ft - 0.3) * 0.8, Math.sin(ft * 1.9) * 0.08 * lift);
+    hs.door.rotation.y = Math.min(1.3, ft * 2);
+    if (Math.random() < 0.6) {
+      const a = Math.random() * Math.PI * 2;
+      this.c.fx.splash(hx + Math.cos(a) * 0.8, y + 0.02, hz + Math.sin(a) * 0.7, 2, Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0.6, 0.02);
+    }
+    // the dolls scramble up onto the roof and wave bye-bye
+    if (ft >= 0.3 && ft - dt < 0.3) this.from = this.figs.map(f => f.root.position.clone());
+    if (ft >= 0.3) {
+      const ry = hs.g.rotation.y, ridge = 0.98;
+      this.figs.forEach((f, i) => {
+        const lz = (i - (this.figs.length - 1) / 2) * 0.34, u = Math.min(1, (ft - 0.3 - i * 0.12) / 0.45);
+        if (u < 0) return;
+        const to = new THREE.Vector3(hx + Math.sin(ry) * lz, y + ridge, hz + Math.cos(ry) * lz), fr = this.from[i];
+        f.root.position.lerpVectors(fr, to, u); f.root.position.y += Math.sin(u * Math.PI) * 0.45;
+        f.root.rotation.set(0, Math.atan2(4 - hx, 6 - hz) + (i - 1) * 0.25, 0);   // waving at the camera
+        if (u >= 1 && f.root.userData.waved !== true) { f.root.userData.waved = true; f.play('wave'); }
+      });
+    }
+    if (ft >= 0.9 && ft - dt < 0.9) this.c.sound.say('byee');
+    this.focus.lerp(new THREE.Vector3(hx, y + 0.3, hz), Math.min(1, dt * 2.5));
+    return ft >= 2.8 ? 'fail' : 'running';
+  }
+
+  /** it held: the monster sulks off, a rainbow, and the dolls climb up on your wall to wave */
+  private partying(dt: number): ToyStatus {
+    const p = this.pt += dt;
+    if (this.monster) { this.monster.smile(-1); this.monster.sink = Math.min(0.9, Math.max(0, p - 0.3) * 0.5); }
+    if (this.rainbow) { this.rainbow.visible = true; this.bow.forEach(m => { m.opacity = Math.min(0.75, p * 0.5); }); this.rainbow.position.y = this.crestMin + 0.05; }
+    this.figs.forEach((f, i) => {
+      const u = Math.min(1, Math.max(0, (p - 0.2 - i * 0.18) / 0.8)), r = f.root, fr = this.from[i], to = this.to[i];
+      r.position.lerpVectors(fr, to, u); r.position.y += Math.sin(u * Math.PI) * 0.5;
+      r.rotation.set(0, Math.atan2(to.x - fr.x, to.z - fr.z) * (1 - u) + 0.6 * u, 0);
+      if (u >= 1 && r.userData.waved !== true) { r.userData.waved = true; f.play(i === 1 ? 'cheer' : 'wave'); }
+      f.update(dt);
+    });
+    if (p >= 1.4 && p - dt < 1.4) {
+      const [x0, x1, gz] = this.gap;
+      this.c.fx.confetti((x0 + x1) / 2, this.crestMin + 0.6, gz, 140); this.c.sound.go();
+    }
+    const mid = this.to[1] ?? this.weak;
+    this.focus.lerp(new THREE.Vector3(mid.x, mid.y + 0.2, mid.z + 0.6), Math.min(1, dt * 2));
+    return p >= PARTY_S ? 'win' : 'running';
+  }
+
+  private start0 = '';
+  report() { return `wall tops across the gap at the start: ${this.start0}`; }
+  trace() {
+    return `lvl=${this.level().toFixed(3)} crest=${this.crestMin.toFixed(3)}@${this.weak.x.toFixed(1)} dolls=${this.d.dolls.map(([x, z], i) => `${this.down[i] ? 'X' : 'o'}${this.c.water.depthAt(x, z).toFixed(3)}`).join(' ')} meter=${(this.meter?.levels[0] ?? 0).toFixed(2)} share=${(this.meter?.shares[0] ?? 0).toFixed(3)} eroded=${this.c.water.eroded.toFixed(3)} ${this.phase}`;
+  }
+
+  stop() {
+    this.c.water.reset(null);
+    this.phase = 'run'; this.pt = 0; this.fillT = 0; this.afloat = -1;
+    this.figs.forEach(f => { f.root.rotation.set(0, 0, 0); f.root.userData.waved = false; f.pose(); });
+    if (this.d.duck) this.duckP.set(...this.d.duck);
+    this.pose();
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// THE SEA MONSTER, THE RUBBER DUCK AND THE TEA PARTY (only this scene's, so they live here)
+
+interface Monster { g: THREE.Group; neck: THREE.Group; head: THREE.Group; humps: THREE.Object3D[]; tail: THREE.Group; rear: number; sink: number; smile(s: number): void }
+
+/** a goofy green sea monster: a long neck, a big head with googly eyes and a huge grin, humps behind */
+function seaMonster(): Monster {
+  const g = new THREE.Group(), green = plastic(0x45c46a, 0.4), belly = plastic(0xb8f07a, 0.45), purple = plastic(0x9a5bff, 0.4);
+  const white = plastic(0xffffff, 0.25), black = plastic(0x15151a, 0.15), pink = plastic(0xff8fb8, 0.5), mouth = plastic(0x7a1830, 0.5);
+  const mesh = (p: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
+    const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; p.add(o); return o;
+  };
+  // the neck leans forward out of the water, the head on top
+  const neck = new THREE.Group(); g.add(neck);
+  mesh(neck, new THREE.CylinderGeometry(0.09, 0.13, 0.55, 12), green, 0, 0.22, 0);
+  mesh(neck, new THREE.CylinderGeometry(0.075, 0.105, 0.5, 12), belly, 0, 0.2, 0.04).scale.set(0.9, 1, 0.7);
+  const head = new THREE.Group(); head.position.set(0, 0.52, 0.04); neck.add(head);
+  mesh(head, new THREE.SphereGeometry(0.16, 18, 14), green).scale.set(1.05, 0.9, 1.1);
+  mesh(head, new THREE.SphereGeometry(0.12, 16, 12), green, 0, -0.04, 0.13).scale.set(1.1, 0.75, 1);
+  for (const s of [-1, 1]) {
+    // googly eyes on top, cheeks, nostrils and little purple horns
+    mesh(head, new THREE.SphereGeometry(0.058, 14, 10), white, s * 0.07, 0.12, 0.06);
+    mesh(head, new THREE.SphereGeometry(0.03, 10, 8), black, s * 0.075, 0.125, 0.11);
+    mesh(head, new THREE.SphereGeometry(0.01, 6, 4), white, s * 0.068, 0.138, 0.135);
+    mesh(head, new THREE.SphereGeometry(0.03, 8, 6), pink, s * 0.12, -0.02, 0.15).scale.set(1, 0.6, 0.5);
+    mesh(head, new THREE.SphereGeometry(0.012, 6, 4), black, s * 0.035, 0.01, 0.245);
+    const horn = mesh(head, new THREE.ConeGeometry(0.03, 0.09, 8), purple, s * 0.1, 0.17, -0.06); horn.rotation.z = -s * 0.4;
+  }
+  // the big grin (turn it over for a pout), with two buck teeth
+  const grin = new THREE.Group(); grin.position.set(0, -0.06, 0.235); head.add(grin);
+  mesh(grin, new THREE.TorusGeometry(0.075, 0.018, 6, 16, Math.PI), mouth).rotation.z = Math.PI;
+  for (const s of [-1, 1]) mesh(grin, new THREE.BoxGeometry(0.025, 0.03, 0.01), white, s * 0.016, -0.012, 0.012);
+  // three humps behind, getting smaller, each with a purple fin
+  const humps: THREE.Object3D[] = [];
+  for (let i = 0; i < 3; i++) {
+    const hp = new THREE.Group(), r = 0.15 - i * 0.03; hp.userData.z = -0.32 - i * 0.3;
+    const arch = mesh(hp, new THREE.TorusGeometry(r, 0.075 - i * 0.012, 10, 18, Math.PI), green); arch.rotation.y = Math.PI / 2;
+    const fin = mesh(hp, new THREE.ConeGeometry(0.035, 0.1, 6), purple, 0, r + 0.08 - i * 0.01, 0); fin.rotation.x = -0.4;
+    const wrap = new THREE.Group(); wrap.position.z = hp.userData.z; wrap.add(hp); g.add(wrap); humps.push(hp);
+  }
+  // the tail tip, curling up out of the water at the back
+  const tail = new THREE.Group(); tail.position.set(0, 0, -1.25); g.add(tail);
+  mesh(tail, new THREE.ConeGeometry(0.05, 0.28, 8), green, 0, 0.12, 0);
+  mesh(tail, new THREE.ConeGeometry(0.05, 0.08, 4), purple, 0, 0.28, 0).scale.set(1.6, 1, 0.4);
+  const m: Monster = { g, neck, head, humps, tail, rear: 0, sink: 0, smile: s => { grin.rotation.z = s > 0 ? 0 : Math.PI; grin.position.y = s > 0 ? -0.06 : -0.1; } };
+  return m;
+}
+
+/** a yellow rubber duck */
+function rubberDuck() {
+  const g = new THREE.Group(), y = plastic(0xffd21f, 0.35);
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, yy: number, z: number) => { const o = new THREE.Mesh(geo, m); o.position.set(x, yy, z); o.castShadow = true; g.add(o); return o; };
+  add(new THREE.SphereGeometry(0.1, 14, 10), y, 0, 0.075, 0).scale.set(1, 0.75, 1.3);
+  add(new THREE.SphereGeometry(0.065, 12, 10), y, 0, 0.17, 0.08);
+  add(new THREE.ConeGeometry(0.025, 0.06, 8), plastic(0xff7a1a, 0.4), 0, 0.165, 0.16).rotation.x = Math.PI / 2;
+  for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.012, 6, 4), plastic(0x15151a, 0.2), s * 0.035, 0.19, 0.13);
+  add(new THREE.ConeGeometry(0.04, 0.07, 6), y, 0, 0.1, -0.13).rotation.x = -2.2;
+  return g;
+}
+
+/** the dolls' tea party: a round table with a teapot and three cups */
+function teaParty() {
+  const g = new THREE.Group(), cloth = plastic(0xfff4fa, 0.6), rim = plastic(0xff7ac6, 0.45), pot = plastic(0x6fd0ff, 0.3), gold = plastic(0xffd54a, 0.3, 0.3);
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  add(new THREE.CylinderGeometry(0.03, 0.06, 0.14, 8), rim, 0, 0.07, 0);
+  add(new THREE.CylinderGeometry(0.2, 0.2, 0.025, 20), cloth, 0, 0.15, 0);
+  add(new THREE.TorusGeometry(0.2, 0.012, 6, 24), rim, 0, 0.15, 0).rotation.x = Math.PI / 2;
+  // the teapot
+  add(new THREE.SphereGeometry(0.055, 12, 10), pot, 0, 0.205, 0).scale.set(1, 0.85, 1);
+  add(new THREE.SphereGeometry(0.015, 8, 6), gold, 0, 0.255, 0);
+  add(new THREE.CylinderGeometry(0.008, 0.014, 0.07, 6), pot, 0.06, 0.21, 0).rotation.z = -0.9;
+  add(new THREE.TorusGeometry(0.025, 0.007, 5, 10), pot, -0.06, 0.21, 0);
+  // the cups on their saucers
+  for (let k = 0; k < 3; k++) {
+    const a = k * 2.1 + 0.5, x = Math.cos(a) * 0.13, z = Math.sin(a) * 0.13;
+    add(new THREE.CylinderGeometry(0.03, 0.03, 0.006, 12), cloth, x, 0.166, z);
+    add(new THREE.CylinderGeometry(0.02, 0.015, 0.025, 10), k === 1 ? rim : pot, x, 0.18, z);
+  }
+  return g;
 }
