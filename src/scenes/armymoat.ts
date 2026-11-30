@@ -20,7 +20,7 @@ const level: Level = {
   walls: [...frame(), { x0: 2.6, z0: -4.8, x1: 3.8, z1: -3.6, h: 1.0, kind: 'castle' }],
   goals: [],
   toy: { kind: 'invade', who: 'army', from: [-4.4, 4.2], goal: [3.2, -3.3], near: 0.4, count: 5, rules: { maxSlope: 1.5, maxStep: 0.25, maxDrop: 99 },
-    pond: { seed: [2.0, -1.9], level: 0.36, deep: 0.03 }, base: [-4.4, 4.2], castle: { x0: 2.6, z0: -4.8, x1: 3.8, z1: -3.6, top: 1.0 },
+    pond: { seed: [2.0, -1.9], level: 0.36, deep: 0.006 }, front: [5.4, -2.7], base: [-4.4, 4.2], castle: { x0: 2.6, z0: -4.8, x1: 3.8, z1: -3.6, top: 1.0 },
     text: {
       goal: '🪖 Dig a moat so the tan army can\'t get to your castle',
       brief: ['🪖 The tan army is marching on your sandcastle. They climb over any sand, but army men can\'t swim',

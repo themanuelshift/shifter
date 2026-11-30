@@ -20,8 +20,9 @@ export interface PoolDef {
   /** where the water comes out (default: from the hose's nozzle into the pool) */
   source?: [number, number];
   /** reword it for a different job (watering the veg patch rather than filling a pool); hint follows the
-   *  "only N% got there" on a shallow fail, and says what to build differently */
-  text?: { goal: string; brief: string[]; win: string; shallow: string; soaked: string; hint?: string };
+   *  "only N% got there" on a shallow fail, and says what to build differently; leak is the soaked line for when
+   *  the job got done first (look 'hydrant': the fire went out, then the water still got into the kennel) */
+  text?: { goal: string; brief: string[]; win: string; shallow: string; soaked: string; hint?: string; leak?: string };
   /** the dolls jump in at the end (no jumping into a vegetable patch) */
   jump?: boolean;
   /** what it looks like: the dolls' pool and garden hose (default), a volcano spilling lava, or a fire hydrant */
@@ -33,6 +34,9 @@ export interface PoolDef {
 const SETTLE = 4;
 /** how long the result plays out (the eggs hatch, the flames go out, the dinos run) before the verdict */
 const BEAT = { win: 3.2, fail: 2.4 };
+/** look 'hydrant': the firefighters shut the hydrant this long after the house gets its water (the fire's out, and it
+ *  stays out), and it's a win if the kennel's still dry HOLD seconds after that (and at least EARLY seconds in) */
+const FIRE = { shut: 0.5, hold: 2, early: 9 };
 
 /** a look (volcano, hydrant): its own props, the run's show, and the funny ending */
 interface Look {
@@ -45,6 +49,8 @@ interface Look {
   aim(f: THREE.Vector3, dt: number, t: number, done: boolean): void;
   /** the result beat, u seconds in */
   beat(dt: number, u: number, win: boolean, soaked: boolean): void;
+  /** the water (or lava) stops coming at toy time t */
+  shut?(t: number): void;
   stop(): void;
 }
 
@@ -63,6 +69,8 @@ export class PoolToy implements Toy {
   private lk: Look | null;
   private res: 'win' | 'fail' | null = null;
   private beatT = 0;
+  /** look 'hydrant': when the house got its water and the fire went out (-1: not yet) */
+  private outAt = -1;
 
   constructor(private d: PoolDef, private c: ToyCtx) {
     this.goal = d.text?.goal ?? '🏊 Fill the dolls\' pool, keep the picnic dry';
@@ -146,7 +154,7 @@ export class PoolToy implements Toy {
 
   start() {
     this.place();
-    this.t = 0; this.soaked = false; this.jump = -1; this.res = null; this.beatT = 0;
+    this.t = 0; this.soaked = false; this.jump = -1; this.res = null; this.beatT = 0; this.outAt = -1;
     const [hx, hz] = this.d.hose;
     const [sx, sz] = this.d.source ?? [hx + (this.d.pool[0] - hx) * 0.65, hz + (this.d.pool[1] - hz) * 0.65];
     this.c.water.reset({ sources: [{ kind: 'hose', x: sx, z: sz, rate: this.d.rate, until: this.d.seconds }], drains: this.d.drain ? [this.d.drain] : [], soak: 0.0005, erosion: 0 });
@@ -206,7 +214,17 @@ export class PoolToy implements Toy {
     // the lava cools to a dark crust once the volcano stops
     if (d.look === 'volcano') w.crust = Math.min(1, Math.max(0, (t - d.seconds) / 3));
     lk.run(dt, t);
-    if (!this.soaked && w.wetShare(d.picnic, 0.012) > 0.08) { this.soaked = true; this.c.sound.splash(0.6); this.figs.forEach(f => f.play('facepalm')); }
+    // (not once the verdict's in: a late trickle can't turn the ending into a different one)
+    if (!this.res && !this.soaked && w.wetShare(d.picnic, 0.012) > 0.08) { this.soaked = true; this.c.sound.splash(0.6); this.figs.forEach(f => f.play('facepalm')); }
+    const [px, pz] = d.pool, deep = w.depthAt(px, pz);
+    if (d.look === 'hydrant' && !this.res && this.outAt < 0 && deep >= d.depth) {
+      // the fire's out: the firefighters shut the hydrant, so the spare water doesn't keep running about
+      // (Water keeps its hose sources private: reach in and end this one early)
+      this.outAt = t;
+      for (const h of (w as unknown as { hoseCells?: { until?: number }[] }).hoseCells ?? []) h.until = Math.min(h.until ?? Infinity, w.time + FIRE.shut);
+      lk.shut?.(t + FIRE.shut);
+      this.figs.forEach((f, i) => f.play(i ? 'thumbsup' : 'point'));
+    }
     for (const f of this.figs) f.update(dt);
     lk.aim(this.focus, dt, t, !!this.res || this.soaked);
     if (this.res) {
@@ -215,15 +233,16 @@ export class PoolToy implements Toy {
       return this.beatT >= BEAT[this.res] ? this.res : 'running';
     }
     if (this.soaked) {
-      this.failMsg = d.text?.soaked ?? 'OH NO!';
+      this.failMsg = (this.outAt >= 0 ? d.text?.leak : undefined) ?? d.text?.soaked ?? 'OH NO!';
       if (t > d.seconds * 0.5) this.res = 'fail';
       return 'running';
     }
-    if (t > d.seconds + SETTLE) {
-      const [px, pz] = d.pool, deep = w.depthAt(px, pz);
-      if (deep >= d.depth) { this.figs.forEach(f => f.play('cheer')); this.winMsg = d.text?.win ?? 'Hooray!'; this.c.sound.go(); this.res = 'win'; }
+    const early = this.outAt >= 0 && t >= Math.max(FIRE.early, this.outAt + FIRE.shut + FIRE.hold);
+    if (early || t > d.seconds + SETTLE) {
+      if (early || deep >= d.depth) { this.figs.forEach(f => f.play('cheer')); this.winMsg = d.text?.win ?? 'Hooray!'; this.c.sound.go(); this.res = 'win'; }
       else {
-        this.failMsg = `${d.text?.shallow ?? 'NOT ENOUGH!'}<small>Only ${Math.round(deep / d.depth * 100)}% of the water it needs got there.${d.text?.hint ? ' ' + d.text.hint : ''}</small>`;
+        const pc = Math.round(deep / d.depth * 100);
+        this.failMsg = `${d.text?.shallow ?? 'NOT ENOUGH!'}<small>${pc < 5 ? 'Hardly any water got there.' : `Only ${pc}% of the water it needs got there.`}${d.text?.hint ? ' ' + d.text.hint : ''}</small>`;
         this.figs.forEach(f => f.play('facepalm')); this.res = 'fail';
       }
     }
@@ -248,6 +267,15 @@ function houseBase(t: Terrain, r: Rect) {
 function sandDisc(r: number, mat: THREE.Material, rings = 4, segs = 28) {
   const m = new THREE.Mesh(new THREE.RingGeometry(0, r, segs, rings).rotateX(-Math.PI / 2), mat);
   m.receiveShadow = true; return m;
+}
+/** a ragged flat patch (old cold lava) that lies on the sand; lay() drapes it */
+function blob(r: number, seed: number, mat: THREE.Material) {
+  const geo = new THREE.RingGeometry(0, r, 22, 3).rotateX(-Math.PI / 2), p = geo.attributes.position as THREE.BufferAttribute;
+  for (let k = 0; k < p.count; k++) {
+    const x = p.getX(k), z = p.getZ(k), a = Math.atan2(z, x), e = 1 + 0.2 * Math.sin(a * 3 + seed) + 0.1 * Math.sin(a * 7 + seed * 2);
+    p.setX(k, x * e); p.setZ(k, z * e);
+  }
+  const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; return m;
 }
 function lay(m: THREE.Mesh, t: Terrain, lift: number) {
   const p = m.geometry.attributes.position as THREE.BufferAttribute, x0 = m.position.x, z0 = m.position.z, sx = m.scale.x, sz = m.scale.z;
@@ -300,6 +328,10 @@ const rockGeo = () => { const g = new THREE.DodecahedronGeometry(1, 0); const p 
 // VOLCANO! The sand cone (it's in the terrain) erupts; the lava runs down the old path; Mama T-rex and a
 // triceratops guard a nest of spotty eggs. Dry nest: the eggs hatch. Lava in the nest: everyone runs for it.
 
+/** where the hatched babies stand on the nest's rim (nest-local): on the side the camera looks from (+x +z), so
+ *  you can see them; FACE turns them to look at it */
+const RIM: [number, number][] = [[0.03, 0.37], [0.37, 0.03], [0.3, 0.3]], FACE = Math.PI / 4;
+
 interface Egg { g: THREE.Group; top: THREE.Group; baby: Trex; at: [number, number]; v: THREE.Vector3; hatched: boolean; spin: number }
 
 class VolcanoLook implements Look {
@@ -316,6 +348,8 @@ class VolcanoLook implements Look {
   private front = new THREE.Vector3();
   private roared = false; private ran = false;
   private signs: THREE.Group[] = [];
+  private scorch: THREE.Mesh[] = [];
+  private won = false;
   constructor(private d: PoolDef, private c: ToyCtx) {}
 
   private get nestAt(): [number, number] { const p = this.d.picnic; return [(p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2]; }
@@ -356,7 +390,7 @@ class VolcanoLook implements Look {
         const s = mesh(up > 0 ? top : bot, new THREE.SphereGeometry(0.017, 8, 6).scale(1, 1, 0.45), spot, dx * R * 0.97, dy * R * SY * 0.97, dz * R * 0.97);
         s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(dx, dy / SY, dz).normalize());
       }
-      const baby = trex(0.36, babyCol[i]); baby.g.visible = false; eg.add(baby.g);
+      const baby = trex(0.5, babyCol[i]); baby.g.visible = false; eg.add(baby.g);
       this.eggs.push({ g: eg, top, baby, at, v: new THREE.Vector3(), hatched: false, spin: 0 });
     });
     // Mama T-rex and the triceratops, either side of the nest, keeping an eye on the volcano
@@ -393,6 +427,12 @@ class VolcanoLook implements Look {
       sg.rotation.y = Math.atan2(-(tz - z), tx - x);   // the arrow (its +x) points down the gully
       this.signs.push(sg);
     }
+    // the old lava path: dark patches of cold old lava from the foot of the volcano right up to the nest
+    const old = new THREE.MeshStandardMaterial({ color: 0x4a3d39, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    ([[-2.45, 0.02, 0.24], [-1.85, -0.05, 0.2], [-1.2, 0.04, 0.23], [-0.55, -0.03, 0.21], [0.1, 0.05, 0.22], [0.72, -0.02, 0.19]] as [number, number, number][]).forEach(([x, z, r], i) => {
+      const m = blob(r, i * 1.7, old); m.position.set(x, 0, z); m.scale.set(1.5, 1, 0.85); g.add(m); this.scorch.push(m);
+      if (i % 2 === 0) { const k = mesh(g, rock, dark, x + r * 0.6, 0, z - r * 0.3); k.scale.setScalar(0.035); k.rotation.y = i; this.rocks.push(k); }
+    });
     // the crater glows, and lava rocks lie about on the volcano's sides (not in the lava's way down the east side)
     // a cap of dark ash over the top of the volcano, ragged at the edge, so it reads as a volcano from up above
     const ashGeo = new THREE.RingGeometry(0, 1.0, 64, 12).rotateX(-Math.PI / 2), ap = ashGeo.attributes.position as THREE.BufferAttribute;
@@ -437,6 +477,7 @@ class VolcanoLook implements Look {
     this.nest.position.set(nx, t.heightAt(nx, nz), nz);
     if (this.lake) lay(this.lake, t, 0.02);
     lay(this.ash, t, 0.02); lay(this.crater, t, 0.03);
+    for (const m of this.scorch) lay(m, t, 0.006);
     for (const r of this.rocks) r.position.y = t.heightAt(r.position.x, r.position.z) + 0.01;
     for (const sg of this.signs) { const [x, z] = sg.userData.sign as [number, number]; sg.position.set(x, t.heightAt(x, z) - 0.03, z); }
     for (const s of this.spots) if (!this.ran) s.dino.g.position.set(s.x, t.heightAt(s.x, s.z), s.z);
@@ -468,7 +509,7 @@ class VolcanoLook implements Look {
 
   start(focus: THREE.Vector3) {
     this.reset();
-    this.tick = 0; this.puffT = 0; this.bombT = 0; this.hissT = 0; this.scanT = 0; this.res0 = false;
+    this.tick = 0; this.puffT = 0; this.bombT = 0; this.hissT = 0; this.scanT = 0; this.res0 = this.won = false;
     const [vx, vz] = this.d.hose, y = this.craterY();
     focus.set(vx, y, vz); this.front.set(vx, y, vz);
     // KABOOM!
@@ -517,7 +558,7 @@ class VolcanoLook implements Look {
 
   aim(f: THREE.Vector3, dt: number, t: number, done: boolean) {
     const w = this.c.water, tr = this.c.terrain, [nx, nz] = this.nestAt;
-    if (done) { f.lerp(new THREE.Vector3(nx + 0.4, tr.heightAt(nx, nz), nz), 1 - Math.exp(-2.5 * dt)); return; }
+    if (done) { const x = nx + (this.won ? 0.15 : 0.4), z = nz + (this.won ? 0.15 : 0); f.lerp(new THREE.Vector3(x, tr.heightAt(x, z), z), 1 - Math.exp(-2.5 * dt)); return; }
     // follow the lava front: the lava farthest from the crater
     this.scanT -= dt;
     if (this.scanT <= 0) {
@@ -533,14 +574,14 @@ class VolcanoLook implements Look {
   }
 
   beat(dt: number, u: number, win: boolean) {
-    this.res0 = true;
+    this.res0 = true; this.won = win;
     if (!this.g) return;
     const t = this.c.terrain, [nx, nz] = this.nestAt;
     if (win) {
       // the eggs wobble, crack, and out pop the babies, squeaking; Mama roars, hooray!
       this.breathe(this.tick);
       this.eggs.forEach((e, i) => {
-        const at = 1.0 + i * 0.25;
+        const at = 0.8 + i * 0.25;
         if (u < at) { e.g.rotation.z = Math.sin(u * 30 + i) * 0.25 * Math.min(1, u / at); return; }
         if (!e.hatched) {
           e.hatched = true; e.g.rotation.z = 0; e.baby.g.visible = true; this.c.sound.say('eep');
@@ -550,9 +591,12 @@ class VolcanoLook implements Look {
         // the top of the shell flies off and lands in the straw
         e.v.y -= 6 * dt; e.top.position.addScaledVector(e.v, dt); e.top.rotation.x += e.spin * dt;
         if (e.top.position.y < 0.02) { e.top.position.y = 0.02; e.v.set(0, 0, 0); e.spin = 0; }
-        const k = ease((u - at) / 0.35), hop = Math.abs(Math.sin((u - at) * 9)) * 0.05 * k;
-        e.baby.g.scale.setScalar(0.4 + 0.6 * k); e.baby.g.position.y = 0.06 * k + hop * 1.4;
-        e.baby.g.rotation.y = Math.sin((u - at) * 4 + i) * 0.6; e.baby.jaw.rotation.x = Math.max(0, Math.sin((u - at) * 14)) * 0.5;
+        const k = ease((u - at) / 0.25), h = ease((u - at - 0.25) / 0.4), [rx, rz] = RIM[i];
+        const bounce = u - at > 0.65 ? Math.abs(Math.sin((u - at - 0.65) * 9 + i)) * 0.05 : 0;
+        e.baby.g.scale.setScalar(0.4 + 0.6 * k);
+        e.baby.g.position.set((rx - e.at[0]) * h, 0.04 * k + 0.08 * h + Math.sin(h * Math.PI) * 0.22 + bounce, (rz - e.at[1]) * h);
+        e.baby.g.rotation.y = (1 - h) * Math.sin((u - at) * 4 + i) * 0.6 + h * (FACE + (rz - rx) * 0.6 + Math.sin(u * 6 + i) * 0.15);
+        e.baby.jaw.rotation.x = Math.max(0, Math.sin((u - at) * 14)) * 0.5;
       });
       if (u > 1.9 && !this.roared) {
         this.roared = true; this.c.sound.say('roar');
@@ -589,7 +633,7 @@ class VolcanoLook implements Look {
     });
   }
 
-  stop() { this.res0 = false; this.plume?.clear(); this.reset(); }
+  stop() { this.res0 = this.won = false; this.plume?.clear(); this.reset(); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -792,12 +836,18 @@ class FireLook implements Look {
   }
 
   start(focus: THREE.Vector3) {
-    this.reset(); this.tick = 0; this.ending = this.wet = false;
+    this.reset(); this.tick = 0; this.ending = this.wet = false; this.shutAt = Infinity;
     const [px, pz] = this.d.pool; focus.set(px + 0.2, this.c.terrain.heightAt(px, pz), pz + 0.2);
   }
 
+  /** the firefighters close the hydrant */
+  shut(t: number) { this.shutAt = t; }
+  private shutAt = Infinity;
+
   run(dt: number, t: number) {
-    if (t < this.d.seconds) this.c.sound.roll(60);
+    const gush = t < Math.min(this.d.seconds, this.shutAt);
+    if (gush) this.c.sound.roll(60);
+    else if (t - dt < this.shutAt && t >= this.shutAt) this.c.sound.hit(0.25);   // clunk: shut
     if (!this.g) return;
     const [hx, hz] = this.d.hose, a = this.aimDir;
     // pop! the cap flies off, and the hydrant gushes
@@ -807,7 +857,7 @@ class FireLook implements Look {
       const gy = this.c.terrain.heightAt(...this.capWorld()) - this.hydrant.position.y + 0.02;
       if (this.cap.position.y < gy) { this.cap.position.y = gy; this.capV.set(0, 0, 0); }
     }
-    if (t < this.d.seconds) {
+    if (gush) {
       this.nozzle.set(hx + a.x * 0.17, this.hydrant.position.y + 0.15, hz + a.z * 0.17);
       for (let k = 0; k < 4; k++) this.c.fx.splash(this.nozzle.x, this.nozzle.y, this.nozzle.z, 1, a.x * 1.5, a.z * 1.5, 0.75, 0.018);
     }
@@ -820,7 +870,7 @@ class FireLook implements Look {
         f.out = true; f.g.visible = false; this.c.sound.splash(0.3);
         const q = f.g.getWorldPosition(new THREE.Vector3());
         for (let n = 0; n < 5; n++) this.plume!.puff(q.x + (Math.random() - 0.5) * 0.12, q.y + 0.05 + n * 0.04, q.z + (Math.random() - 0.5) * 0.12, 0.09, 'white', 0.6);
-      } else if (k > 0.1 && f.out) { f.out = false; f.g.visible = true; }
+      } else if (k > 0.1 && f.out && t < this.shutAt) { f.out = false; f.g.visible = true; }   // (once it's shut, out is out)
     }
     this.flicker(dt);
   }

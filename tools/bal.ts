@@ -49,7 +49,7 @@ const noop = () => {};
 const crew: Tracked[] = [];   // (up here so the toy's machines() can see it)
 const toyWater = L.toy ? new Water(t, wallTop) : null;
 const toy = L.toy ? makeToy(L.toy, { terrain: t, wallTop, water: toyWater!, fx: new Proxy({}, { get: () => noop }) as never, sound: { hit: noop, roll: noop, splash: noop, go: noop, say: noop }, shake: noop,
-  machines: () => crew.map(c => ({ x: c.pos.x, z: c.pos.y })) }) : null;
+  machines: () => crew.map(c => ({ x: c.pos.x, z: c.pos.y, heading: c.heading })) }) : null;
 toy?.setup();
 
 const solidTop = (x: number, z: number) => { const i = Math.round(t.gi(x)), j = Math.round(t.gi(z)); if (!t.inBounds(i, j)) return 2; const k = t.idx(i, j); return t.solid[k] ? wallTop[k] : null; };

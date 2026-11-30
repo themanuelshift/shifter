@@ -20,7 +20,7 @@ const level: Level = {
       brief: ['🎳 The bowling ball rolls down Sand Mountain all by itself: it has to reach the ten alien skittles', 'It goes wherever the sand takes it. Dig it a lane round the castle, with a deep, wide bend to keep it in'],
       win: 'STRIKE! All ten aliens down!',
       slow: 'GUTTER BALL!<small>It stopped rolling. Keep the lane going downhill all the way to the aliens</small>',
-      out: 'OUT OF THE BOX!<small>It rolled right out of the sandbox. Dig the lane deeper so it turns toward the aliens</small>' } },
+      out: 'WRONG WAY!<small>It rolled off to the edge of the sandbox. Dig the lane deeper so it turns toward the aliens</small>' } },
   build: t => t.shape((x, z) => 0.5 - 0.02 * x + noise(x, z) * 0.7
     + mound(x, z, -3.7, -3.5, 2.5, 1.0) + mound(x, z, 3.0, -2.6, 1.3, 0.35) + mound(x, z, -2.4, 3.0, 1.2, 0.3)),
 };

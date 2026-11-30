@@ -34,7 +34,9 @@ export interface TideDef {
   text?: { goal?: string; brief?: string[]; win?: string; fail?: string; ends?: string; none?: string };
 }
 
-const WET = 0.02, PARTY_S = 3.4;
+// WET: a doll in deeper water than this goes over. IN_VOL: once this much sea is in the garden, it's through.
+// FLOAT_S: how long the dollhouse floats about before the verdict
+const WET = 0.02, PARTY_S = 3.4, IN_VOL = 0.004, FLOAT_S = 4;
 const DOLL_TINT = [0xff7ac6, 0xb07cff, 0x47c4ff];
 
 export class TideToy implements Toy {
@@ -78,11 +80,17 @@ export class TideToy implements Toy {
   private afloat = -1;
   private drift = new THREE.Vector2();
   private lap = 0;
+  /** the dollhouse while it floats: where it is, how far it's gone, how afloat it is (0 sliding, 1 bobbing) and its spin */
+  private hp = new THREE.Vector2();
+  private gone = 0; private wet = 0; private spin = 0;
+  /** how much sea is in the garden (volume), and the garden's cells */
+  private inVol = 0;
+  private cells: number[] | null = null;
 
   constructor(private d: TideDef, private c: ToyCtx) {
     this.goal = d.text?.goal ?? '🌊 Keep the high tide out of the dollhouse garden';
     this.brief = d.text?.brief ?? [this.goal];
-    this.figs = d.dolls.map((_, i) => new Figure(4 + (i % 3), 0.4, DOLL_TINT[i % 3]));
+    this.figs = d.dolls.map((_, i) => new Figure(4 + (i % 3), 0.48, DOLL_TINT[i % 3]));
     this.down = d.dolls.map(() => false);
   }
 
@@ -90,9 +98,30 @@ export class TideToy implements Toy {
   private get low() { return this.d.low ?? this.d.level - 0.04; }
 
   setup() {
-    const h = this.d.house;
-    solidRect(this.c.terrain, this.c.wallTop, h.x0, h.z0, h.x1, h.z1, h.top);
+    this.moor(true);
     this.c.water.reset(null);
+  }
+
+  /** the dollhouse is solid (the sea goes round it), until it floats off */
+  private moor(on: boolean) {
+    const h = this.d.house, t = this.c.terrain;
+    if (on) { solidRect(t, this.c.wallTop, h.x0, h.z0, h.x1, h.z1, h.top); return; }
+    for (let j = 0; j < t.n; j++) for (let i = 0; i < t.n; i++) {
+      const x = t.wx(i), z = t.wz(j), k = t.idx(i, j);
+      if (x >= h.x0 && x <= h.x1 && z >= h.z0 && z <= h.z1) { t.solid[k] = 0; this.c.wallTop[k] = 0; }
+    }
+  }
+
+  /** how much sea has got into the garden (as a volume): a puddle's worth and it's through */
+  private seaIn() {
+    const t = this.c.terrain, w = this.c.water.w, r = this.d.garden;
+    if (!this.cells) {
+      this.cells = [];
+      for (let j = 0; j < t.n; j++) for (let i = 0; i < t.n; i++) { const x = t.wx(i), z = t.wz(j); if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) this.cells.push(t.idx(i, j)); }
+    }
+    let v = 0;
+    for (const k of this.cells) v += w[k];
+    return this.inVol = v * t.cell * t.cell;
   }
 
   visuals(g: THREE.Group) {
@@ -198,6 +227,7 @@ export class TideToy implements Toy {
   }
 
   start() {
+    this.moor(true);
     this.pose();
     this.t = 0; this.pt = 0; this.phase = 'run'; this.down = this.d.dolls.map(() => false);
     this.sea = { kind: 'edge', side: this.d.side, level: this.d.level, rise: this.d.rise, max: this.d.max, from: -6.4, to: 6.4 };
@@ -230,10 +260,11 @@ export class TideToy implements Toy {
         this.c.fx.splash(x, t.heightAt(x, z) + 0.03, z, 12, 0, 0, 0.8, 0.02);
       }
     });
-    const flooded = this.meter!.update(dt, w);
-    if (this.phase === 'run' && (this.down.some(Boolean) || flooded)) {
+    const flooded = this.meter!.update(dt, w), through = this.seaIn() > IN_VOL;
+    if (this.phase === 'run' && (this.down.some(Boolean) || flooded || through)) {
       this.phase = 'float'; this.pt = 0; this.afloat = -1;
-      if (this.sea) this.sea.max = this.d.band - 0.015;
+      // it's through! the sea surges in after it, so the garden really floods
+      if (this.sea) this.sea.max = this.d.band + 0.02;
       this.c.sound.say('eep'); this.c.shake(0.06);
       this.failMsg = this.why();
     }
@@ -262,7 +293,9 @@ export class TideToy implements Toy {
   private why() {
     const tx = this.d.text, [x0, x1] = this.gap;
     if (this.built < 0.4) return tx?.none ?? 'SPLOOSH!<small>Nothing stopped the sea! Push the heaps into the gap between the dunes, higher than the blue line</small>';
-    if (Math.min(this.weak.x - x0, x1 - this.weak.x) < 0.6 && this.midMin >= this.d.band - 0.02) return tx?.ends ?? 'SPLOOSH!<small>The sea sneaked round the end of your wall. Join it right up to the dunes, higher than the blue line</small>';
+    // (the ends only if they're clearly lower than a good high middle: a wall that's just too low all over is a low bit)
+    const ends = Math.min(this.weak.x - x0, x1 - this.weak.x) < 0.6 && this.midMin >= this.d.band - 0.02 && this.weak.y < this.midMin - 0.03;
+    if (ends) return tx?.ends ?? 'SPLOOSH!<small>The sea sneaked round the end of your wall. Join it right up to the dunes, higher than the blue line</small>';
     return tx?.fail ?? 'SPLOOSH!<small>The sea found the low bit of your wall. Build it higher than the blue line, all the way from dune to dune</small>';
   }
 
@@ -308,15 +341,18 @@ export class TideToy implements Toy {
       f.update(dt);
     });
     if (this.party && this.d.table && w.depthAt(...this.d.table) > WET) this.party.rotation.z = Math.min(1.4, this.party.rotation.z + dt * 3);
-    // the water gets to the house (or near enough): off it goes
-    if (this.afloat < 0 && (w.depthAt(cx, h.z0 - 0.15) > 0.008 || p > 1.6)) {
-      this.afloat = 0;
-      // drift off into the deepest of the flood, steering clear of your machines
+    // the flood gets to the house (or near enough): off it goes
+    if (this.afloat < 0 && (w.depthAt(cx, h.z0 - 0.15) > 0.008 || p > 4)) {
+      this.afloat = 0; this.hp.set(cx, cz); this.gone = 0; this.wet = 0; this.spin = 0;
+      this.moor(false);   // the flood can have its lawn now
+      // off into the flood: toward the gap, unless it's deeper another way, and round any machine in the way
       const ms = this.c.machines?.() ?? [];
-      let best = -1; this.drift.set(0, -1);
-      for (let a = -1.4; a <= 1.41; a += 0.35) {
-        const dx = Math.sin(a), dz = -Math.cos(a), x = cx + dx * 1.3, z = cz + dz * 1.3;
-        const score = w.depthAt(x, z) + w.depthAt(cx + dx * 0.8, cz + dz * 0.8) - (ms.some(m => Math.hypot(m.x - x, m.z - z) < 1.2) ? 1 : 0);
+      let best = -Infinity; this.drift.set(0, -1);
+      for (let a = -1.05; a <= 1.06; a += 0.35) {
+        const dx = Math.sin(a), dz = -Math.cos(a);
+        let score = -Math.abs(a) * 0.004;
+        for (const r of [0.9, 1.4, 1.9]) score += w.depthAt(cx + dx * r, cz + dz * r);
+        if (ms.some(m => segDist(m.x, m.z, cx, cz, cx + dx * 2.2, cz + dz * 2.2) < 1.15)) score -= 1;
         if (score > best) { best = score; this.drift.set(dx, dz); }
       }
       this.c.sound.splash(0.8); this.c.shake(0.05);
@@ -324,18 +360,30 @@ export class TideToy implements Toy {
     if (this.afloat < 0 || !hs) {
       if (this.afloat >= 0) this.afloat += dt;
       this.focus.lerp(new THREE.Vector3((this.weak.x + cx) / 2, 0.6, (this.weak.z + h.z0) / 2), Math.min(1, dt * 2));
-      return this.afloat > 2.4 ? 'fail' : 'running';
+      return this.afloat > FLOAT_S ? 'fail' : 'running';
     }
-    // up it bobs, and off it drifts, turning slowly
-    const ft = this.afloat += dt, lift = Math.min(1, ft / 0.6), go = Math.max(0, ft - 0.3) * 0.6;
-    const hx = cx + this.drift.x * go, hz = cz + this.drift.y * go;
-    const y = Math.max(this.houseY + 0.14 * lift, this.surf(hx, hz) - 0.04) + Math.sin(ft * 3.2) * 0.025 * lift;
+    // it slides off its lawn on the flood, then bobs and turns once it's really afloat
+    const ft = this.afloat += dt, lift = Math.min(1, ft / 0.6), t = this.c.terrain;
+    let sand = 0, top = -1;
+    for (const [ox, oz] of [[0, 0], [-0.55, 0], [0.55, 0], [0, -0.5], [0, 0.5]]) {
+      const x = this.hp.x + ox, z = this.hp.y + oz;
+      sand = Math.max(sand, t.heightAt(x, z));
+      if (w.depthAt(x, z) > 0.004) top = Math.max(top, this.surf(x, z));
+    }
+    this.wet += ((top > sand + 0.015 ? 1 : 0) - this.wet) * Math.min(1, dt * 2);
+    const sp = (0.4 + 0.3 * this.wet) * Math.min(1, ft / 0.5) * (this.gone < 1.7 ? 1 : 0.2);
+    this.hp.addScaledVector(this.drift, sp * dt); this.gone += sp * dt;
+    const hx = this.hp.x, hz = this.hp.y;
+    const y = Math.max(sand - 0.01 + 0.03 * lift, top - 0.05) + Math.sin(ft * 3.2) * 0.025 * this.wet;
+    this.spin += dt * (0.15 + 0.7 * this.wet);
     hs.g.position.set(hx, y, hz);
-    hs.g.rotation.set(Math.sin(ft * 2.3) * 0.07 * lift, Math.PI + Math.max(0, ft - 0.3) * 0.8, Math.sin(ft * 1.9) * 0.08 * lift);
+    hs.g.rotation.set(Math.sin(ft * 2.3) * 0.07 * this.wet, Math.PI + this.spin, Math.sin(ft * 1.9) * 0.08 * this.wet + 0.03 * lift * (1 - this.wet));
     hs.door.rotation.y = Math.min(1.3, ft * 2);
-    if (Math.random() < 0.6) {
-      const a = Math.random() * Math.PI * 2;
-      this.c.fx.splash(hx + Math.cos(a) * 0.8, y + 0.02, hz + Math.sin(a) * 0.7, 2, Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0.6, 0.02);
+    // spray off the front as it goes, and all round once it's bobbing
+    if (Math.random() < 0.7) {
+      const a = Math.random() * Math.PI * 2, f = Math.random() < 0.6 ? 1 : 0;
+      const sx = f ? hx + this.drift.x * 0.75 + (Math.random() - 0.5) * 0.8 : hx + Math.cos(a) * 0.8, sz = f ? hz + this.drift.y * 0.75 : hz + Math.sin(a) * 0.7;
+      this.c.fx.splash(sx, y + 0.02, sz, 2, f ? this.drift.x * 0.6 : Math.cos(a) * 0.5, f ? this.drift.y * 0.6 : Math.sin(a) * 0.5, 0.6, 0.02);
     }
     // the dolls scramble up onto the roof and wave bye-bye
     if (ft >= 0.3 && ft - dt < 0.3) this.from = this.figs.map(f => f.root.position.clone());
@@ -352,7 +400,7 @@ export class TideToy implements Toy {
     }
     if (ft >= 0.9 && ft - dt < 0.9) this.c.sound.say('byee');
     this.focus.lerp(new THREE.Vector3(hx, y + 0.3, hz), Math.min(1, dt * 2.5));
-    return ft >= 2.8 ? 'fail' : 'running';
+    return ft >= FLOAT_S ? 'fail' : 'running';
   }
 
   /** it held: the monster sulks off, a rainbow, and the dolls climb up on your wall to wave */
@@ -379,16 +427,23 @@ export class TideToy implements Toy {
   private start0 = '';
   report() { return `wall tops across the gap at the start: ${this.start0}`; }
   trace() {
-    return `lvl=${this.level().toFixed(3)} crest=${this.crestMin.toFixed(3)}@${this.weak.x.toFixed(1)} dolls=${this.d.dolls.map(([x, z], i) => `${this.down[i] ? 'X' : 'o'}${this.c.water.depthAt(x, z).toFixed(3)}`).join(' ')} meter=${(this.meter?.levels[0] ?? 0).toFixed(2)} share=${(this.meter?.shares[0] ?? 0).toFixed(3)} eroded=${this.c.water.eroded.toFixed(3)} ${this.phase}`;
+    return `lvl=${this.level().toFixed(3)} crest=${this.crestMin.toFixed(3)}@${this.weak.x.toFixed(1)} dolls=${this.d.dolls.map(([x, z], i) => `${this.down[i] ? 'X' : 'o'}${this.c.water.depthAt(x, z).toFixed(3)}`).join(' ')} meter=${(this.meter?.levels[0] ?? 0).toFixed(2)} share=${(this.meter?.shares[0] ?? 0).toFixed(3)} in=${this.inVol.toFixed(4)} eroded=${this.c.water.eroded.toFixed(3)} ${this.phase}`;
   }
 
   stop() {
+    this.moor(true);
     this.c.water.reset(null);
     this.phase = 'run'; this.pt = 0; this.fillT = 0; this.afloat = -1;
     this.figs.forEach(f => { f.root.rotation.set(0, 0, 0); f.root.userData.waved = false; f.pose(); });
     if (this.d.duck) this.duckP.set(...this.d.duck);
     this.pose();
   }
+}
+
+/** how far a point is from a line segment */
+function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
+  const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, u = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+  return Math.hypot(px - ax - dx * u, pz - az - dz * u);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

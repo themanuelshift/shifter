@@ -216,10 +216,12 @@ export class DeliveryToy implements Toy {
     let pts = strict.pts;
     this.why = 'steep';
     if (!strict.found) {
-      // would it make it if the road were level side to side? Then that's what's wrong. If not, it's too steep
-      const lean = this.search(d.maxGrade, 9, true), loose = lean.found ? lean : this.search(d.maxGrade * 2, 9, true);
-      if (loose.found) { const cut = this.upTo(loose.pts, lean.found ? 'tip' : 'steep'); if (cut) pts = cut; }
-      if (lean.found) this.why = 'tip';
+      // a bit too steep but level side to side would do? Then it's TOO STEEP (the usual one). Only if that doesn't get
+      // there but leaning would: the road leans, WHOOPSIE. Neither: it's far too steep
+      const steep = this.search(d.maxGrade * 1.6, d.maxTilt, true), lean = steep.found ? null : this.search(d.maxGrade, 9, true);
+      if (lean?.found) this.why = 'tip';
+      const soft = steep.found ? steep : lean?.found ? lean : this.search(d.maxGrade * 2, 9, true);
+      if (soft.found) { const cut = this.upTo(soft.pts, this.why); if (cut) pts = cut; }
     }
     // smooth the corners a little so it drives like a truck, not a chess piece
     const sm = pts.map((p, i) => {
@@ -231,16 +233,17 @@ export class DeliveryToy implements Toy {
     for (let i = 1; i < sm.length; i++) this.segLen.push(Math.hypot(sm[i].x - sm[i - 1].x, sm[i].z - sm[i - 1].z));
   }
 
-  /** a road found with the rules bent: cut it off where it first breaks them (too steep: just before; leaning: just into it) */
+  /** a road found with the rules bent: cut it off where it first breaks them (too steep: just before; leaning: just
+   *  into it). Each point is judged along the step that reached it, just as search() judged it */
   private upTo(pts: THREE.Vector3[], why: 'steep' | 'tip') {
     const w = this.d.site, onSite = (x: number, z: number) => x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1;
-    for (let i = 2; i < pts.length; i++) {
-      const p = pts[i], q = pts[i - 2], l = Math.hypot(p.x - q.x, p.z - q.z) || 1, ux = (p.x - q.x) / l, uz = (p.z - q.z) / l;
-      if (onSite(p.x, p.z)) { if (!onSite(q.x, q.z) && p.y - q.y > this.d.maxStep) return pts.slice(0, i - 1); continue; }
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i], q = pts[i - 1], l = Math.hypot(p.x - q.x, p.z - q.z) || 1, ux = (p.x - q.x) / l, uz = (p.z - q.z) / l;
+      if (onSite(p.x, p.z)) { if (!onSite(q.x, q.z) && p.y - q.y > this.d.maxStep) return pts.slice(0, i); continue; }
       const grade = (this.floor(p.x + ux * 0.2, p.z + uz * 0.2) - this.floor(p.x - ux * 0.2, p.z - uz * 0.2)) / 0.4;
       const side = (this.floor(p.x + uz * 0.18, p.z - ux * 0.18) - this.floor(p.x - uz * 0.18, p.z + ux * 0.18)) / 0.36;
-      if (why === 'steep' && Math.abs(grade) > this.d.maxGrade) return pts.slice(0, Math.max(2, i - 1));
-      if (Math.abs(side) > this.d.maxTilt) return pts.slice(0, why === 'tip' ? i + 1 : Math.max(2, i - 1));
+      if (why === 'steep' && (Math.abs(grade) > this.d.maxGrade || p.y - q.y > l * this.d.maxGrade * 1.6)) return pts.slice(0, Math.max(2, i));
+      if (why === 'tip' && Math.abs(side) > this.d.maxTilt) return pts.slice(0, i + 2);
     }
     return null;
   }

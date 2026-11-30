@@ -90,8 +90,11 @@ export class StompToy implements Toy {
       if (!ok) run = 0;
       else if (run >= need) this.pit = { s0, s1: s, floor: lo };
     }
+    // a hole under his toes, before the chalk starts: he just steps out of it
+    let toes = 0; for (let s = -0.3; s < CHALK; s += SAMPLE) toes = Math.max(toes, this.h0 - this.floorOn(s));
     const pct = Math.min(99, Math.floor(100 * Math.max(0, this.dip) / this.d.depth));
-    this.why = this.dip <= 0.05 ? "There was no hole on his line! Dig one right on the chalk"
+    this.why = toes >= this.d.depth && longest < need ? "That hole was under his toes, so he just stepped out! Dig it further along the chalk, where he walks"
+      : this.dip <= 0.05 ? "There was no hole on his line! Dig one right on the chalk"
       : this.dip < this.d.depth ? `He stepped right out of it. Your hole was only ${pct}% deep enough. Dig it deeper, right on his chalk line`
       : longest >= need ? "It was deep, but too skinny! His big feet went right across. Dig it wider, both sides of the chalk"
       : "It was deep, but too short! He stepped right over it. Dig it longer along his chalk line";
@@ -139,9 +142,9 @@ export class StompToy implements Toy {
       const f = mesh(new THREE.ConeGeometry(0.012, 0.035, 8), flame, x, 0.345, z); f.castShadow = false; this.flames.push(f);
     }
     g.add(cake);
-    // party balloons, tied to the sand behind the cake
+    // party balloons, tied to the sand behind the cake (not off to the side, so the briefing view keeps them)
     const [cx, cz] = this.d.to;
-    [[0.25, -0.55, 0xe0413a], [0.55, -0.25, 0x47c4ff], [-0.05, -0.75, 0xf2b417]].forEach(([ox, oz, col], i) => {
+    [[0.1, -0.6, 0xe0413a], [0.4, -0.4, 0x47c4ff], [-0.25, -0.8, 0xf2b417]].forEach(([ox, oz, col], i) => {
       const bl = new THREE.Group(), x = cx + ox, z = cz + oz, hgt = 0.85 + i * 0.12;
       const ball = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10).scale(1, 1.2, 1), plastic(col, 0.25)); ball.position.y = hgt; ball.castShadow = true; bl.add(ball);
       const knot = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.03, 6), plastic(col, 0.25)); knot.position.y = hgt - 0.125; knot.rotation.x = Math.PI; bl.add(knot);

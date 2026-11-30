@@ -108,7 +108,7 @@ export const COACH: Record<string, Coaching> = {
   // chapter 3: both toys at once
   volcano: {
     steps: [
-      { kb: `${k('Tab')} swaps to the digger`, pad: '<b>View</b> swaps to the digger', done: c => c.m.kind === 'excavator', after: 14 },
+      { kb: `${k('Tab')} swaps to the digger: drop big scoops of sand on top of your wall to make it taller`, pad: '<b>View</b> swaps to the digger: drop big scoops of sand on top of your wall to make it taller', done: c => c.m.kind === 'excavator', after: 14 },
     ],
   },
   // chapter 2: the toy digger

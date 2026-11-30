@@ -3,6 +3,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { Figure } from '../people';
 import { floorAt, solidRect, toyMat, type Toy, type ToyCtx, type ToyStatus } from './index';
 import { alien, plastic, ufo, type Ufo } from './props';
+import { STICK_H } from '../sticks';
+import { HALF } from '../shape';
 
 export interface TruckDef {
   kind: 'truck';
@@ -31,6 +33,11 @@ export interface TruckDef {
 }
 
 const G = 10, ROLL = 0.06, GRIP = 10;
+/** a solid edge taller than this above the wheels is a wall it bounces off (a stick, the castle, the sandbox's
+ *  frame), not a step it climbs; and how much of its speed it keeps when it bounces */
+const STEP = 0.05, BOUNCE = 0.4;
+const BONK = 'BONK!<small>It hit a popsicle stick. Bury the stick in sand so it can drive up over it</small>';
+const PARKED = "BONK!<small>Your dozer's in the way. Drive it out of the truck's path first</small>";
 /** how long the win's little show runs before the result (the dragon rolls over; the strike and the aliens' getaway) */
 const SHOW = { dragon: 2.4, ball: 3.4 };
 
@@ -52,6 +59,8 @@ export class TruckToy implements Toy {
   private flip = 0;      // crash tumble
   private crashed = false;
   private pitT = 0;      // bogged down in an unfilled ditch
+  private bonk: '' | 'stick' | 'machine' = '';   // what it bumped into and stopped against
+  private riverAt = NaN; // the river's water level (worked out once, so the look and the rules agree)
   private driver: Figure | null = null;
   // the little shows round the verdict (the timings run headless too, so the bot gets the same answer)
   private beat = -1;     // seconds into the win's show (-1: not won yet)
@@ -136,14 +145,26 @@ export class TruckToy implements Toy {
     // the river: a blue ribbon the sand can't fill and the machines can't drive into
     const r = this.d.river, t = this.c.terrain;
     if (!r) return;
-    const low = Math.min(t.heightAt(r.x0, (r.z0 + r.z1) / 2), t.heightAt(r.x1, (r.z0 + r.z1) / 2)) - 0.15;
-    solidRect(t, this.c.wallTop, r.x0, r.z0, r.x1, r.z1, low);
+    solidRect(t, this.c.wallTop, r.x0, r.z0, r.x1, r.z1, this.riverY() - 0.02);
+  }
+
+  /** the toy river's water level, a little under the lower bank (fixed the first time it's asked for) */
+  private riverY() {
+    const r = this.d.river, t = this.c.terrain;
+    if (r && isNaN(this.riverAt)) this.riverAt = Math.min(t.heightAt(r.x0, (r.z0 + r.z1) / 2), t.heightAt(r.x1, (r.z0 + r.z1) / 2)) - 0.13;
+    return this.riverAt;
+  }
+
+  /** how high the sleeping dragon reaches at (x, z), spikes and all (-9 off him): touch that and he wakes up */
+  private dragonTop(x: number, z: number) {
+    const r = this.d.river!, top = SleepyDragon.top(x - (r.x0 + r.x1) / 2, z - (r.z0 + r.z1) / 2, 0.15);
+    return top < -1 ? -9 : this.riverY() + 0.02 + top;
   }
 
   visuals(g: THREE.Group) {
     const r = this.d.river, t = this.c.terrain;
     if (r) {
-      const y = Math.min(t.heightAt(r.x0, (r.z0 + r.z1) / 2), t.heightAt(r.x1, (r.z0 + r.z1) / 2)) - 0.13;
+      const y = this.riverY();
       const water = new THREE.Mesh(new THREE.BoxGeometry(r.x1 - r.x0, 0.04, r.z1 - r.z0), new THREE.MeshStandardMaterial({ color: 0x3f8fe0, roughness: 0.1, metalness: 0.1 }));
       water.position.set((r.x0 + r.x1) / 2, y, (r.z0 + r.z1) / 2); water.receiveShadow = true; g.add(water);
       // wavy white lines on the toy river
@@ -228,7 +249,7 @@ export class TruckToy implements Toy {
     this.driver?.update(dt);
     this.animate(dt);
     if (this.alley) {
-      this.alley.idle(this.clock);
+      this.alley.idle(this.clock, dt);
       // the pin deck sits back down on the sand as you dig about
       if ((this.relayT -= dt) <= 0) { this.relayT = 0.25; this.alley.relay(); }
     }
@@ -250,7 +271,7 @@ export class TruckToy implements Toy {
     const [x, z] = this.d.start;
     this.yaw = this.d.heading; this.p.set(x, this.floor(x, z), z);
     this.v.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(this.d.speed);
-    this.air = false; this.t = 0; this.slow = 0; this.flip = 0; this.crashed = false; this.pitT = 0;
+    this.air = false; this.t = 0; this.slow = 0; this.flip = 0; this.crashed = false; this.pitT = 0; this.bonk = '';
     this.reset();
     this.c.sound.go();
     this.driver?.pose();
@@ -285,17 +306,41 @@ export class TruckToy implements Toy {
       return this.flip > 1.1 ? 'fail' : 'running';
     }
     const won = this.beat >= 0;
-    // (made it: the monster truck brakes to a stop by the flag; the ball rolls on into the pins)
-    if (won && !this.ball) { const k = Math.exp(-dt * 4); this.v.x *= k; this.v.z *= k; }
-    else if (won && this.beat < 1) {
+    // (made it, or bonked into something: the monster truck brakes to a stop; the ball rolls on into the pins)
+    if ((won || this.bonk) && !this.ball) { const k = Math.exp(-dt * 4); this.v.x *= k; this.v.z *= k; }
+    else if (won) {
       // (and a ball that only just got in keeps rolling on into the pins: it's a strike, so it has to look like one)
       const f = this.d.finish, ax = f.x0 + 0.9 - this.p.x, az = (f.z0 + f.z1) / 2 - this.p.z, L = Math.hypot(ax, az);
-      if (L > 0.2 && Math.hypot(this.v.x, this.v.z) < 1.5) { this.v.x += ax / L * 4 * dt; this.v.z += az / L * 4 * dt; }
+      if (this.beat < 0.8 && L > 0.2) {
+        // (it curves in toward the middle of the pins, at a good roll, so it ploughs right through them)
+        const s0 = Math.hypot(this.v.x, this.v.z), sp = Math.min(2.5, Math.max(1.2, s0)), u = Math.min(1, dt * 6);
+        const dx = (s0 > 0.01 ? this.v.x / s0 : 0) * (1 - u) + ax / L * u, dz = (s0 > 0.01 ? this.v.z / s0 : 0) * (1 - u) + az / L * u, dl = Math.hypot(dx, dz) || 1;
+        this.v.x = dx / dl * sp; this.v.z = dz / dl * sp; this.yaw = Math.atan2(this.v.x, this.v.z);
+      }
+      // (then it slows to a stop in among them, rather than rolling back out of the alley under the STRIKE!)
+      if (this.beat >= 0.8) { const k = Math.exp(-dt * (this.v.x * ax + this.v.z * az < 0 ? 8 : 3)); this.v.x *= k; this.v.z *= k; }
     }
     const SUB = 6, h = dt / SUB, n = new THREE.Vector3();
     for (let s = 0; s < SUB; s++) {
       this.v.y -= G * h;
+      const ox = this.p.x, oz = this.p.z, oy = this.p.y;
       this.p.addScaledVector(this.v, h);
+      // walls and sticks: anything solid much taller than the wheels it bounces off, one way at a time (so it
+      // slides along a wall it meets at a slant), instead of climbing up onto it
+      const hit = this.wallAt(this.p.x, this.p.z, oy);
+      if (hit >= 0) {
+        const hx = this.wallAt(this.p.x, oz, oy) >= 0, hz = this.wallAt(ox, this.p.z, oy) >= 0;
+        if (hx || !hz) this.v.x *= -BOUNCE;
+        if (hz || !hx) this.v.z *= -BOUNCE;
+        this.p.x = ox; this.p.z = oz;
+        if (Math.hypot(this.v.x, this.v.z) > 0.2) this.c.sound.hit(0.03);
+        // (a monster truck or a toy car that drives into a popsicle stick has had it: it hops back off it and
+        // stops, rather than rolling all the way home. A bowling ball just bounces off: sticks make good bumpers)
+        if (!won && !this.ball && !this.bonk && Math.abs(this.c.wallTop[hit] - STICK_H) < 1e-3) {
+          this.bonk = 'stick'; this.v.x *= 0.3; this.v.z *= 0.3; this.v.y = Math.max(this.v.y, 1.2);
+          this.c.sound.say('boing'); this.c.fx.dust(this.p.x, this.p.y + 0.1, this.p.z, 8, 0.7); this.c.shake(0.06);
+        }
+      }
       const g = this.floor(this.p.x, this.p.z);
       if (this.p.y <= g) {
         this.normal(this.p.x, this.p.z, n);
@@ -313,8 +358,8 @@ export class TruckToy implements Toy {
         const lat = this.v.clone().addScaledVector(fwd, -along);
         lat.multiplyScalar(Math.exp(-GRIP * h));
         let sp = Math.max(0, Math.abs(along) - ROLL * G * h) * Math.sign(along);
-        // a battery car keeps driving at its speed, lumps and all; a pull-back one just coasts
-        if (this.d.motor) sp += (this.d.speed - sp) * Math.min(1, h * 4);
+        // a battery car keeps driving at its speed, lumps and all (till it bonks into something); a pull-back one just coasts
+        if (this.d.motor && !this.bonk) sp += (this.d.speed - sp) * Math.min(1, h * 4);
         this.v.copy(fwd.multiplyScalar(sp)).add(lat);
         const hv = Math.hypot(this.v.x, this.v.z);
         // (a battery car's wheels are set straight: it keeps to its line however the lumps nudge it)
@@ -324,14 +369,19 @@ export class TruckToy implements Toy {
           this.yaw += want * Math.min(1, h * 8);
         }
       } else if (this.p.y > g + 0.04) this.air = true;
-      // walls and sticks: bounce off
+      // over the top of the frame and out
       const i = Math.round(this.c.terrain.gi(this.p.x)), j = Math.round(this.c.terrain.gi(this.p.z));
       if (!this.c.terrain.inBounds(i, j)) {
         if (won) { this.p.addScaledVector(this.v, -h); this.v.set(0, 0, 0); continue; }
         this.crash(this.d.text?.out ?? 'OUT OF THE SANDBOX!'); return 'running';
       }
-      const k = this.c.terrain.idx(i, j);
-      if (this.c.terrain.solid[k] && this.c.wallTop[k] > this.p.y + 0.12) { this.v.multiplyScalar(-0.3); this.p.addScaledVector(this.v, h * 2); this.c.sound.hit(0.03); }
+      // the dragon: so much as a wheel on his back spikes and he wakes up
+      if (!won && this.d.dragon && this.inRiver() && this.p.y < this.dragonTop(this.p.x, this.p.z)) { this.crash(this.d.text?.splash ?? 'SPLASH!'); return 'running'; }
+    }
+    // the jump truck drives into a machine you left parked in its way: bonk, and it stops dead
+    if (!won && this.d.river && !this.bonk && this.parkedIn()) {
+      this.bonk = 'machine'; this.v.x *= -0.1; this.v.z *= -0.1;
+      this.c.sound.hit(0.05); this.c.sound.say('boing'); this.c.fx.dust(this.p.x, this.p.y + 0.15, this.p.z, 10, 0.8); this.c.shake(0.06);
     }
     if (!won && this.inRiver() && !this.air && this.p.y < this.floor(this.p.x, this.p.z) + 0.02) { this.crash(this.d.text?.splash ?? 'SPLASH!<small>It fell in the river. Higher ramp, or more run-up?</small>'); return 'running'; }
     const pit = this.d.pit;
@@ -372,7 +422,9 @@ export class TruckToy implements Toy {
       this.beat = 0; return 'running';
     }
     this.slow = sp < 0.15 && !this.air ? this.slow + dt : 0;
-    if (this.slow > 0.8) return this.lose(this.d.text?.slow ?? 'UH OH!<small>It ran out of go. Less uphill, or a smoother run</small>');
+    // (stopped against the sandbox's frame: it went the wrong way, rather than running out of downhill)
+    const edge = Math.max(Math.abs(this.p.x), Math.abs(this.p.z)) > HALF - 0.6;
+    if (this.slow > 0.8) return this.lose(this.bonk === 'stick' ? BONK : this.bonk === 'machine' ? PARKED : edge && this.d.text?.out ? this.d.text.out : this.d.text?.slow ?? 'UH OH!<small>It ran out of go. Less uphill, or a smoother run</small>');
     if (this.t > 20) return this.lose('UH OH!');
     return 'running';
   }
@@ -397,11 +449,28 @@ export class TruckToy implements Toy {
       }
     }
   }
+  /** the solid cell at (x, z) if it's a wall that stands more than a step above y (-1 if not) */
+  private wallAt(x: number, z: number, y: number) {
+    const t = this.c.terrain, i = Math.round(t.gi(x)), j = Math.round(t.gi(z));
+    if (!t.inBounds(i, j)) return -1;
+    const k = t.idx(i, j); return t.solid[k] && this.c.wallTop[k] > y + STEP ? k : -1;
+  }
+  /** is it running into one of your machines (low enough to hit it, not flying over the top)? */
+  private parkedIn() {
+    // (the toy dozer's footprint: from 0.5 behind its middle to the blade 0.7 ahead, 0.42 either side; plus the truck's own size)
+    for (const m of this.c.machines?.() ?? []) {
+      const dx = this.p.x - m.x, dz = this.p.z - m.z, s = Math.sin(m.heading ?? 0), c = Math.cos(m.heading ?? 0);
+      const f = dx * s + dz * c, l = dx * c - dz * s;
+      if (f > -0.78 && f < 0.98 && Math.abs(l) < 0.68 && this.p.y < this.floor(m.x, m.z) + 0.35) return true;
+    }
+    return false;
+  }
   private inRiver() { const r = this.d.river; return !!r && this.p.x >= r.x0 && this.p.x <= r.x1 && this.p.z >= r.z0 && this.p.z <= r.z1; }
   private normal(x: number, z: number, out: THREE.Vector3) {
     // ground slope under the wheels; a sample that falls off an edge (the riverbank, a drop) is ignored, so
     // the lip of a ramp still reads as the ramp and not as a cliff
-    const e = 0.1, c = this.floor(x, z);
+    // (the jump truck feels the ground over its wheelbase, so a lip one cell high isn't a launch ramp)
+    const e = this.d.river ? 0.25 : 0.1, c = this.floor(x, z);
     const pair = (a: number, b: number) => { if (a < c - 0.12) a = 2 * c - b; if (b < c - 0.12) b = 2 * c - a; return (a - b) / (2 * e); };
     const hx = pair(this.floor(x + e, z), this.floor(x - e, z)), hz = pair(this.floor(x, z + e), this.floor(x, z - e));
     return out.set(-hx, 1, -hz).normalize();
@@ -419,6 +488,8 @@ export class TruckToy implements Toy {
 // DON'T WAKE THE DRAGON: the dragon asleep in the river, and the knight at the flag
 
 const ease = (u: number) => { u = Math.min(1, Math.max(0, u)); return u * u * (3 - 2 * u); };
+/** how high he reaches, as a share of his body's radius: 0.8 is the top of his back, 1.4 the tips of his spikes */
+const DRAGON_K = 1.4;
 const mesh = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) => {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
 };
@@ -477,7 +548,7 @@ class SleepyDragon {
     // a row of spikes down his back, leaning toward the tail
     for (let s = 0.08; s < 0.95; s += 0.065) {
       const r = rad(s), p = curve.getPointAt(s);
-      mesh(this.torso, new THREE.ConeGeometry(r * 0.42, r * 0.85, 8), spike, p.x, r * 0.8 + r * 0.3, p.z).rotation.x = -0.35;
+      mesh(this.torso, new THREE.ConeGeometry(r * 0.42, r * 0.85, 8), spike, p.x, r * 1.0, p.z).rotation.x = -0.35;
     }
     // the tail, curling round at the -z end, with a spade on the tip (it lashes about when he wakes up)
     const end = path(1); this.tail.position.set(end.x, 0, end.z); this.g.add(this.tail);
@@ -537,9 +608,15 @@ class SleepyDragon {
 
   /** the top of his back under (x, z) in the world, or -9 off him */
   backTop(x: number, z: number) {
-    const lz = z - this.g.position.z, s = (2.0 - lz) / 4.2;
-    if (s < 0 || s > 1 || Math.abs(x - this.g.position.x - SleepyDragon.path(s).x) > SleepyDragon.rad(s) + 0.08) return -9;
-    return this.g.position.y + SleepyDragon.rad(s) * 0.8;
+    const top = SleepyDragon.top(x - this.g.position.x, z - this.g.position.z, 0.08, 0.8);
+    return top < -1 ? -9 : this.g.position.y + top;
+  }
+  /** how high he is at (lx, lz) in his own space, to the top of his back (k 0.8) or partway up his spikes (more);
+   *  `margin` widens him a little either side; -9 off him (headless: the rules use it too) */
+  static top(lx: number, lz: number, margin: number, k = DRAGON_K) {
+    const s = (2.0 - lz) / 4.2;
+    if (s < 0 || s > 1 || Math.abs(lx - SleepyDragon.path(s).x) > SleepyDragon.rad(s) + margin) return -9;
+    return SleepyDragon.rad(s) * k;
   }
 
   reset() {
@@ -664,7 +741,7 @@ class ToyKnight {
 interface Pin {
   g: THREE.Group; head: THREE.Object3D; ant: THREE.Object3D[];
   home: THREE.Vector3; p: THREE.Vector3; v: THREE.Vector3; spin: number; yaw: number;
-  state: 'up' | 'fly' | 'down' | 'hop' | 'gone'; from: THREE.Vector3; hop: number;
+  state: 'up' | 'fly' | 'down' | 'hop' | 'gone'; from: THREE.Vector3; hop: number; duck: number;
 }
 
 class Alley {
@@ -677,6 +754,7 @@ class Alley {
   private deckAt: THREE.Vector3;
   private knocked = 0;
   private struck = -1;
+  private eep = 0;
   private cz: number;
 
   constructor(private c: ToyCtx, private f: { x0: number; z0: number; x1: number; z1: number }, gw: { top: number; walls: [number, number, number, number][] }) {
@@ -721,11 +799,11 @@ class Alley {
       const al = alien(); al.g.children.filter(o => o !== al.head).forEach(o => al.g.remove(o));
       al.g.position.y = 0.245 - 0.12; al.g.rotation.y = -0.35; g.add(al.g);
       const home = new THREE.Vector3(hx + row * 0.2, 0, this.cz + (k - row / 2) * 0.22);
-      this.pins.push({ g, head: al.head, ant: al.antennae, home, p: home.clone(), v: new THREE.Vector3(), spin: 0, yaw: 0, state: 'up', from: new THREE.Vector3(), hop: 0 });
+      this.pins.push({ g, head: al.head, ant: al.antennae, home, p: home.clone(), v: new THREE.Vector3(), spin: 0, yaw: 0, state: 'up', from: new THREE.Vector3(), hop: 0, duck: 0 });
     }
     // their flying saucer, hovering beside the alley (on the far side, so it never hides the pins) with its lights blinking
     this.saucer = ufo(); this.g.add(this.saucer.g);
-    this.ufoAt.set((f.x0 + f.x1) / 2 + 0.1, top + 0.3, f.z0 - 0.75);
+    this.ufoAt.set((f.x0 + f.x1) / 2 + 0.1, top + 0.75, f.z0 - 0.75);
     // the STRIKE! banner
     const bc = document.createElement('canvas'); bc.width = 320; bc.height = 96;
     const bx = bc.getContext('2d')!; bx.font = 'bold 64px sans-serif'; bx.textAlign = 'center'; bx.textBaseline = 'middle'; bx.lineJoin = 'round';
@@ -749,19 +827,31 @@ class Alley {
     this.knocked = 0; this.struck = -1; this.banner.visible = false;
     for (const p of this.pins) {
       p.state = 'up'; p.p.copy(p.home); p.p.y = this.ground(p.home.x, p.home.z) + 0.012; p.v.set(0, 0, 0); p.spin = 0; p.yaw = 0;
-      p.g.position.copy(p.p); p.g.rotation.set(0, 0, 0); p.g.scale.setScalar(1); p.g.visible = true; p.head.position.y = 0.19; p.head.rotation.set(0, 0, 0);
+      p.g.position.copy(p.p); p.g.rotation.set(0, 0, 0); p.g.scale.setScalar(1); p.duck = 0; p.g.visible = true; p.head.position.y = 0.19; p.head.rotation.set(0, 0, 0);
     }
     this.saucer.beam.visible = false; this.saucer.hatch.rotation.x = -0.29;
     this.saucer.g.position.copy(this.ufoAt);
   }
 
-  /** while you build: antennae wobble, heads look about, the saucer bobs and blinks */
-  idle(t: number) {
+  /** while you build: antennae wobble, heads look about, the saucer bobs and blinks. A machine coming through the
+   *  alley: the skittles near it duck down into themselves with a squeak, and pop back up once it's gone */
+  idle(t: number, dt = 0) {
+    const ms = this.c.machines?.() ?? [];
+    let ducked = 0;
     this.pins.forEach((p, i) => {
       if (p.state !== 'up') return;
+      // (near its middle, or the blade out in front of it)
+      const near = ms.some(m => { const fx = Math.sin(m.heading ?? 0) * 0.4, fz = Math.cos(m.heading ?? 0) * 0.4;
+        return Math.hypot(m.x - p.p.x, m.z - p.p.z) < 0.5 || Math.hypot(m.x + fx - p.p.x, m.z + fz - p.p.z) < 0.45; });
+      if (near && p.duck < 0.05 && this.eep <= 0) { this.c.sound.say('eep'); this.eep = 2; }
+      p.duck += ((near ? 1 : 0) - p.duck) * Math.min(1, dt * 12);
+      if (p.duck > 0.5) ducked++;
+      p.g.scale.set(1 + 0.3 * p.duck, 1 - 0.7 * p.duck, 1 + 0.3 * p.duck);
       p.head.rotation.y = Math.sin(t * 0.9 + i * 1.7) * 0.5;
       p.ant.forEach((a, k) => { a.rotation.x = Math.sin(t * 5 + i + k) * 0.25; });
     });
+    // (one squeak per visit, not one per frame)
+    if (!ducked) this.eep -= dt;
     this.saucer.g.position.y = this.ufoAt.y + Math.sin(t * 1.6) * 0.03;
     this.saucer.g.rotation.y = Math.sin(t * 0.5) * 0.15;
     this.saucer.lights.forEach((l, k) => { (l.material as THREE.MeshStandardMaterial).emissiveIntensity = (Math.floor(t * 4) + k) % 4 === 0 ? 2 : 0.5; });

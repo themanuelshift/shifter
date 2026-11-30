@@ -29,6 +29,9 @@ export interface InvadeDef {
   base?: [number, number];
   /** the duck pond, held at `level` by levelFill (fill.ts) from `seed`; deeper than `deep` is a wall */
   pond?: { seed: [number, number]; level: number; deep: number };
+  /** no way through: they march up to the closest they can get to this instead of the goal (your moat's bank,
+   *  not the far side of the pond), so you see what stopped them */
+  front?: [number, number];
   /** your sandcastle (a 'castle' wall of the level): the green army men stand on it */
   castle?: Rect & { top: number };
   text?: { goal?: string; brief?: string[]; win?: string; fail?: string };
@@ -40,11 +43,13 @@ const ALIEN_SCALE = 1.35, DOLL_SCALE = 1.7, ARMY_SCALE = 1.4;
 // (the props' tan is the colour of the sand: these tan men are a toasty caramel, so you can see them)
 const TAN = plastic(0xa8702e, 0.5);
 const ARMY: ArmyPose[] = ['sergeant', 'rifle', 'radio', 'binoculars', 'flag'];
+/** a parked machine's footprint (forward f0..f1, side to side ±side, from its middle) and how high its top is */
+const MACH = { f0: -0.55, f1: 0.72, side: 0.45, top: 0.4 };
 
 /** one marcher: the Hopper moves and turns `root`; `body` inside it squashes and wobbles */
 interface Walker {
   root: THREE.Group; body: THREE.Group; hop: Hopper; path: WalkPath; done: boolean;
-  boing: number; stride: number; lift: number; up: number; t0: number; home: THREE.Vector3;
+  boing: number; stride: number; lift: number; up: number; t0: number; home: THREE.Vector3; over: boolean;
   // the bits that move (once visuals() has built them)
   ant?: THREE.Object3D[]; arms?: THREE.Object3D[]; head?: THREE.Object3D; legs?: THREE.Object3D[];
 }
@@ -57,12 +62,18 @@ export class InvadeToy implements Toy {
   readonly focus = new THREE.Vector3();
   private ws: Walker[] = [];
   private path: WalkPath | null = null;
+  private aim: [number, number] = [0, 0];       // where they were trying to get to (the goal, or the front)
   private phase: Phase = 'open';
   private T = 0;        // time in the run
   private pT = 0;       // time in this phase
   private slips = 0;
   private fillT = 0;
   private mask: Uint8Array | undefined;
+  /** every cell of the pond as it was before you dug: it all stays wet (a heap dumped in it is an island) */
+  private seeds: number[] | null = null;
+  private over = false;   // the run got to a verdict (its footprints stay on the sand till the next go)
+  /** the machines parked where they walk, as they were at G (they hop up and over them) */
+  private parked: { x: number; z: number; y: number; h?: number }[] = [];
   private beat = new Set<string>();
   private ship = new THREE.Group();             // the saucer's spot (aliens)
   private shipFrom = new THREE.Vector3();
@@ -88,7 +99,7 @@ export class InvadeToy implements Toy {
     for (let i = 0; i < d.count; i++) {
       const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
       this.ws.push({ root, body, hop: new Hopper(root, HOP[d.who]), path: { reached: false, pts: [], leap: [], best: new THREE.Vector3() }, done: false,
-        boing: 0, stride: i % 2 ? 1 : -1, lift: 0, up: 0, t0: 0, home: new THREE.Vector3() });
+        boing: 0, stride: i % 2 ? 1 : -1, lift: 0, up: 0, t0: 0, home: new THREE.Vector3(), over: false });
     }
   }
 
@@ -99,6 +110,7 @@ export class InvadeToy implements Toy {
     for (const r of d.fence ?? []) solidRect(t, this.c.wallTop, r.x0, r.z0, r.x1, r.z1, d.fenceTop ?? 0.95);
     if (d.house) solidRect(t, this.c.wallTop, d.house.x0, d.house.z0, d.house.x1, d.house.z1, d.house.top);
     if (d.base && d.who === 'aliens') this.ship.rotation.y = Math.atan2(d.from[0] - d.base[0], d.from[1] - d.base[1]);
+    if (d.pond) { this.seeds = null; this.fill(); }
   }
 
   // ---------- the props ----------
@@ -208,7 +220,7 @@ export class InvadeToy implements Toy {
         w.home.set(x, this.fl(x, z), z); w.root.position.copy(w.home); w.root.rotation.y = a; w.root.visible = true;
       });
     }
-    for (const w of this.ws) { w.body.position.set(0, 0, 0); w.body.rotation.set(0, 0, 0); w.body.scale.set(1, 1, 1); w.up = 0; w.lift = 0; w.done = false; this.pose(w, 0); }
+    for (const w of this.ws) { w.body.position.set(0, 0, 0); w.body.rotation.set(0, 0, 0); w.body.scale.set(1, 1, 1); w.up = 0; w.lift = 0; w.done = false; w.over = false; this.pose(w, 0); }
     if (this.flag) this.flag.visible = false;
     if (this.house) { this.house.door.rotation.y = 0; if (this.glass) { this.glass.emissive.setHex(0x15304a); this.glass.emissiveIntensity = 1; } }
     for (const dl of this.dolls) dollPose(dl, 0, 0);
@@ -226,8 +238,14 @@ export class InvadeToy implements Toy {
   /** the pond finds its level, so you can watch it pour into your trench as you dig */
   private fill() {
     const p = this.d.pond; if (!p) return;
-    const t = this.c.terrain, k = t.idx(Math.round(t.gi(p.seed[0])), Math.round(t.gi(p.seed[1])));
-    this.mask = levelFill(this.c, [k], p.level, this.mask);
+    const t = this.c.terrain;
+    if (!this.seeds) {
+      // (the first fill, in setup: the pond as the scene made it, from its one seed)
+      const m = levelFill(this.c, [t.idx(Math.round(t.gi(p.seed[0])), Math.round(t.gi(p.seed[1])))], p.level);
+      this.seeds = [];
+      for (let k = 0; k < m.length; k++) if (m[k]) this.seeds.push(k);
+    }
+    this.mask = levelFill(this.c, this.seeds, p.level, this.mask);
   }
 
   idle(dt: number) {
@@ -258,8 +276,9 @@ export class InvadeToy implements Toy {
 
   start() {
     const d = this.d, t = this.c.terrain;
-    this.T = this.pT = 0; this.phase = 'open'; this.slips = 0; this.beat.clear();
+    this.T = this.pT = 0; this.phase = 'open'; this.slips = 0; this.beat.clear(); this.over = false;
     this.prints?.clear();
+    this.parked = (this.c.machines?.() ?? []).map(m => ({ x: m.x, z: m.z, y: this.fl(m.x, m.z), h: m.heading }));
     this.home();
     // the water's where it is (army men can't wade deeper than `deep`)
     let wall: WalkRules['wall'];
@@ -271,11 +290,17 @@ export class InvadeToy implements Toy {
     const from: [number, number] = d.who === 'aliens' ? d.from : d.base ?? d.from;
     // nobody climbs onto the blocks, the house, the castle or the frame; and teeny alien legs don't go up tall sand
     const tall = d.tall ?? 99, standable: WalkRules['standable'] = (_x, _z, h, solid) => !solid && h <= tall;
-    const p = this.path = findWalk(this.c, from, d.goal, d.near, { ...d.rules, wall, standable });
+    let p = findWalk(this.c, from, d.goal, d.near, { ...d.rules, wall, standable }), aim = d.goal;
+    // no way in: they march up to whatever stopped them on the way to `front` (your moat), not the far side of the pond
+    if (!p.reached && d.front) {
+      const q = findWalk(this.c, from, d.front, 0.3, { ...d.rules, wall, standable });
+      if (!q.reached) { p = q; aim = d.front; }
+    }
+    this.path = p; this.aim = aim;
     if ((globalThis as { DBG?: boolean }).DBG) console.log('  walk:', p.reached, p.pts.filter((_, i) => i % 2 === 0).map(q => `${q.x.toFixed(2)},${q.z.toFixed(2)}@${q.y.toFixed(2)}`).join(' '));
     // everyone takes the same way in single file; the ones behind stop a little short of the leader, or (when
     // there's no way through) spread out along whatever stopped them
-    const P = p.pts, n = P.length, gx = d.goal[0] - p.best.x, gz = d.goal[1] - p.best.z, gl = Math.hypot(gx, gz) || 1;
+    const P = p.pts, n = P.length, gx = aim[0] - p.best.x, gz = aim[1] - p.best.z, gl = Math.hypot(gx, gz) || 1;
     const tx = -gz / gl, tz = gx / gl, sp = SPACE[d.who];
     this.ws.forEach((w, i) => {
       let pts = P.slice(0, Math.max(2, n - (p.reached ? 4 : 2) * i)), leap = p.leap.slice(0, pts.length);
@@ -351,6 +376,11 @@ export class InvadeToy implements Toy {
     if (r === 'done') w.done = true;
     const fy = this.fl(w.root.position.x, w.root.position.z);
     w.lift = Math.max(0, w.root.position.y - fy);
+    // a machine parked in the way: up and over it they go (it doesn't stop them, it's just a toy in the way)
+    const up = this.overMachine(w.root.position.x, w.root.position.z);
+    w.root.position.y += up;
+    if (up > 0.08 && !w.over) { w.over = true; w.boing = 1; this.c.sound.say(this.d.who === 'aliens' ? 'boing' : 'eep'); }
+    else if (up < 0.02) w.over = false;
     // stretch going up, squash on landing
     const st = 1 + Math.min(0.25, w.lift * 1.6) - (w.hop.landed ? 0.18 : 0);
     w.body.scale.set(1 / Math.sqrt(st), st, 1 / Math.sqrt(st));
@@ -363,6 +393,20 @@ export class InvadeToy implements Toy {
     }
     if (this.d.who === 'army') w.body.rotation.x = 0.12 * Math.min(1, w.lift * 12);   // leaning into the march
     this.pose(w, dt);
+  }
+
+  /** how far up (x, z) is on top of a parked machine (0: not on one). It ramps up from just outside its
+   *  footprint, so they scramble up and over rather than popping up */
+  private overMachine(x: number, z: number) {
+    let lift = 0;
+    for (const m of this.parked) {
+      const rx = x - m.x, rz = z - m.z;
+      const d = m.h === undefined ? Math.hypot(rx, rz) - 0.6
+        : Math.max(MACH.f0 - (rx * Math.sin(m.h) + rz * Math.cos(m.h)), rx * Math.sin(m.h) + rz * Math.cos(m.h) - MACH.f1, Math.abs(rx * Math.cos(m.h) - rz * Math.sin(m.h)) - MACH.side);
+      const e = Math.min(1, Math.max(0, (0.1 - d) / 0.3));
+      if (e > 0) lift = Math.max(lift, (m.y + MACH.top - this.fl(x, z)) * e * e * (3 - 2 * e));
+    }
+    return Math.max(0, lift);
   }
 
   /** the leader's footprints, as far as he's got */
@@ -539,11 +583,12 @@ export class InvadeToy implements Toy {
 
   /** everyone turns to look at whatever's stopping them */
   private face() {
-    const g = this.d.goal;
+    const g = this.aim;
     for (const w of this.ws) w.root.rotation.y = Math.atan2(g[0] - w.root.position.x, g[1] - w.root.position.z);
   }
 
   private verdict(win: boolean): ToyStatus {
+    this.over = true;
     if (win) { this.winMsg = this.d.text?.win ?? 'They gave up and went home!'; return 'win'; }
     this.showPrints();
     if (this.path && this.prints) this.prints.show(this.path);
@@ -553,6 +598,8 @@ export class InvadeToy implements Toy {
 
   stop() {
     this.phase = 'open'; this.pT = 0;
+    // (picked up partway: no half a trail left on the sand. After a result the trail stays, to show the way in)
+    if (!this.over) this.prints?.clear();
     this.home();
   }
 

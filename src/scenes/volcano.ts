@@ -15,12 +15,12 @@ const level: Level = {
   spawn: { x: -2.0, z: 1.6, heading: Math.PI / 2 },
   crew: [{ kind: 'dozer', x: -2.0, z: 1.6, heading: Math.PI / 2 }, { kind: 'excavator', x: -2.8, z: 2.8, heading: Math.PI / 2 }],
   walls: frame(), goals: [],
-  toy: { kind: 'pool', look: 'volcano', pool: [1.9, 0], poolR: 0.5, depth: 0, hose: [CONE.x, CONE.z], source: [CONE.x, CONE.z], rate: 0.05, seconds: 12,
+  toy: { kind: 'pool', look: 'volcano', pool: [1.9, 0], poolR: 0.5, depth: 0, hose: [CONE.x, CONE.z], source: [CONE.x, CONE.z], rate: 0.07, seconds: 12,
     picnic: { x0: 1.2, z0: -0.7, x1: 2.6, z1: 0.7 }, dolls: [], jump: false, drain: { x0: 5.0, z0: 3.4, x1: 6.1, z1: 5.0 },
     text: { goal: '🌋 Keep the lava out of the dinosaur nest',
-      brief: ['🌋 The volcano is gonna blow, and the lava will run down the old lava path into the dino nest', 'Build a wall across the path, taller than the lava, just past where the old gully starts (follow the yellow arrows). Then the lava goes down the gully to the lava lake'],
+      brief: ['🌋 The volcano is gonna blow! The lava will run down the old lava path (the dark patches) right into the dino nest', 'The yellow arrows show the old gully. Build a big wall across the lava path just past the first arrow, from bank to bank, and the lava goes down the gully to the lava lake'],
       win: 'The eggs hatched! Hello, babies!', shallow: 'HOT FEET!',
-      soaked: 'HOT FEET!<small>The lava ran into the nest. Build a wall across the lava path past the old gully, taller than the lava</small>' } },
+      soaked: 'HOT FEET!<small>The lava ran into the nest. Build a bigger wall right across the dark lava path, just past the first yellow arrow</small>' } },
   // Hose Attack's sand (levels.ts 'hose'): the lava path runs east along z = 0, the old gully leaves its south bank
   // and runs off to the lava lake in the corner. Plus the volcano at the top of the path
   build: t => t.shape((x, z) => {

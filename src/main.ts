@@ -732,6 +732,8 @@ function buildTour(l: Level): Stop[] {
     l.boss.protect.forEach((p, i) => stops.push({ ...mid(p), line: 'p' + i }));
     for (const d of l.boss.flood.drains ?? []) stops.push({ ...mid(d), line: 'drain' });
   } else l.goals.forEach((g, i) => stops.push({ ...mid(g), line: 'g' + i }));
+  // a truck toy with no goals (the dragon jump, the bowling alley): show where it has to get to
+  if (!l.boss && !l.goals.length && l.toy?.kind === 'truck') stops.push({ ...mid(l.toy.finish), line: 'g0' });
   (l.rules ?? []).forEach((r, i) => stops.push({ ...mid(r), line: 'r' + i }));
   // nearby stops share one view (and light up all their lines); your machine comes last, so the tour ends
   // where the job starts
@@ -918,9 +920,11 @@ function toyTick(dt: number) {
     showMsg(`🏁 ${toy.winMsg}`, 3.2); sfx.win(); placer.cheer(); shelfShow.cheer();
     testEnd = 3;
   }
-  else if (r === 'win') { testing = false; win(); }
+  else if (r === 'win') { testing = false; letsSeeLabel(); win(); }
   else if (r === 'fail') {
-    showMsg(toy.failMsg || 'UH OH!', 2.2);
+    // (long enough to read the hint about what to build differently; it stays up while you get back to work)
+    const f = toy.failMsg || 'UH OH!';
+    showMsg(f, Math.min(5, 2.2 + f.replace(/<[^>]+>/g, '').length / 40));
     sfx.stall(); peopleEvent('stall');
     testEnd = 1.8;
   }
@@ -1164,7 +1168,7 @@ function playMenu() {
   }).join('');
   return `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
-      <div><h1 class="logo">SHIFTER</h1><div class="by">a tiny earthmoving puzzler by The Manuel Shift · Game Off 2026</div></div>
+      <div><h1 class="logo">SHIFTER</h1><div class="by">a sandbox full of toy adventures, by The Manuel Shift · Game Off 2026</div></div>
     </div>
     <p style="margin:6px 0 0">Shape the sandbox with your toy machines, then press <kbd>G</kbd>: <b>Let's see!</b> Your toys play it out, and the sand has to work.</p>
     ${save.unlockAll ? `<div class="judgebar open" style="margin-top:12px"><div><b>Every chapter is open.</b> <a href="#" id="relockAll">Lock them again</a></div></div>`
@@ -1715,12 +1719,13 @@ function frame(now: number) {
   else if (sticks.building) $('hudHint').innerHTML = usingPad
     ? 'BUILDING · R-stick aim · RT plant / pick up · LB/RB rotate · LT or X done'
     : 'BUILDING · mouse aim · LMB plant / pick up · Q/E rotate · RMB or F done';
-  if (state === 'play') {
+  // (not during a toy run: the machines are parked, and the toy's own lines go there)
+  if (state === 'play' && !testing) {
     if (m.hint.startsWith('STALLED')) showMsg('STALLED!<small>' + m.hint.slice(9) + '</small>', 0.2);
     else if (m.rolled) showMsg(theme.id === 'Sandbox' ? 'OOPS!<small>It tipped over</small>' : 'ROLLED!', 0.2);
     else if (m.tipRisk > 0.85 || m.tipLean > 0.1) showMsg('<small>⚠ Tipping! Ease off the slope / lower the load</small>', 0.2);
     else if (m.buriedRatio > 0.45) showMsg('<small>Sand is coming down on you — move!</small>', 0.2);
-    else if (m.hint) showMsg(`<small>${m.hint}</small>`, 0.2);
+    else if (m.hint && msgTimer <= 0.25) showMsg(`<small>${m.hint}</small>`, 0.2);   // (a tip waits for a longer message to finish)
   }
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) showMsg(''); }
   if (toastQ.length && toastT <= 0) { const t = $('toast'), [txt, dur] = toastQ.shift()!; t.textContent = txt; t.style.opacity = '1'; toastT = dur; }

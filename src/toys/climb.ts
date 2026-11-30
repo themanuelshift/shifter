@@ -70,11 +70,16 @@ export class ClimbToy implements Toy {
     solidRect(t, this.c.wallTop, w.x0, w.z0, w.x1, w.z1, w.top);
     if (!this.ship) return;
     // the bow: solid deck inside the hull's outline, a little lower than the back deck
-    const b = this.d.bow!;
+    const b = this.d.bow!, bow: number[] = [];
     for (let j = 0; j < t.n; j++) for (let i = 0; i < t.n; i++) {
       const x = t.wx(i), z = t.wz(j);
       if (x <= w.x1 || x > b.x1 || Math.abs(z - this.cz) > this.hw(x)) continue;
-      const k = t.idx(i, j); t.solid[k] = 1; this.c.wallTop[k] = b.top;
+      const k = t.idx(i, j); t.solid[k] = 1; this.c.wallTop[k] = b.top; bow.push(i, j);
+    }
+    // the hull's side comes up to the rail, as high as the back deck: he has to climb over it, not just step on
+    for (let m = 0; m < bow.length; m += 2) {
+      const i = bow[m], j = bow[m + 1];
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, c]) => !t.solid[t.idx(i + a, j + c)])) this.c.wallTop[t.idx(i, j)] = w.top;
     }
   }
 
@@ -250,8 +255,8 @@ export class ClimbToy implements Toy {
 
   private floor(x: number, z: number) { return floorAt(this.c.terrain, this.c.wallTop, x, z); }
 
-  /** where Pete stands guard: on the back deck by the wheel, facing the way you'll come up */
-  private peteHome() { const w = this.d.tower; return new THREE.Vector3(w.x1 - 0.32, w.top, this.cz + 0.22); }
+  /** where Pete stands guard: on the back deck beside the wheel by the near rail (well clear of where the flag goes) */
+  private peteHome() { const w = this.d.tower; return new THREE.Vector3(w.x1 - 0.18, w.top, this.cz + 0.4); }
 
   /** the flag rides on Captain Sandy's back until he plants it */
   private carryFlag() {

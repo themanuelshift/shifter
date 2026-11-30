@@ -23,7 +23,7 @@ const level: Level = {
       goal: '👽 Block the gap so the aliens can\'t get to the dollhouse',
       brief: ['👽 The aliens are marching on the dollhouse, and there\'s a gap in the toy-block wall',
         'Their teeny legs can\'t climb tall, steep sand: push the sand pile right into the gap, nice and tall, from block to block',
-        'Then back the dozer out of the way (aliens just walk round it) and press G'],
+        'Then back the dozer out of the way (aliens just hop right over it!) and press G'],
       win: 'Bonk! The aliens gave up and flew home.',
       fail: 'ALIENS IN THE DOLLHOUSE!<small>They got through the gap. Push the sand pile into it, nice and tall, from block to block</small>',
     } },

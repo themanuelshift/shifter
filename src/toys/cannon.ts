@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Rect } from '../levels';
 import { Marble, type MarbleTest } from '../marble';
 import type { Toy, ToyCtx, ToyStatus } from './index';
-import { armyMan, plastic } from './props';
+import { armyMan, chalkLine, plastic } from './props';
 
 // Army Attack: Cannonball Fort. The tan army's two toy cannons roll iron cannonballs (Marble, marble.ts) across
 // the sand at the princess's castle: a hill they can't roll over, or stick walls, stops them. Every ball rolls
@@ -16,8 +16,10 @@ export interface CannonDef {
   shots: { gun: number; t: number; at: [number, number] }[];
   /** how fast a ball leaves the muzzle (horizontal) */
   speed: number;
-  /** the castle: a ball whose centre comes within `near` of it is a hit */
+  /** the castle (a ball whose centre comes within `near` of it knocks a roof off) */
   castle: Rect; near: number;
+  /** the chalk line across the castle lawn (an x): a ball over it is a BONK */
+  lawn: number;
 }
 
 const TEST: MarbleTest = { start: [0, 0], cup: [99, 99], cupR: 0 };   // no cup: a ball only stops or rolls away
@@ -25,6 +27,9 @@ const MUZ = 0.5;          // muzzle, ahead of the cannon's middle
 const FAIL_AFTER = 1.5;   // the other balls keep rolling a moment after the first BONK
 const PARTY = 3.2;        // the win: white flags at the cannons, then the party at the castle
 const FLAGS = 1.3;        // how long we look at the white flags before swinging over to the castle
+const ROOF_AFTER = 0.5;   // a ball over the line knocks a roof off when it reaches the castle, or this long after
+const MACH_F0 = -0.55, MACH_F1 = 0.75, MACH_W = 0.45;   // a machine's body, back to blade and half its width
+const EDGE = 6.0;         // the lawn line runs right across the sandbox
 
 interface Gun { g: THREE.Group; pivot: THREE.Group; barrel: THREE.Group; wheels: THREE.Mesh[]; flag: THREE.Group; crew: THREE.Group[]; pile: THREE.Mesh[] }
 interface Doll { g: THREE.Group; head: THREE.Group; armL: THREE.Group; armR: THREE.Group }
@@ -98,9 +103,9 @@ function princessDoll(): Doll {
 
 /** Army Attack: the tan army rolls cannonballs at the princess's castle. Stop all six before they get there. */
 export class CannonToy implements Toy {
-  readonly goal = '💣 Stop the cannonballs before they reach the castle';
-  readonly brief = ["💣 The tan army's cannons are going to roll six big cannonballs at the princess's castle",
-    'A ball rolls up a hill, slows down and rolls back, so build a hill taller than the dozer blade right across their way. Your one stick (F) bounces them too'];
+  readonly goal = '💣 Stop every cannonball before the chalk line';
+  readonly brief = ["💣 The tan army's cannons are going to roll six big cannonballs at the princess's castle. Not one can cross the chalk line!",
+    'A ball rolls up a hill, slows down and rolls back, so build a hill taller than the dozer blade right across their way. Your one stick (F) bounces them too. Park the dozer out of their way'];
   failMsg = ''; winMsg = '';
   readonly focus = new THREE.Vector3();
   private balls: Marble[];
@@ -110,7 +115,12 @@ export class CannonToy implements Toy {
   private slow: number[] = [];
   private safe: boolean[] = [];
   private minV: number[] = [];     // the slowest each ball has gone (a ball that slowed right down climbed a hill)
+  private crossT: number[] = [];   // when each ball went over the lawn line
+  private roofed: boolean[] = [];  // ...and whether it's knocked its roof off yet
+  private first: '' | 'line' | 'clang' = '';   // what went wrong first: a ball over the line, or one bonking a machine
   private over = false;
+  private chalk: (() => void) | null = null;
+  private chalkT = 0;
   /** a ball we roll ahead in our heads (same physics) to see whether a slow one can still get there */
   private probe: Marble;
   private t = 0;
@@ -145,10 +155,26 @@ export class CannonToy implements Toy {
     q.ready(TEST); q.p.copy(b.p); q.v.copy(b.v); q.airborne = b.airborne; q.mesh.visible = false;
     for (let f = 0; f < 1500 && q.outcome === 'rolling'; f++) {
       q.update(1 / 60, TEST);
-      if (q.p.x > this.d.castle.x1 + 0.1) return true;
-      if (this.castleDist(q.p.x, q.p.z) < this.d.near) return false;
+      if (this.onLawn(q)) return false;
     }
     return true;
+  }
+
+  /** over the chalk line (or at the castle) */
+  private onLawn(b: Marble) { return b.p.x > this.d.lawn || this.castleDist(b.p.x, b.p.z) < this.d.near; }
+
+  /** a parked machine the ball's touching (its body is a box from the back to the blade), as the way out of it */
+  private bumped(b: Marble): [number, number] | null {
+    for (const m of this.c.machines?.() ?? []) {
+      const h = m.heading, dx = b.p.x - m.x, dz = b.p.z - m.z;
+      if (h === undefined) { const L = Math.hypot(dx, dz); if (L < 0.5 + b.r) return [dx / (L || 1), dz / (L || 1)]; continue; }
+      const s = Math.sin(h), c = Math.cos(h), f = dx * s + dz * c, l = dx * c - dz * s, r = b.r;
+      if (f < MACH_F0 - r || f > MACH_F1 + r || Math.abs(l) > MACH_W + r) continue;
+      // out through the nearest side
+      const out = [[f - MACH_F0 + r, -s, -c], [MACH_F1 + r - f, s, c], [MACH_W + r - l, c, -s], [l + MACH_W + r, -c, s]].sort((a, q) => a[0] - q[0])[0];
+      return [out[1], out[2]];
+    }
+    return null;
   }
 
   private castleMid(): [number, number] { const r = this.d.castle; return [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2]; }
@@ -192,6 +218,9 @@ export class CannonToy implements Toy {
       this.towers.push({ m, home, v: new THREE.Vector3(), spin: 0, off: false });
     }
     this.doll = princessDoll(); this.doll.g.scale.setScalar(1.8); g.add(this.doll.g);
+    // the castle lawn's chalk line: not one ball over it. Doubled up so it reads from the far end of the box
+    const L = this.d.lawn, lines = [L - 0.04, L + 0.04].map(x => chalkLine(g, this.c.terrain, [[x, -EDGE], [x, EDGE]]));
+    this.chalk = () => lines.forEach(f => f());
     // three green army men guarding the front wall
     for (const [pose, dz] of [['rifle', -0.42], ['flag', 0], ['rifle', 0.42]] as const) {
       const a = armyMan('green', pose); a.scale.setScalar(1.3); g.add(a); this.guards.push(a);
@@ -236,7 +265,10 @@ export class CannonToy implements Toy {
     this.guards.forEach(a => { const h = a.userData.home as THREE.Vector3; a.position.copy(h); a.rotation.set(0, -Math.PI / 2, 0); });
   }
 
-  idle(_dt: number) {
+  idle(dt: number) {
+    // keep the chalk line lying on the sand as you push it about
+    this.chalkT -= dt;
+    if (this.chalkT <= 0) { this.chalkT = 0.25; this.chalk?.(); }
     this.fired = this.d.shots.map(() => false);
     this.kick = this.guns.map(() => 0);
     this.yaw = this.d.cannons.map(([x, z]) => this.aimYaw(x, z, this.castleMid()));
@@ -258,8 +290,10 @@ export class CannonToy implements Toy {
     this.t = 0; this.hits = 0; this.failAt = -1; this.wonAt = -1;
     this.fired = this.d.shots.map(() => false); this.hitBy = this.d.shots.map(() => false);
     this.stopT = []; this.slow = this.d.shots.map(() => 0); this.safe = this.d.shots.map(() => false); this.minV = this.d.shots.map(() => 9); this.over = false;
+    this.crossT = this.d.shots.map(() => -1); this.roofed = this.d.shots.map(() => false); this.first = '';
     for (const b of this.balls) { b.hide(); b.outcome = 'rolling'; }
     this.reset();
+    this.chalk?.();
     const [cx, cz] = this.castleMid();
     this.look.set(-1, 0.5, 0);
     this.focus.set(cx, 0.5, cz);
@@ -280,9 +314,15 @@ export class CannonToy implements Toy {
     this.c.fx.dust(mx, b.ground(mx, mz), mz, 6, 0.6);
   }
 
+  /** a ball's over the line: that's a BONK coming */
+  private crossed(i: number) {
+    this.hitBy[i] = true; this.crossT[i] = this.t;
+    if (!this.first) { this.first = 'line'; this.over = this.minV[i] < 1.3; this.failAt = this.t + ROOF_AFTER + FAIL_AFTER; }
+    this.hits++;
+  }
+
   /** BONK: the turret roof nearest the ball pops off */
   private bonk(b: Marble) {
-    this.hits++;
     this.c.sound.say('boing'); this.c.sound.hit(0.05); this.c.shake(0.15);
     const tw = this.towers.filter(t => !t.off).sort((a, q) => a.home.distanceToSquared(b.p) - q.home.distanceToSquared(b.p))[0];
     if (tw) {
@@ -290,7 +330,19 @@ export class CannonToy implements Toy {
       this.c.fx.dust(tw.home.x, tw.home.y, tw.home.z, 14, 0.8);
     }
     this.c.fx.dust(b.p.x, b.p.y - b.r, b.p.z, 10, 0.7);
-    if (this.hits === 1) this.failAt = this.t + FAIL_AFTER;
+  }
+
+  /** CLANG: a ball ran into a parked machine. It bounces off, and that's a fail (keep out of their way) */
+  private clank(b: Marble, [nx, nz]: [number, number]) {
+    // only a ball still on its way to the castle counts: one rolling back off your hill just bumps the dozer
+    const vn = b.v.x * nx + b.v.z * nz, attacking = b.v.x > 0.2;
+    if (vn < 0) { b.v.x -= 1.45 * vn * nx; b.v.z -= 1.45 * vn * nz; }   // bounce out, losing some puff
+    b.p.x += nx * 0.02; b.p.z += nz * 0.02;
+    if (vn < -0.3) this.c.sound.hit(Math.min(0.04, -vn * 0.02));
+    if (this.first || !attacking) return;
+    this.first = 'clang'; this.failAt = this.t + FAIL_AFTER;
+    this.c.sound.say('boing'); this.c.sound.hit(0.05); this.c.shake(0.12);
+    this.c.fx.dust(b.p.x, b.p.y, b.p.z, 10, 0.8, 0x9aa0a8);
   }
 
   update(dt: number): ToyStatus {
@@ -324,8 +376,11 @@ export class CannonToy implements Toy {
         if (e.kind === 'wall') this.c.fx.dust(e.x, e.y - b.r * 0.5, e.z, 5, 0.5, 0xe9c98f);
       }
       b.events.length = 0;
-      if (b.speed() < this.minV[i] && this.castleDist(b.p.x, b.p.z) > 0.6) this.minV[i] = b.speed();
-      if (!this.hitBy[i] && b.outcome !== 'lost' && this.castleDist(b.p.x, b.p.z) < d.near) { this.hitBy[i] = true; if (this.hits === 0) this.over = this.minV[i] < 1.3; this.bonk(b); }
+      if (b.speed() < this.minV[i] && b.p.x < d.lawn - 0.4) this.minV[i] = b.speed();
+      if (b.outcome === 'rolling') { const n = this.bumped(b); if (n) this.clank(b, n); }
+      if (!this.hitBy[i] && b.outcome !== 'lost' && this.onLawn(b)) this.crossed(i);
+      // over the line: its roof comes off when it gets to the castle (or in a moment, if it's going round)
+      if (this.hitBy[i] && !this.roofed[i] && (this.castleDist(b.p.x, b.p.z) < d.near || this.t >= this.crossT[i] + ROOF_AFTER)) { this.roofed[i] = true; this.bonk(b); }
     });
     this.c.sound.roll(Math.min(400, fast * 140));
     this.animate(dt);
@@ -333,20 +388,22 @@ export class CannonToy implements Toy {
     const live = this.balls.filter((b, i) => this.fired[i] && b.outcome === 'rolling' && !this.safe[i] && b.p.x < d.castle.x1);
     const [cx, cz] = this.castleMid();
     if (this.wonAt >= 0) { /* the party picks where to look */ }
-    else if (this.hits) this.look.set(cx - 1, 0.7, cz);
+    else if (this.first === 'line') this.look.set(cx - 1, 0.7, cz);
     else if (live.length) { this.look.set(0, 0, 0); for (const b of live) this.look.add(b.p); this.look.multiplyScalar(1 / live.length); this.look.y = Math.max(0.4, this.look.y); }
     this.focus.lerp(this.look, Math.min(1, dt * 2.5));
     // the verdict
     if (this.failAt >= 0) {
       if (this.t < this.failAt) return 'running';
-      // it either struggled up something and made it over (too low), or found a way with nothing in it
       const n = this.hits > 1 ? `${this.hits} cannonballs` : 'A cannonball';
-      this.failMsg = this.over ? `BONK!<small>${n} rolled right over your hill. Make it taller than the dozer blade</small>`
-        : `BONK!<small>${n} got to the castle. Build a hill right across their way, taller than the dozer blade, or bounce them with your stick</small>`;
+      // it hit your machine, or it struggled up something and made it over (too low), or found a way with nothing in it
+      this.failMsg = this.first === 'clang'
+        ? 'CLANG!<small>A cannonball bonked your dozer! Park it out of their way, and let the sand stop them</small>'
+        : this.over ? `BONK!<small>${n} rolled right over your hill. Make it taller than the dozer blade</small>`
+        : `BONK!<small>${n} got over the chalk line. Build a hill right across their way, taller than the dozer blade, or bounce them with your stick</small>`;
       return 'fail';
     }
-    // settled (or so slow it can't get there now), or rolled on past the castle (it can't come back up the slope)
-    const gone = (b: Marble, i: number) => b.outcome !== 'rolling' || this.safe[i] || b.p.x > d.castle.x1 + 0.1 || this.t - d.shots[i].t > 25;
+    // settled, or so slow it can't get there now
+    const gone = (b: Marble, i: number) => b.outcome !== 'rolling' || this.safe[i] || this.t - d.shots[i].t > 25;
     const done = this.fired.every(Boolean) && this.balls.every(gone);
     if (done && this.wonAt < 0) this.party();
     if (this.wonAt >= 0 && this.t - dt < this.wonAt - PARTY + FLAGS && this.t >= this.wonAt - PARTY + FLAGS) this.cheer();

@@ -19,7 +19,8 @@ const level: Level = {
     text: { goal: '🚒 Put out the dollhouse fire, keep the puppy dry',
       brief: ['🚒 The dollhouse is on fire! Get the hydrant water over the hump to the house (the orange cones)', "Left alone it runs downhill into the puppy's kennel, and puppy hates baths. Dig it a ditch"],
       win: 'Fire\'s out! The dolls are safe!', shallow: 'STILL BURNING!', hint: 'Dig the ditch deeper, all the way from the hydrant to the orange cones',
-      soaked: "SPLASH, PUPPY!<small>The water ran downhill into the kennel. Dig a ditch from the hydrant to the dollhouse</small>" } },
+      soaked: "SPLASH, PUPPY!<small>The water ran downhill into the kennel. Dig a ditch from the hydrant to the dollhouse</small>",
+      leak: "SPLASH, PUPPY!<small>The fire's out, but your ditch leaked into the kennel. Pile the sand you dig on the kennel side, like a wall</small>" } },
   build: t => t.shape((x, z) => 0.5 - 0.02 * x - 0.03 * z + noise(x, z) * 0.35 + mound(x, z, -0.9, -1.2, 1.2, 0.18) - mound(x, z, 1.5, -1.3, 0.65, 0.06)),
 };
 export default level;

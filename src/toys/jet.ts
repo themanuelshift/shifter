@@ -26,8 +26,9 @@ export interface JetDef {
 }
 
 const STEP = 0.1, SIDE = 0.15, SPOOL = 1.1, K = 1.5, EDGE = 0.45, CRUISE = 5, TRAIL = 460;
-// how hard it brakes for a machine in the way, and how far its nose sticks out ahead of the wheels
-const BRAKE = 10, NOSE = 0.8;
+// how hard it brakes for a machine in the way, how far its nose sticks out ahead of the wheels, a wing's reach
+// sideways, and how high off the sand the wheels have to be to clear a dozer's roof (plus the jet's belly)
+const BRAKE = 10, NOSE = 0.8, WING = 0.6, TOP = 0.72;
 // a toy dozer from above, blade and all, around its middle: [ahead, sideways] (it faces (sin h, cos h))
 const DOZER = [[0.72, 0.47], [0.72, -0.47], [-0.56, -0.47], [-0.56, 0.47]];
 // the air show circuit after the loop: an oval over the sandbox
@@ -147,7 +148,7 @@ export class JetToy implements Toy {
   private marksArc = { loopEnd: 0, top: 0, rollA: 0, rollB: 0, win: 0 };
   private crashFrom = { s: 0, y: 0 }; private thud = false; private ejected = false;
   private eject: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null;
-  private popped = false; private emit = 0; private tipEmit = 0; private redrawT = 0; private ticking = false;
+  private popped = false; private looped = false; private emit = 0; private tipEmit = 0; private redrawT = 0; private ticking = false;
   note: [string, number] | null = null;
 
   constructor(private d: JetDef, private c: ToyCtx) {
@@ -204,7 +205,7 @@ export class JetToy implements Toy {
     paint(a.x1 - a.x0 - 0.2, 0.025, (a.x0 + a.x1) / 2 - 0.05, fz, 0xf2c417);
     for (let k = 0; k < 4; k++) paint(0.14, 0.05, a.x1 - 0.1, a.z0 + 0.09 + k * ((a.z1 - a.z0 - 0.18) / 3), 0xffffff);
     // the hangar behind the jet: a round-roofed toy shed, open at the front
-    const hg = new THREE.Group(), R = 0.62, Lh = 0.66;
+    const hg = new THREE.Group(), R = 0.74, Lh = 0.9;
     const roof = new THREE.Mesh(new THREE.CylinderGeometry(R, R, Lh, 22, 1, true, 0, Math.PI).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3b7dd8, roughness: 0.5, side: THREE.DoubleSide }));
     hg.add(roof);
     for (let k = 0; k < 5; k++) { const rib = new THREE.Mesh(new THREE.TorusGeometry(R + 0.005, 0.014, 5, 22, Math.PI).rotateY(Math.PI / 2), toyMat(k === 4 ? 0xf2c417 : 0xf6f6f2, 0.4)); rib.position.x = -Lh / 2 + 0.02 + k * (Lh - 0.04) / 4; hg.add(rib); }
@@ -222,9 +223,10 @@ export class JetToy implements Toy {
     // lift-off: a striped post with a yellow flag each side, where the judging stops
     for (const side of [-1, 1]) {
       const m = new THREE.Group();
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 6), toyMat(0xf6f6f2, 0.5)); post.position.y = 0.25; m.add(post);
-      for (const y of [0.08, 0.24]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.07, 6), toyMat(0xe0352b, 0.5)); b.position.y = y; m.add(b); }
-      const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.16), new THREE.MeshStandardMaterial({ color: 0xf2c417, side: THREE.DoubleSide, roughness: 0.6, emissive: 0x403000 })); fl.position.set(0, 0.42, 0.13); fl.rotation.y = Math.PI / 2; m.add(fl);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.6, 6), toyMat(0xf6f6f2, 0.5)); post.position.y = 0.3; m.add(post);
+      for (const y of [0.08, 0.26]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.08, 6), toyMat(0xe0352b, 0.5)); b.position.y = y; m.add(b); }
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.22), new THREE.MeshStandardMaterial({ color: 0xffd21f, side: THREE.DoubleSide, roughness: 0.5, emissive: 0xffc400, emissiveIntensity: 0.35 })); fl.position.set(0, 0.48, 0.18); fl.rotation.y = Math.PI / 2; m.add(fl);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), toyMat(0xffd21f, 0.4)); knob.position.y = 0.61; m.add(knob);
       m.userData.side = side; m.traverse(o => { o.castShadow = true; }); g.add(m); this.marks.push(m);
     }
     // a windsock
@@ -351,11 +353,13 @@ export class JetToy implements Toy {
   /** where the jet has to start braking to stop short of a machine in its way (Infinity: the way is clear) */
   private blocked() {
     let at = Infinity;
-    const W = 0.6, end = this.len + 0.8;
-    // [lat from, lat to, s from, s to]: the wheels and wingtips all down the lit runway, and past lift-off the
-    // loop drifts a little to your side, low enough at the bottom to clip a cab
-    const bands = [[-W, W, 0.2, end], [W, W + 0.55, this.d.judged, end]];
-    for (const m of this.c.machines?.() ?? []) {
+    const W = 0.6, ms = this.c.machines?.() ?? [];
+    if (!ms.length) return at;
+    // brakes on at k, where k + the braking distance + the nose = g
+    const brakeAt = (g: number) => { let k = g; for (let i = 0; i < 5; i++) k = g - Math.sqrt(2 * this.d.accel * Math.max(0, k)) / BRAKE; return Math.max(0, k); };
+    // the flight it would fly from lift-off, a dot every ~0.09 along it
+    const lo = this.at(this.d.judged), air = new THREE.CatmullRomCurve3(this.flight(V(lo.x, this.h(this.d.judged), lo.z)).pts, false, 'centripetal').getSpacedPoints(300);
+    for (const m of ms) {
       // its footprint in runway terms (s along, lat across); if we can't tell which way it faces, a square round it
       const h = m.heading, R = 0.82;
       const pts = (h === undefined ? [[R, R], [R, -R], [-R, -R], [-R, R]] : DOZER).map(([f, l]) => {
@@ -364,22 +368,25 @@ export class JetToy implements Toy {
         const rx = x - this.d.from[0], rz = z - this.d.from[1];
         return { s: rx * this.dir.x + rz * this.dir.y, lat: -rx * this.dir.y + rz * this.dir.x };
       });
-      for (const [lo, hi, s0, s1] of bands) {
-        // the stretch of this band the footprint covers: corners inside it, and where its edges cross in
-        let a = Infinity, b = -Infinity;
-        pts.forEach((p, i) => {
-          const q = pts[(i + 1) % pts.length], hit = (s: number) => { a = Math.min(a, s); b = Math.max(b, s); };
-          if (p.lat >= lo && p.lat <= hi) hit(p.s);
-          for (const e of [lo, hi]) if ((p.lat - e) * (q.lat - e) < 0) hit(p.s + (q.s - p.s) * (e - p.lat) / (q.lat - p.lat));
-        });
-        if (a > s1 || b < s0) continue;
-        // stop with the nose short of it: brakes on at k, where k + the braking distance + the nose = its near end
-        const g = Math.max(a, s0) - NOSE - 0.15;
-        let k = g;
-        for (let i = 0; i < 5; i++) k = g - Math.sqrt(2 * this.d.accel * Math.max(0, k)) / BRAKE;
-        // (anything past the flags: it never gets off the ground)
-        at = Math.min(at, Math.max(0.05, Math.min(k, this.d.judged - 0.3)));
-      }
+      // the ground roll: the wheels and wingtips, from the apron to just past the flags. The stretch of it the
+      // footprint covers: corners inside it, and where its edges cross in
+      let a = Infinity, b = -Infinity;
+      pts.forEach((p, i) => {
+        const q = pts[(i + 1) % pts.length], hit = (s: number) => { a = Math.min(a, s); b = Math.max(b, s); };
+        if (Math.abs(p.lat) <= W) hit(p.s);
+        for (const e of [-W, W]) if ((p.lat - e) * (q.lat - e) < 0) hit(p.s + (q.s - p.s) * (e - p.lat) / (q.lat - p.lat));
+      });
+      // stop with the nose short of it (anything past the flags: it never gets off the ground)
+      const stop = brakeAt(Math.min(Math.max(a, 0.2) - NOSE - 0.15, this.d.judged - 0.1));
+      if (a <= this.d.judged + 0.5 && b >= 0.2) at = Math.min(at, stop);
+      // the flight: low enough over it (its roof, and the jet's belly) and within a wing of its footprint
+      const top = this.floor(m.x, m.z) + TOP;
+      const near = (p: THREE.Vector3) => {
+        if (h === undefined) return Math.hypot(p.x - m.x, p.z - m.z) < R + WING;
+        const rx = p.x - m.x, rz = p.z - m.z, f = rx * Math.sin(h) + rz * Math.cos(h), l = rx * Math.cos(h) - rz * Math.sin(h);
+        return Math.hypot(Math.max(0, Math.abs(f - 0.08) - 0.64), Math.max(0, Math.abs(l) - 0.47)) < WING;
+      };
+      if (air.some(p => p.y < top && near(p))) at = Math.min(at, stop);
     }
     return at;
   }
@@ -432,9 +439,11 @@ export class JetToy implements Toy {
       if (!this.popped && this.arc >= this.marksArc.top) {
         // over the top of the loop, upside down: confetti and cheering
         this.popped = true; const p = j.g.position;
-        this.c.fx.confetti(p.x, p.y, p.z, 140); this.c.sound.say('wooo'); this.note = ['LOOP THE LOOP!', 1.4];
+        this.c.fx.confetti(p.x, p.y, p.z, 140); this.c.sound.say('wooo');
         this.watchers.forEach(f => f.play('cheer'));
       }
+      // (the words wait till it's down at the bottom again, so they don't cover the jet at the top)
+      if (!this.looped && this.arc >= this.marksArc.loopEnd - 0.6) { this.looped = true; this.note = ['🎉 LOOP THE LOOP!', 1.4]; }
       if (this.arc >= this.marksArc.win) {
         this.phase = 'show';
         this.winMsg = this.d.text?.win ?? 'WHOOSH! Loop the loop!';
@@ -461,7 +470,7 @@ export class JetToy implements Toy {
     this.failMsg = why === 'kink'
       ? this.d.text?.bump ?? 'BOING!<small>It hit a bump and nosed in. Make the runway smoother</small>'
       : this.d.text?.steep ?? 'TOO STEEP!<small>The runway goes up and down too much there. Make it flat</small>';
-    this.c.sound.say('boing'); this.c.sound.hit(0.04); this.note = [why === 'kink' ? 'BOING!' : 'WHOA!', 1.0];
+    this.c.sound.say('boing'); this.c.sound.hit(0.04); this.note = [why === 'kink' ? 'BOING!' : 'TOO STEEP!', 1.0];
     this.flagAt = { s, t: 0 };
     if (this.flag) { this.flag.position.copy(this.flagPos(s)); this.flag.scale.set(1, 0.01, 1); this.flag.visible = true; }
     const { x, z } = this.at(this.s); this.c.fx.dust(x, this.h(this.s), z, 8, 0.5);
@@ -538,7 +547,20 @@ export class JetToy implements Toy {
 
   /** lift-off: the flight from here is a smooth curve, climb, loop-the-loop, a turn, then the air show circuit */
   private takeOff() {
-    const L = this.loop, p0 = this.jet.g.position.clone(), z0 = p0.z, sx = this.dir.x, sz = this.dir.y;
+    const p0 = this.jet.g.position.clone(), { pts, ups, loopEnd, firstOrb } = this.flight(p0);
+    this.th = -0.7 + 0.35 * (pts.length - firstOrb - 1);
+    this.path = new THREE.CatmullRomCurve3(pts, false, 'centripetal'); this.path.arcLengthDivisions = 1000;
+    this.ups = new THREE.CatmullRomCurve3(ups, false, 'catmullrom', 0.5);
+    this.arcLen = this.path.getLength();
+    const lens = this.path.getLengths(1000), arcAt = (i: number) => lens[Math.round(i / (pts.length - 1) * 1000)];
+    this.marksArc = { loopEnd: arcAt(loopEnd), top: (arcAt(2) + arcAt(loopEnd)) / 2 - 0.2, rollA: arcAt(firstOrb + 1), rollB: arcAt(firstOrb + 3), win: arcAt(firstOrb + 4) };
+    this.arc = 0; this.phase = 'fly'; this.t = 0; this.looped = false;
+    this.c.sound.say('neeow'); this.note = ['✈️ TAKE OFF!', 1.2];
+    this.c.fx.dust(p0.x, p0.y, p0.z, 6, 0.5);
+  }
+  /** the flight's control points from lift-off at p0 (and which way is up at each) */
+  private flight(p0: THREE.Vector3) {
+    const L = this.loop, z0 = p0.z, sx = this.dir.x, sz = this.dir.y;
     const pts: THREE.Vector3[] = [], ups: THREE.Vector3[] = [];
     const add = (p: THREE.Vector3, up = V(0, 1, 0)) => { pts.push(p); ups.push(up); };
     add(p0);
@@ -559,15 +581,7 @@ export class JetToy implements Toy {
     // the circuit: fly past the crowd with a barrel roll, then round and round
     const firstOrb = pts.length;
     for (let th = -0.7; th < 1.45; th += 0.35) { const p = this.orbit(th); add(p, bank(p, ORB.x, ORB.z, 0.55)); }
-    this.th = -0.7 + 0.35 * (pts.length - firstOrb - 1);
-    this.path = new THREE.CatmullRomCurve3(pts, false, 'centripetal'); this.path.arcLengthDivisions = 1000;
-    this.ups = new THREE.CatmullRomCurve3(ups, false, 'catmullrom', 0.5);
-    this.arcLen = this.path.getLength();
-    const lens = this.path.getLengths(1000), arcAt = (i: number) => lens[Math.round(i / (pts.length - 1) * 1000)];
-    this.marksArc = { loopEnd: arcAt(loopEnd), top: (arcAt(2) + arcAt(loopEnd)) / 2 - 0.2, rollA: arcAt(firstOrb + 1), rollB: arcAt(firstOrb + 3), win: arcAt(firstOrb + 4) };
-    this.arc = 0; this.phase = 'fly'; this.t = 0;
-    this.c.sound.say('neeow'); this.note = ['✈️ TAKE OFF!', 1.2];
-    this.c.fx.dust(p0.x, p0.y, p0.z, 6, 0.5);
+    return { pts, ups, loopEnd, firstOrb };
   }
   private orbit(th: number) { return V(ORB.x - ORB.rx * Math.sin(th), ORB.y, ORB.z + ORB.rz * Math.cos(th)); }
 

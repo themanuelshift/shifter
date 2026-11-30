@@ -1,9 +1,12 @@
 # SHIFTER
 
-A tiny earthmoving puzzler for **GitHub Game Off 2026** (theme: **SHIFT**) by The Manuel Shift.
+A tiny sandbox toy box for **GitHub Game Off 2026** (theme: **SHIFT**) by The Manuel Shift.
 
-You start as a kid in a sandbox with a toy bulldozer. Shift sand to finish jobs, don't get swamped, earn
-**veterancy** and **Hi-Vis Patches**, and unlock bigger machines.
+You're a kid in a sandbox with a toy bulldozer and a toy digger. Every scene is a little make-believe
+emergency (aliens marching on the dollhouse, the floor is lava, a T-rex heading for the birthday cake, the
+tide coming in, a pirate ship stuck on the sand) and the only thing that can save the day is the sand you
+shift. Shape it, press **G** ("Let's see!"), and the toys play it out on what you built. If it works, hooray;
+if not, the toys show you why, and you have another go.
 
 ## Play
 ```sh
@@ -27,7 +30,8 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 | Dump truck: tip bed / honk | Shift, RMB / Space | LT / RT |
 | Switch machine (multi-machine jobs) | Tab | View / Back |
 | Popsicle sticks: build mode (Q/E rotate, click plant / pick up) | F | X (LB/RB rotate, RT plant) |
-| Race Day: lay track (Q/E pick a piece, Space lays it, Shift takes one back); race it with W / S | F, then G | X, then L3 (RT go, LT brake) |
+| Let's see! (the toys play it out; again to stop) | G | L3 |
+| Free Play: lay toy track (Q/E pick a piece, Space lays it, Shift takes one back) | F | X |
 | Restart / menu | R / Esc | Y / Start |
 
 ## How the sand works
@@ -38,32 +42,33 @@ npm run build   # static build in dist/ (upload to itch as HTML5)
 - Rocks are rigid and solid to sand. The dozer shoves them (big ones need 1st gear), the excavator lifts small/medium ones (one fills the bucket), the truck hauls them and tips them out (`src/rocks.ts`).
 - Sand landing on a parked machine raises the BURIED meter. Full = swamped.
 
-## Race Day (`src/toys/race.ts`)
-Chapter 3 of the toy box is a slot-car track. You lay it piece by piece off the start straight, like a train
-set (straights, quarter bends, a bridge), and it rests on the sand: join it up into a loop and G races it.
-The car keeps to its slot, so a bend has a speed limit (v²/R against grip), and the sand under the track
-moves it: a bend banked up on its outside edge takes a lot more, a crest throws the car out of the slot if it
-takes off, and a hill steeper than the little motor can manage stops it. Captain Sandy's ghost is his best lap
-on a flat table, so beating him means a better track than a flat one (the bonus star).
+## The toy box (`src/scenes/`, `src/toys/`, `src/chapters.ts`)
+Each scene is one file in `src/scenes/` and each kind of toy test is one file in `src/toys/` (a `Toy`: it waits
+while you build, then plays out and decides win or fail from the sand alone, never from your reflexes).
+- **Chapter 1, The Toy Dozer:** First Push, Alien Invasion!, Don't Wake the Dragon!, Mech Drop, Army Attack:
+  Cannonball Fort, Sandcastle Siege, Dolls' Pool Party, The Floor Is Lava!
+- **Chapter 2, The Toy Digger:** The Deep End, T-Rex Trap, Army Men Can't Swim, Float the Pirate Ship,
+  Dollhouse Fire!
+- **Chapter 3, Big Adventures:** Volcano!, High Tide at the Dollhouse, Board the Pirate Ship!, Strike! Alien
+  Bowling, Dollhouse Moving Day, Jet Runway
+- **Chapter 4, Free Play:** the whole sandbox, every tool, and your toys.
 
-Four scenes: The Oval, Round the Castle, River Run and the Grand Prix, a figure-eight that crosses over
-itself. A bridge that isn't over the river is a flyover: the track runs under the middle of it, and it stands on
-two solid abutments that hold the ramp sand back off the road below. Half straights line the crossing up. Each scene is staked
-out like a real site: orange-flagged survey stakes and a string line mark a layout that works (laying track
-follows them unless you pick another piece), and blue-topped grade stakes stand at the height a ramp has to reach.
+Shared toy code: `walk.ts` (an A* walker: aliens, army men and lava-hoppers find their own way over your sand,
+or can't), `fill.ts` (water finds its level: moats and tides), `water.ts` (shallow-water sim with erosion, also
+drawn as lava), `marble.ts` (cannonballs, bowling), and `props.ts` (the procedural toys: dollhouse, UFO, aliens,
+army men, pirate ship, T-rex). Chapters open as you clear the one before; the menu's judge bar opens them all.
+The older grown-up career jobs are still in the code (`src/levels.ts`): add `?grown` to the address to see them.
 
 ## Toy Shelf (`src/shelf.ts`)
-Every toy-box scene you clear puts a toy on the shelf (in the menu), and a few more come from stars, from
-beating Captain Sandy on every Race Day track and from clearing the whole box: 23 in all. Cars you race with
-on Race Day (pick one on the shelf; they all race the same). Figures come and stand on the rim of the sandbox
-to watch, and cheer when a scene works. Buildings go up on the lawn round the sandbox.
+Every toy-box scene you clear puts a toy on the shelf (in the menu), and a few more come from stars and from
+clearing the whole box. Figures come and stand on the rim of the sandbox to watch, and cheer when a scene
+works. Buildings go up on the lawn round the sandbox. Cars drive round the track you lay in Free Play.
 
 ## Free Play (`src/freeplay.ts`)
-The end of the toy box (chapter 4, open once Race Day is cleared, or with Unlock everything): the whole
-sandbox with no goal and no clock. The dozer and the toy digger (Tab), and F steps through the build tools:
-all the race track you want, 40 popsicle sticks, and every toy off your shelf to set out (Q/E pick one, click
-puts it down, right-click picks one up). Lay a loop and G races it against Captain Sandy. The sandbox is saved
-(sand, track, sticks, toys and machines) whenever you leave it and every 15 seconds; R twice clears it.
+The end of the toy box: the whole sandbox with no goal and no clock. The dozer and the toy digger (Tab), and F
+steps through the build tools: a toy car track, 40 popsicle sticks, and every toy off your shelf to set out
+(Q/E pick one, click puts it down, right-click picks one up). The sandbox is saved whenever you leave it and
+every 15 seconds; R twice clears it.
 
 ## Sound
 Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mouth noises), **small** (Backyard — little single-cylinder engines) and **big** (Job Site — diesel, turbo, air horn, reverse alarm). The shipped packs use ElevenLabs-generated recordings in `public/audio/<pack>/` (engine loops are pitch-shifted with the revs); the synth remains as a fallback for anything missing. To swap any sound for your own recording, list it in `public/audio/manifest.json` (e.g. `{"kid": ["horn", "win"]}`) and add `public/audio/kid/horn.mp3`. Events: `engine shift clunk stall plop horn slide win tip place reverse`. `node tools/audio-demo.mjs` renders a 9-second demo of each pack to `media/`.
@@ -72,8 +77,8 @@ Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mo
 The Backyard and Job Site people are Synty **Sidekick Modern Civilians**, assembled from their parts into skinned GLBs by `tools/sidekick/build_animated.py` (Blender, background mode), which also retargets ~20 clips from the Synty Base Locomotion / Idles / Emotes packs onto the Sidekick rig into one shared `sidekick_anims.glb`. `src/people.ts` gives each person a routine (stroll, watch the machine, fidget) and reactions (wave when you come close, cheer when you finish, facepalm when you stall or wreck). The GLBs live in `public/models/people/` and are **gitignored**: Synty's licence doesn't allow redistributing the raw models, so the public repo falls back to simple blocky stand-ins and the itch.io build (made from a local checkout that has the files) ships the real ones.
 
 ## Dev tools
-- `node tools/plans.mjs && npx tsx tools/bal.ts <jobId> [plan.json] [v]` — balance harness: runs a scripted strategy for any job and crew (`tools/plans/`). Pars are set to about 1.2× the bot's time.
-  Plans for race scenes end with `["track", "S"|"L"|"R"|"B"]` ops that lay the pieces; the run prints the track's report (Sandy's lap, the bot's lap, the slowest bend, the lowest crest, the steepest climb). `RACE=flat` drives flat out instead of the bot's line.
+- `npx tsx tools/bal.ts <sceneId> [plan.json] [v]` — the bot: plays a scripted plan with the real machines (`tools/plans/<id>.json`), then the toy, and prints WIN or FAIL. Every toy-box scene has a plan that wins and a `-weak` plan that should fail. In the game, any briefing can hand the controls to the same bot (Watch the bot).
+- `npx tsx tools/toysim.ts <sceneId> [carve.js]` — runs a scene's toy alone, optionally after reshaping the sand directly.
 - `npx tsx tools/realism.ts [v]` — real-world check: pushes the same stockpile with the real dozer using different techniques (slot dozing, downhill and uphill, long pushes, loading the blade by cutting) and checks the production gain or loss lands in the range real operator guides and production charts give. The guidebook teaches these, so run it after touching the dozer or the sand.
 - `npx tsx tools/exauto.ts <level> '<plan json>'` — headless excavator dig/dump autopilot.
 - `node tools/play.mjs <level> '<steps>'` — scripted keyboard/mouse play in headless Edge with screenshots.

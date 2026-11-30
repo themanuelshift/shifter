@@ -69,7 +69,7 @@ export class FloatToy implements Toy {
   private fired = [false, false]; private lidOpen = false; private flagUp = 0;
   private crabX = 0; private crabZ = 0;
   // the sand cells under her hull (solid while you build), and where the sea gave up on a fail
-  private hull: number[] = []; private hullOn = false;
+  private hull: number[] = []; private hullOn = false; private keep = new Float32Array(0); private drawWait = false;
   private gap: [number, number] | null = null; private hintT = 0;
   private dashes: THREE.Mesh[] = [];
 
@@ -85,16 +85,20 @@ export class FloatToy implements Toy {
     const t = this.c.terrain, [x0, z0] = this.d.ship, yaw = this.d.heading ?? 0, s = Math.sin(yaw), co = Math.cos(yaw);
     this.hull = [];
     for (let j = 0; j < t.n; j++) for (let i = 0; i < t.n; i++) {
-      // in her own frame: lz along her keel (bow +), lx across; narrowing to the bow
+      // in her own frame: lz along her keel (bow +), lx across. Wider than she looks, and blunt at the bow (her
+      // bowsprit): the digger only feels for solid sand out at its tracks (0.4 either side), so a slim hull or a
+      // pointy bow would slip between them
       const dx = t.wx(i) - x0, dz = t.wz(j) - z0, lz = dx * s + dz * co, lx = dx * co - dz * s;
-      if (lz > -0.56 && lz < 0.6 && Math.abs(lx) < 0.22 * Math.min(1, (0.62 - lz) / 0.3) && !t.solid[t.idx(i, j)]) this.hull.push(t.idx(i, j));
+      if (lz > -0.66 && lz < 0.78 && Math.abs(lx) < (lz < 0.62 ? 0.45 : 0.45 - (lz - 0.62) * 0.56) && !t.solid[t.idx(i, j)]) this.hull.push(t.idx(i, j));
     }
+    this.keep = new Float32Array(this.hull.length);
     this.solidHull(true);
   }
   private solidHull(on: boolean) {
     if (on === this.hullOn) return;
     this.hullOn = on;
-    for (const k of this.hull) { this.c.terrain.solid[k] = on ? 1 : 0; this.c.wallTop[k] = on ? HULL_TOP : 0; }
+    const t = this.c.terrain;
+    for (const k of this.hull) { t.solid[k] = on ? 1 : 0; this.c.wallTop[k] = on ? Math.max(HULL_TOP, t.h[k] + 0.05) : 0; }
   }
 
   // ---- the sea: everything joined to the edge and lower than the tide fills up to it ----
@@ -103,9 +107,13 @@ export class FloatToy implements Toy {
     if (this.mask.length !== N) { this.mask = new Uint8Array(N); this.prev = new Uint8Array(N); }
     this.prev.set(this.mask);
     this.level = level;
-    // the water goes under her hull, even while it's solid to the digger
+    // the water goes under her hull, even while it's solid to the digger. And her berth (the sand right round her,
+    // that you can't dig) counts as reached once your channel touches it
     const on = this.hullOn; this.solidHull(false);
+    const h = t.h, w = this.c.water.w, hull = this.hull, keep = this.keep;
+    hull.forEach((k, n) => { keep[n] = h[k]; h[k] = Math.min(h[k], level - 1e-3); });
     levelFill(this.c, edgeSeeds(t, this.d.side), level, this.mask);
+    hull.forEach((k, n) => { h[k] = keep[n]; w[k] = this.mask[k] ? Math.max(0, level - h[k]) : 0; });
     this.solidHull(on);
   }
   private depth(x: number, z: number) { return this.c.water.depthAt(x, z); }
@@ -163,6 +171,9 @@ export class FloatToy implements Toy {
 
   // ---- the props ----
   visuals(g: THREE.Group) {
+    // solid sand is drawn at whatever height it was last drawn at, so let the sandbox draw her berth once, open,
+    // and make it solid on the first frame (idle)
+    this.solidHull(false); this.drawWait = true;
     const s = pirateShip(); this.ship = s;
     this.rig = new THREE.Group(); this.tilt = new THREE.Group();
     this.rig.add(this.tilt); this.tilt.add(s.g); s.g.scale.setScalar(SC); g.add(this.rig);
@@ -279,6 +290,7 @@ export class FloatToy implements Toy {
 
   idle(dt: number) {
     this.idleT += dt; this.hintT = Math.max(0, this.hintT - dt);
+    if (this.drawWait && dt > 0) { this.drawWait = false; this.solidHull(true); }
     // low tide, drawn live 4 times a second: you can see the sea seep into your channel as you dig
     this.refill -= dt;
     if (this.refill <= 0 || this.level !== this.d.low) { this.refill = 0.25; this.fill(this.d.low); }
@@ -352,9 +364,9 @@ export class FloatToy implements Toy {
     const near = this.closest(), wet = this.wetNear(0.7);
     this.gap = wet || near.d > 50 ? null : [near.x, near.z]; this.hintT = this.gap ? HINT : 0;
     this.failMsg = wet
-      ? 'STILL STUCK!<small>Not deep enough to float. Dig under the ship, below the mark</small>'
+      ? 'STILL STUCK!<small>So close! The sea got right up to her, but there\'s still a lump of sand in the way. Dig the last bit, right up to the ship!</small>'
       : near.d < 2
-        ? 'STILL STUCK!<small>The sea came up your channel, but it stopped short. Dig it all the way to the ship, deeper than the mark on the post</small>'
+        ? 'STILL STUCK!<small>The sea came up your channel, but it stopped short. Dig along the red dots, all the way to the ship!</small>'
         : 'STILL STUCK!<small>The sea didn\'t get to the ship. Dig the channel all the way, deeper than the mark on the post</small>';
   }
 
@@ -419,7 +431,7 @@ export class FloatToy implements Toy {
   stop() {
     this.phase = 'wait'; this.t = 0; this.pt = 0; this.home();
     this.fired = [false, false]; this.lidOpen = false; this.flagUp = 0;
-    this.solidHull(true);
+    this.drawWait = false; this.solidHull(true);
     this.fill(this.d.low);
     this.fig?.pose();
     for (const c of this.coins) c.m.visible = false;

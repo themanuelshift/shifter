@@ -25,6 +25,11 @@ export interface LavaDef {
 }
 
 const RISE_T = 2.5, LAVA_FROM = 0.3, PAL_LAG = 0.6, DIP_T = 2.2, FIG_H = 0.58;
+const FAIL = "HOT HOT HOT!<small>That gap's too big to jump! Hold Space so the blade digs in, and shove more sand up where the red ring is</small>";
+/** the toy dozer's chunks, in its own frame (forward from its middle f0..f1, sideways ±s, how tall): the kids
+ *  clamber up over a parked one, tracks, hood, cab roof and blade (just for show: it's not a stepping stone) */
+const MACH: [number, number, number, number][] = [
+  [-0.52, 0.46, 0.38, 0.2], [-0.45, 0.35, 0.24, 0.39], [0.02, 0.32, 0.2, 0.48], [-0.41, 0.01, 0.23, 0.71], [0.47, 0.62, 0.45, 0.28]];
 
 /** one of the kids' action figures: a holder that the Hopper moves and turns, a pivot round his middle for
  *  leaning (superhero leaps, the toe dip), and the figure itself */
@@ -32,11 +37,14 @@ interface Kid {
   fig: Figure; hold: THREE.Group; pivot: THREE.Group; hop: Hopper; home: [number, number];
   path: WalkPath | null; st: 'go' | 'jump' | 'in' | 'stuck'; t: number;
   from: THREE.Vector3; to: THREE.Vector3; leap: boolean; air: number; squash: number;
+  /** how high he's clambered up over a parked machine (added on top of his hop), and whether he's up there */
+  lift: number; over: boolean;
 }
 
 export class LavaToy implements Toy {
   readonly goal = '🔥 Get Captain Sandy to the toy box without touching the lava';
-  readonly brief = [this.goal, 'He can jump a teeny gap, not a big one. Push sand up into stepping stones that poke out of the orange glow'];
+  readonly brief = [this.goal, 'He can jump a teeny gap, not a big one. Push sand up into stepping stones that poke out of the orange glow',
+    'Hold <kbd>Space</kbd> while you push, so the blade digs in and shoves a BIG pile (a floaty blade just skims over the heaps)'];
   failMsg = ''; winMsg = '';
   readonly focus = new THREE.Vector3();
   note: [string, number] | null = null;
@@ -54,6 +62,8 @@ export class LavaToy implements Toy {
   private sheet: THREE.Mesh | null = null;
   private lid: THREE.Group | null = null;
   private squishy: { o: THREE.Object3D; p: Rect; s: number }[] = [];
+  /** the machines parked in the sandbox when the run started (and the sand they sit on) */
+  private parked: { x: number; z: number; y: number; h?: number }[] = [];
   private ring: THREE.Mesh | null = null;
   private bubbles: { m: THREE.Mesh; t: number; life: number; r: number }[] = [];
 
@@ -66,7 +76,7 @@ export class LavaToy implements Toy {
       pivot.position.y = FIG_H * 0.45; fig.root.position.y = -FIG_H * 0.45;
       pivot.add(fig.root); hold.add(pivot);
       this.kids.push({ fig, hold, pivot, hop: new Hopper(hold, 0.24, fig), home: homes[i], path: null, st: 'go', t: 0,
-        from: new THREE.Vector3(), to: new THREE.Vector3(), leap: false, air: -1, squash: 0 });
+        from: new THREE.Vector3(), to: new THREE.Vector3(), leap: false, air: -1, squash: 0, lift: 0, over: false });
     }
   }
 
@@ -173,6 +183,26 @@ export class LavaToy implements Toy {
     k.hold.visible = true;
     k.hold.position.set(x, this.floor(x, z), z); k.hold.rotation.y = Math.atan2(gx - x, gz - z);
     k.pivot.rotation.set(0, 0, 0); k.pivot.scale.set(1, 1, 1);
+    k.lift = 0; k.over = false;
+  }
+
+  /** how high a kid at (x, z) has to be lifted to go over the top of a parked machine (0: none there). It
+   *  ramps up from just outside its footprint, so he scrambles up and over rather than popping up */
+  private overMachine(x: number, z: number) {
+    let top = -1;
+    // how high a chunk d outside it (negative: inside) lifts him: from nothing 0.06 outside to all of it 0.06 in
+    const ramp = (d: number, h: number) => { const e = Math.min(1, Math.max(0, (0.06 - d) / 0.12)); return h * e * e * (3 - 2 * e); };
+    for (const m of this.parked) {
+      const rx = x - m.x, rz = z - m.z;
+      let h = 0;
+      if (m.h === undefined) h = ramp(Math.hypot(rx, rz) - 0.6, 0.4);
+      else {
+        const f = rx * Math.sin(m.h) + rz * Math.cos(m.h), l = Math.abs(rx * Math.cos(m.h) - rz * Math.sin(m.h));
+        for (const [f0, f1, s, t] of MACH) h = Math.max(h, ramp(Math.max(f0 - f, f - f1, l - s), t));
+      }
+      if (h > 0) top = Math.max(top, m.y + h);
+    }
+    return top < 0 ? 0 : Math.max(0, top - this.floor(x, z));
   }
 
   start() {
@@ -186,6 +216,7 @@ export class LavaToy implements Toy {
       k.path = p; k.st = 'go'; k.t = 0; k.leap = false; k.air = -1; k.squash = 0;
       k.hop.go(p, RISE_T + PAL_LAG * i + (i ? 0.25 : 0));
     });
+    this.parked = (this.c.machines?.() ?? []).map(m => ({ x: m.x, z: m.z, y: this.floor(m.x, m.z), h: m.heading }));
     this.c.sound.go();
     this.c.sound.say('lava');
     this.lavaY = LAVA_FROM;
@@ -215,14 +246,15 @@ export class LavaToy implements Toy {
     }
     if (s.st === 'stuck') {
       this.dipT += dt;
-      if (this.dipT >= DIP_T) { this.failMsg = "HOT HOT HOT!<small>He can't jump that far. Push the sand into stepping stones that poke up through the lava, close together</small>"; return 'fail'; }
+      if (this.dipT >= DIP_T) { this.failMsg = FAIL; return 'fail'; }
     }
-    return this.T > 59 ? (this.failMsg = 'HOT HOT HOT!<small>Make him a path of stepping stones</small>', 'fail') : 'running';
+    return this.T > 59 ? (this.failMsg = FAIL, 'fail') : 'running';
   }
 
   /** one kid's frame: hopping along, jumping into the toy box, or stuck at the edge of the lava */
   private kid(k: Kid, dt: number) {
     const sandy = k === this.kids[0], L = this.top;
+    k.hold.position.y -= k.lift;   // (last frame's clamber over a machine: put back on below)
     if (k.st === 'go') {
       const r = k.hop.update(dt, this.c);
       // a superhero leap: up high, leaning into it with his arms out, and land with a squash
@@ -273,6 +305,12 @@ export class LavaToy implements Toy {
     // squashing on landings
     k.squash = Math.max(0, k.squash - dt * 6);
     k.pivot.scale.set(1 + k.squash * 0.1, 1 - k.squash * 0.16, 1 + k.squash * 0.1);
+    // a machine parked on his way: up and over it he goes, arms in the air (it doesn't count as a stone)
+    const q = k.hold.position;
+    k.lift = k.st === 'jump' || k.st === 'in' ? 0 : this.overMachine(q.x, q.z);
+    q.y += k.lift;
+    if (k.lift > 0.06 && !k.over) { k.over = true; if (k.st === 'go' && !k.leap) k.fig.play('cheer'); }
+    else if (k.lift < 0.02 && k.over) { k.over = false; if (k.st === 'go' && !k.leap) k.fig.pose(); }
   }
 
   /** off the step, over the side and into the toy box */
@@ -280,7 +318,7 @@ export class LavaToy implements Toy {
     const b = this.pad('toybox')!, i = this.kids.indexOf(k);
     k.st = 'jump'; k.t = 0;
     k.from.copy(k.hold.position);
-    k.to.set(b.x0 + 0.45 + (i ? 0.25 : 0), b.top - 0.27, (b.z0 + b.z1) / 2 + [0, 0.45, -0.45][i]);
+    k.to.set(b.x0 + 0.45 + (i ? 0.25 : 0), b.top - 0.22, (b.z0 + b.z1) / 2 + [0, 0.45, -0.45][i]);
     if (i === 0) { this.lidT = this.T; this.c.sound.hit(0.03); }
     k.fig.play('cheer');
   }

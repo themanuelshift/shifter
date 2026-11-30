@@ -8,7 +8,7 @@ const level: Level = {
   id: 'lava',
   title: 'The Floor Is Lava!',
   icon: '🔥',
-  blurb: "THE FLOOR IS LAVA! Captain Sandy is stuck on the couch cushion and needs to get to the toy box. He can jump a little gap, but not a big one. Push the sand heaps into stepping stones that poke up out of the lava. If it glows, it's hot!",
+  blurb: "THE FLOOR IS LAVA! Captain Sandy is stuck on the couch cushion and needs to get to the toy box. He can jump a little gap, but not a big one. Hold Space so your blade digs in, and push the sand heaps into stepping stones that poke up out of the lava. If it glows, it's hot!",
   tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 160,
   spawn: { x: -3.3, z: -3.4, heading: 0 },
   walls: frame(), goals: [],
