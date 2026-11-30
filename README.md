@@ -71,7 +71,9 @@ steps through the build tools: a toy car track, 40 popsicle sticks, and every to
 every 15 seconds; R twice clears it.
 
 ## Sound
-Three procedural packs follow the tier (`src/audio.ts`): **kid** (Sandbox — mouth noises), **small** (Backyard — little single-cylinder engines) and **big** (Job Site — diesel, turbo, air horn, reverse alarm). The shipped packs use ElevenLabs-generated recordings in `public/audio/<pack>/` (engine loops are pitch-shifted with the revs); the synth remains as a fallback for anything missing. To swap any sound for your own recording, list it in `public/audio/manifest.json` (e.g. `{"kid": ["horn", "win"]}`) and add `public/audio/kid/horn.mp3`. Events: `engine shift clunk stall plop horn slide win tip place reverse`. `node tools/audio-demo.mjs` renders a 9-second demo of each pack to `media/`.
+The toy box sounds like a kid playing: every engine "brrrm", beep, splash, crash and character voice is one of the developer's own mouth-noise recordings (159 takes in `public/audio/kid/*.m4a`, pitched up 30% at load). `src/audio.ts` plays them three ways: character lines share one "mouth" with priorities, quick noises overlap with throttles, and beds (the sea, a snoring dragon, a marching army) loop while a toy asks for them. The music is composed in code and synthesized live (`src/music.ts`); there are no music files.
+
+AI-generated sound (ElevenLabs text-to-sound-effects): the kid pack's 6 sand and pebble sounds (`slide`, `plop`, `rock`, `grind`), and the hidden grown-up mode's Backyard, Job Site and wagon packs (`public/audio/{small,big,wagon}/`). `public/audio/PROMPTS.md` lists the cues and how to add takes; `python tools/import-takes.py "<recordings folder>" --since <date>` brings new recordings in with their cue names.
 
 ## People (`src/people.ts`)
 Everyone in the toy box (Captain Sandy, the dolls, Pirate Pete, Ace the pilot, the soldiers, the figures on the
