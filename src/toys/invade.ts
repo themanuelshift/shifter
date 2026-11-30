@@ -3,7 +3,7 @@ import type { Rect } from '../levels';
 import { floorAt, solidRect, type Toy, type ToyCtx, type ToyStatus } from './index';
 import { findWalk, Hopper, Footprints, type WalkPath, type WalkRules } from './walk';
 import { levelFill } from './fill';
-import { alien, armyMan, dollhouse, ufo, plastic, UFO_HATCH, type ArmyPose, type Dollhouse, type Ufo } from './props';
+import { alien, armyMan, chalkLine, dollhouse, ufo, plastic, UFO_HATCH, type ArmyPose, type Dollhouse, type Ufo } from './props';
 
 // Alien Invasion! and Army Men Can't Swim: a little band of walkers (findWalk, walk.ts) heads for the house or
 // the castle gate. Block every way in (a sand wall too steep for teeny legs, or a moat full of water) and they
@@ -27,8 +27,11 @@ export interface InvadeDef {
   house?: Rect & { top: number; face?: number };
   /** where the saucer is parked (aliens) or the camp (army) */
   base?: [number, number];
-  /** the duck pond, held at `level` by levelFill (fill.ts) from `seed`; deeper than `deep` is a wall */
-  pond?: { seed: [number, number]; level: number; deep: number };
+  /** the duck pond, held at `level` by levelFill (fill.ts) from `seed` (and any more ponds from `more`); deeper
+   *  than `deep` is a wall. The duck swims round `seed` */
+  pond?: { seed: [number, number]; more?: [number, number][]; level: number; deep: number };
+  /** a chalk line on the sand: where to dig your moat */
+  dig?: [number, number][];
   /** no way through: they march up to the closest they can get to this instead of the goal (your moat's bank,
    *  not the far side of the pond), so you see what stopped them */
   front?: [number, number];
@@ -90,6 +93,8 @@ export class InvadeToy implements Toy {
   private duck: THREE.Group | null = null;
   private prints: Footprints | null = null;
   private puzzle: THREE.Sprite | null = null;
+  private chalk: ReturnType<typeof chalkLine> | null = null;     // where to dig the moat (relaid on the sand as you dig)
+  private chalkT = 0;
   private glass: THREE.MeshStandardMaterial | null = null;
   /** the arms and heads we wave about, and how the props posed them, to put them back */
   private rest: [THREE.Object3D, THREE.Euler][] = [];
@@ -187,6 +192,7 @@ export class InvadeToy implements Toy {
       this.flag = tanFlag(); this.flag.position.set(cx - 0.13, c.top * 1.2, (c.z0 + c.z1) / 2 + 0.12); this.flag.visible = false; g.add(this.flag);
     }
     if (d.pond) { this.duck = makeDuck(); g.add(this.duck); }
+    if (d.dig) this.chalk = chalkLine(g, t, d.dig);
     // a puzzled "?" over the leader's head
     const cv = document.createElement('canvas'); cv.width = cv.height = 64;
     const cx2 = cv.getContext('2d')!;
@@ -242,8 +248,8 @@ export class InvadeToy implements Toy {
     const p = this.d.pond; if (!p) return;
     const t = this.c.terrain;
     if (!this.seeds) {
-      // (the first fill, in setup: the pond as the scene made it, from its one seed)
-      const m = levelFill(this.c, [t.idx(Math.round(t.gi(p.seed[0])), Math.round(t.gi(p.seed[1])))], p.level);
+      // (the first fill, in setup: the ponds as the scene made them, from their seeds)
+      const m = levelFill(this.c, [p.seed, ...p.more ?? []].map(([x, z]) => t.idx(Math.round(t.gi(x)), Math.round(t.gi(z)))), p.level);
       this.seeds = [];
       for (let k = 0; k < m.length; k++) if (m[k]) this.seeds.push(k);
     }
@@ -253,6 +259,7 @@ export class InvadeToy implements Toy {
   idle(dt: number) {
     this.fillT -= dt;
     if (this.fillT <= 0) { this.fillT = 0.25; this.fill(); }
+    if ((this.chalkT -= dt) <= 0) { this.chalkT = 0.25; this.chalk?.(); }
     this.T += dt;
     this.home();
     this.lights(0.6);
@@ -289,6 +296,7 @@ export class InvadeToy implements Toy {
     const d = this.d, t = this.c.terrain;
     this.T = this.pT = 0; this.phase = 'open'; this.slips = 0; this.beat.clear(); this.over = false;
     this.prints?.clear();
+    if (this.chalk) this.chalk.mesh.visible = false;   // (the chalk's for building: it'd show through your flooded moat)
     this.parked = (this.c.machines?.() ?? []).map(m => ({ x: m.x, z: m.z, y: this.fl(m.x, m.z), h: m.heading }));
     this.home();
     // the water's where it is (army men can't wade deeper than `deep`)
@@ -355,7 +363,8 @@ export class InvadeToy implements Toy {
     if (this.T >= 1.3 && this.T - dt < 1.3) this.c.sound.say(d.who === 'aliens' ? 'wooo' : 'bugle');
     // the saucer hums where it's parked (louder flying over to fetch them); hup-two-three-four while anyone marches
     if (this.hum > 0) this.c.sound.loop('ufohum', this.hum, this.hum > 0.3 ? 1.12 : 1);
-    if (d.who === 'army' && this.phase !== 'open' && this.ws.some(w => !w.done)) this.c.sound.loop('march', 0.5);
+    // (quieter under the bugle, so its "da-da-da-DAA" stands out)
+    if (d.who === 'army' && this.phase !== 'open' && this.ws.some(w => !w.done)) this.c.sound.loop('march', this.T < 2.3 ? 0.25 : 0.5);
     // a safety net: whatever happens, it's decided inside a minute
     if (this.T > 55) return this.verdict(!p.reached);
     if (this.phase === 'open') {
@@ -622,6 +631,7 @@ export class InvadeToy implements Toy {
 
   stop() {
     this.phase = 'open'; this.pT = 0; this.chatT = 6;
+    if (this.chalk) this.chalk.mesh.visible = true;
     // (picked up partway: no half a trail left on the sand. After a result the trail stays, to show the way in)
     if (!this.over) this.prints?.clear();
     this.home();

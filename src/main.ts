@@ -25,7 +25,7 @@ import { initInput, poll, usingPad, rumble, focused, type Frame } from './input'
 import { LEVELS, Level, GRID, CELL, Wall, Rect, GRADE_LIFT, firstNeedFor } from './levels';
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind, waterSound, splash, say, fx as kidFx, loop, soundTick, hush, quiet, duckVoice,
-  cueReady, cueInfo, recorded, soundLog, soundStats, audioLoadStats, type SayOpts } from './audio';
+  cueReady, cueInfo, recorded, soundLog, soundStats, audioLoadStats, outputMeter, type SayOpts } from './audio';
 import { musicTier, musicUpdate, musicOn } from './music';
 import { initLook } from './look';
 import { RuleBook, Broken, ruleIcon } from './rules';
@@ -1933,4 +1933,4 @@ addEventListener('resize', () => {
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
   bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), levelIndex: (id: string) => LEVELS.findIndex(l => l.id === id), toy: () => toy, placer: () => placer, test: () => startTest(), watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
   state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob,
-  soundLog, soundStats, audioLoadStats, sfx: { ...sfx, say, fx: kidFx, loop, splash, hit: rockHit, ready: cueReady, recorded, cues: cueInfo, stats: audioLoadStats } };
+  soundLog, soundStats, audioLoadStats, sfx: { ...sfx, say, fx: kidFx, loop, splash, hit: rockHit, ready: cueReady, recorded, cues: cueInfo, stats: audioLoadStats, meter: outputMeter } };

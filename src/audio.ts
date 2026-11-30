@@ -12,7 +12,7 @@ type Ev = 'shift' | 'clunk' | 'stall' | 'plop' | 'horn' | 'slide' | 'win' | 'tip
 const EVS = new Set<string>(['shift', 'clunk', 'stall', 'plop', 'horn', 'slide', 'win', 'tip', 'place', 'reverse', 'engine', 'struggle', 'rock', 'grind', 'load']);
 
 let ctx: BaseAudioContext | null = null;
-let master: GainNode;
+let master: GainNode, limiter: DynamicsCompressorNode, outBus: GainNode, meter: AnalyserNode | null = null;
 let pack: Pack = 'kid';
 /** pitch shift for the kid pack's recordings (>1 = younger). Applied once at load, timing unchanged. */
 let voicePitch = 1.3;
@@ -56,7 +56,15 @@ export function attachContext(c0: BaseAudioContext) {
   kForm = [];
   // nodes from a previous context can't be reused: drop every cached loop and bus
   resetNodes();
-  master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+  // the master bus ends in a gentle limiter, so mouth noises piling up get squeezed under full scale instead of
+  // clipping. It only touches peaks over -6 dBFS (normal play stays under that); the browser's built-in make-up gain
+  // (+2.1 dB at these settings, measured with tools/sound) is taken back off, so everything else plays as loud as before
+  limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -6; limiter.knee.value = 6; limiter.ratio.value = 12; limiter.attack.value = 0.003; limiter.release.value = 0.25;
+  outBus = ctx.createGain(); outBus.gain.value = 10 ** (-2.1 / 20);
+  master = ctx.createGain(); master.gain.value = 0.5;
+  master.connect(limiter); limiter.connect(outBus); outBus.connect(ctx.destination);
+  meter = null;
   const c = ctx;
   const osc = (type: OscillatorType, f: number) => { const o = c.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
   const g0 = () => { const g = c.createGain(); g.gain.value = 0; return g; };
@@ -591,7 +599,9 @@ const SAY: Record<string, () => void> = {
   neeow: () => { voice(380, 900, 0.28, 'i', 0.2); voice(900, 330, 0.45, 'o', 0.2, 0.26); },                        // "nnneeeeow"
   byee: () => { voice(300, 340, 0.12, 'a', 0.2); voice(420, 540, 0.45, 'i', 0.2, 0.12); },                         // "bye-eee!"
   tide: () => { voice(330, 340, 0.1, 'i', 0.17); voice(300, 300, 0.1, 'u', 0.17, 0.12); voice(360, 250, 0.42, 'a', 0.22, 0.26); noise(0.7, 1300, 0.1, 'bandpass', 0.7, 0.2); }, // "here comes the TIDE" + a wave
-  bugle: () => { [0, 0.13, 0.26].forEach(d => voice(392, 392, 0.1, 'a', 0.2, d)); voice(523, 523, 0.5, 'a', 0.22, 0.39); }, // "da-da-da-DAA!"
+  // "da-da-da-DAA!" (as loud as a said line: it stands in for bugle.m4a, which came in clipped, over the march; the
+  // short "da"s louder still, or they're lost under the march's steps)
+  bugle: () => { [0, 0.13, 0.26].forEach(d => voice(392, 392, 0.1, 'a', 1.0, d)); voice(523, 523, 0.5, 'a', 0.9, 0.39); },
   pchoo: () => { noise(0.12, 2400, 0.3, 'bandpass', 1); voice(300, 170, 0.2, 'u', 0.18, 0.05); },                  // "pchoo!"
   strike: () => { voice(420, 480, 0.3, 'ae', 0.22); voice(480, 380, 0.25, 'i', 0.2, 0.28); noise(0.06, 3000, 0.2, 'highpass', 1, 0.52); }, // "STRIIIKE!"
   shh: () => noise(0.7, 4200, 0.2, 'bandpass', 0.8),                                                               // "shhhh"
@@ -787,7 +797,29 @@ export function soundTick() {
   const t = ctx.currentTime;
   loopsTick(t);
   pumpWaiting(t);
+  if (meter) readMeter();
 }
+
+// ───────── the output meter (testing): how loud the sound effects came out, after the limiter ─────────
+let meterBuf: Float32Array<ArrayBuffer> | null = null;
+const met = { peak: 0, hot: 0, reduction: 0, reads: 0 };
+function readMeter() {
+  if (!meter) return;
+  if (meterBuf?.length !== meter.fftSize) meterBuf = new Float32Array(meter.fftSize);
+  meter.getFloatTimeDomainData(meterBuf);
+  let pk = 0; for (let i = 0; i < meterBuf.length; i++) pk = Math.max(pk, Math.abs(meterBuf[i]));
+  met.peak = Math.max(met.peak, pk); if (pk >= 0.99) met.hot++;
+  met.reduction = Math.min(met.reduction, limiter.reduction); met.reads++;
+}
+/** testing: the loudest the sound effects got since the last call (0..1, after the limiter; music has its own bus),
+ *  how many frames reached full scale, and the most the limiter took off (dB). The first call switches it on */
+export function outputMeter() {
+  const r = { peak: +met.peak.toFixed(3), hotFrames: met.hot, limiterDb: +met.reduction.toFixed(2), frames: met.reads };
+  if (!meter && ctx) { meter = ctx.createAnalyser(); meter.fftSize = 2048; outBus.connect(meter); }
+  met.peak = 0; met.hot = 0; met.reduction = 0; met.reads = 0;
+  return r;
+}
+
 /** leaving a screen (or the tab): forget lines waiting for the mouth and fade every toy loop now */
 export function hush() {
   waiting.length = 0;
@@ -831,6 +863,9 @@ function play(ev: Ev, a?: number) {
 /**
  * The number crunching for one recording, self-contained (no outside names, just Math) so it can run in a worker
  * (see crunch()). In order, exactly as it always ran on the main thread:
+ * - refuse (strict: the kid's own recordings): one that came in clipped all through (more than 0.05% of its samples at
+ *   full scale: the phone's mic overloaded) is distortion, not a voice. No takes come back, so the cue plays its other
+ *   takes, or the old synth line, instead (bugle.m4a: 318 clipped samples, 0.16%, and over half of it hiss above 8 kHz);
  * - trim: cut the leading/trailing silence so voice clips land on the beat, and normalise (phone recordings come in quiet);
  * - pitch-shift by k (> 1 = younger) without changing the length: WSOLA time-stretch by k (keeps the pitch), then
  *   resample by 1/k (raises the pitch by k, restores the length). Good enough for mouth noises; first channel only;
@@ -838,9 +873,10 @@ function play(ev: Ev, a?: number) {
  * - split: several quick hits recorded in one go (stomp… stomp… stomp…) are cut apart at the silences into takes of
  *   their own, each normalised. Returns the takes (usually just the one), each a list of channels.
  */
-function crunchAudio(ch: Float32Array[], sr: number, k: number, rms: number, split: boolean): Float32Array[][] {
+function crunchAudio(ch: Float32Array[], sr: number, k: number, rms: number, split: boolean, strict = false): Float32Array[][] {
   const d = ch[0];
-  let peak = 0; for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; }
+  let peak = 0, clipped = 0; for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; if (v >= 0.99) clipped++; }
+  if (strict && clipped > d.length * 0.0005) return [];
   const th = peak * 0.04;
   let a = 0, e = d.length - 1;
   while (a < e && Math.abs(d[a]) < th) a++;
@@ -938,7 +974,7 @@ const BED_RMS: Record<string, number> = { engine: 0.2, struggle: 0.2, grind: 0.2
 /** quick hits that came in several to a file (six stomps, five hups): each hit becomes a take of its own */
 const SPLIT = new Set(['stomp', 'hup', 'crack', 'boing', 'bloop', 'eep', 'splash']);
 let loadQ: Cue[] = [], inflight = 0;
-const ls = { start: 0, manifest: 0, machines: 0, all: 0, files: 0, decoded: 0, failed: [] as string[], mainMs: 0, maxMainMs: 0, worker: false };
+const ls = { start: 0, manifest: 0, machines: 0, all: 0, files: 0, decoded: 0, failed: [] as string[], blown: [] as string[], mainMs: 0, maxMainMs: 0, worker: false };
 const allCues = () => Object.values(bank).flatMap(p => Object.values(p!));
 
 /** wanted now: fetch it straight away, or move its crunching to the front */
@@ -975,15 +1011,15 @@ function pump() { while (inflight < 3 && loadQ.length) { const c = loadQ.shift()
 
 // the crunching: a worker made from crunchAudio's own source, two clips at a time (so a wanted cue isn't stuck
 // behind a long queue in there); if workers aren't allowed or it breaks, the main thread does it in idle time
-type Crunch = { c: Cue; ch: Float32Array[]; sr: number; k: number; rms: number; split: boolean; done: (b: AudioBuffer[]) => void };
+type Crunch = { c: Cue; file: string; ch: Float32Array[]; sr: number; k: number; rms: number; split: boolean; strict: boolean; done: (b: AudioBuffer[]) => void };
 const crunchQ: Crunch[] = [], sent = new Map<number, Crunch>();
 let worker: Worker | null | undefined, sentId = 0;
 function crunch(c: Cue, file: string, b: AudioBuffer): Promise<AudioBuffer[]> {
-  const k = c.pack === 'kid' && file.endsWith('.m4a') && voicePitch !== 1 ? voicePitch : 1;
+  const own = c.pack === 'kid' && file.endsWith('.m4a'), k = own && voicePitch !== 1 ? voicePitch : 1;   // (the developer's own recordings)
   // (a pitched voice comes out of the first channel only, so that's all it needs)
   const ch = Array.from({ length: k !== 1 ? 1 : b.numberOfChannels }, (_, i) => b.getChannelData(i).slice());
   return new Promise(done => {
-    crunchQ.push({ c, ch, sr: b.sampleRate, k, rms: BED_RMS[c.name] ?? 0, split: c.pack === 'kid' && SPLIT.has(c.name), done });
+    crunchQ.push({ c, file, ch, sr: b.sampleRate, k, rms: BED_RMS[c.name] ?? 0, split: c.pack === 'kid' && SPLIT.has(c.name), strict: own, done });
     crunchQ.sort((x, y) => x.c.pri - y.c.pri);
     feed();
   });
@@ -992,7 +1028,7 @@ function cruncher(): Worker | null {
   if (worker !== undefined) return worker;
   try {
     const src = 'const crunchAudio = ' + crunchAudio.toString() + ';\n'
-      + 'onmessage = e => { const j = e.data, out = crunchAudio(j.ch, j.sr, j.k, j.rms, j.split); postMessage({ id: j.id, out }, out.flat().map(c => c.buffer)); };';
+      + 'onmessage = e => { const j = e.data, out = crunchAudio(j.ch, j.sr, j.k, j.rms, j.split, j.strict); postMessage({ id: j.id, out }, out.flat().map(c => c.buffer)); };';
     worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     worker.onmessage = e => { const j = sent.get(e.data.id); sent.delete(e.data.id); if (j) finish(j, e.data.out); };
     // broken: everything it had goes back to the front of the queue, for the main thread
@@ -1005,19 +1041,20 @@ let mainBusy = false;
 function feed() {
   const w = cruncher();
   if (w) {
-    while (crunchQ.length && sent.size < 2) { const j = crunchQ.shift()!, id = ++sentId; sent.set(id, j); w.postMessage({ id, ch: j.ch, sr: j.sr, k: j.k, rms: j.rms, split: j.split }); }
+    while (crunchQ.length && sent.size < 2) { const j = crunchQ.shift()!, id = ++sentId; sent.set(id, j); w.postMessage({ id, ch: j.ch, sr: j.sr, k: j.k, rms: j.rms, split: j.split, strict: j.strict }); }
     return;
   }
   if (mainBusy || !crunchQ.length) return;
   mainBusy = true;
   const run = () => {
     const j = crunchQ.shift();
-    if (j) { const t0 = performance.now(); finish(j, crunchAudio(j.ch, j.sr, j.k, j.rms, j.split)); const ms = performance.now() - t0; ls.mainMs += ms; ls.maxMainMs = Math.max(ls.maxMainMs, ms); }
+    if (j) { const t0 = performance.now(); finish(j, crunchAudio(j.ch, j.sr, j.k, j.rms, j.split, j.strict)); const ms = performance.now() - t0; ls.mainMs += ms; ls.maxMainMs = Math.max(ls.maxMainMs, ms); }
     mainBusy = false; feed();
   };
   if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 200 }); else setTimeout(run, 16);
 }
 function finish(j: Crunch, takes: Float32Array[][]) {
+  if (!takes.length) { ls.blown.push(j.c.pack + '/' + j.file); console.warn(`sound: ${j.c.pack}/${j.file} is clipped all through (the mic overloaded), so it isn't played: record it again, quieter`); }
   j.done(takes.map(out => {
     const b = ctx!.createBuffer(out.length, out[0].length, j.sr);
     out.forEach((c, i) => b.copyToChannel(c as Float32Array<ArrayBuffer>, i));
@@ -1059,7 +1096,7 @@ async function readManifest() {
 /** how the loading went: seconds from the first gesture, and the main-thread time it cost */
 export function audioLoadStats() {
   const s = (t: number) => (t ? +((t - ls.start) / 1000).toFixed(2) : null), all = allCues();
-  return { files: ls.files, cues: all.length, ready: all.filter(c => c.st === READY).length, decoded: ls.decoded, failed: [...ls.failed],
+  return { files: ls.files, cues: all.length, ready: all.filter(c => c.st === READY).length, decoded: ls.decoded, failed: [...ls.failed], blown: [...ls.blown],
     manifestS: s(ls.manifest), machinesReadyS: s(ls.machines), allReadyS: s(ls.all), worker: ls.worker,
     mainThreadMs: Math.round(ls.mainMs), maxMainMs: +ls.maxMainMs.toFixed(1) };
 }

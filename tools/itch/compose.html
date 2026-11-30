@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- (the sticker image, ?stbg=, must be the same size as ?bg=)
+     Lays out the itch.io cover and banner: a game moment plus the SHIFTER logo in the game's own style
+     (Bungee, --hv yellow, a hard --ink drop shadow; index.html's .logo). tools/itch/compose.mjs screenshots it.
+     ?mode=cover|banner &bg=<image> &x=<0..100 focus %> &y=<0..100 focus %> &zoom=<1 = cover-fit> &tag=<line> -->
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@800;900&display=block');
+  :root { --hv: #f2b417; --ink: #231c12; --paper: #fff6e3; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; overflow: hidden; background: #8fc7e3; }
+  #stage { position: relative; overflow: hidden; }
+  #bg { position: absolute; inset: 0; background-repeat: no-repeat; }
+  .logo { font-family: 'Bungee', sans-serif; color: var(--hv); letter-spacing: 2px; line-height: 1; margin: 0;
+    -webkit-text-stroke: 0.045em var(--ink); paint-order: stroke fill; text-shadow: 0.07em 0.07em 0 var(--ink); }
+  .tag { font-family: 'Nunito', sans-serif; font-weight: 900; color: var(--ink); background: var(--paper);
+    border: 3px solid var(--ink); border-radius: 12px; box-shadow: 4px 4px 0 var(--ink); white-space: nowrap; }
+  /* cover: logo across the top over a soft dark fade, the tag pill at the bottom */
+  .cover #fadeTop { position: absolute; left: 0; right: 0; top: 0; height: 46%; background: linear-gradient(rgba(35,28,18,.55), rgba(35,28,18,0)); }
+  .cover #fadeBot { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; background: linear-gradient(rgba(35,28,18,0), rgba(35,28,18,.45)); }
+  .cover .logo { position: absolute; left: 0; right: 0; top: 26px; text-align: center; font-size: 104px; }
+  .cover .tag { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%) rotate(-1.5deg); font-size: 23px; padding: 6px 16px 7px; }
+  /* banner: sand, the logo big on one side, the tag under it */
+  .banner #fade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(35,28,18,0) 30%, rgba(35,28,18,.18) 62%, rgba(35,28,18,.28)); }
+  .banner .box { position: absolute; right: 34px; top: 50%; transform: translateY(-50%); text-align: center; }
+  .banner .logo { font-size: 84px; }
+  .banner .tag { display: inline-block; margin-top: 14px; font-size: 19px; padding: 4px 14px 5px; transform: rotate(-1.5deg); }
+</style>
+</head>
+<body>
+<div id="stage"><div id="bg"></div><div id="sticker"></div></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const mode = q.get('mode') || 'cover', W = +(q.get('w') || (mode === 'banner' ? 960 : 630)), H = +(q.get('h') || (mode === 'banner' ? 200 : 500));
+  const stage = document.getElementById('stage'), bg = document.getElementById('bg');
+  stage.className = mode; stage.style.width = W + 'px'; stage.style.height = H + 'px';
+  const img = new Image();
+  img.onload = () => {
+    // cover-fit times zoom, centred on (x%, y%) of the source, clamped to its edges
+    const z = +(q.get('zoom') || 1), s = Math.max(W / img.width, H / img.height) * z;
+    const iw = img.width * s, ih = img.height * s;
+    const fx = +(q.get('x') ?? 50) / 100 * iw, fy = +(q.get('y') ?? 50) / 100 * ih;
+    const ox = Math.min(0, Math.max(W - iw, W / 2 - fx)), oy = Math.min(0, Math.max(H - ih, H / 2 - fy));
+    Object.assign(bg.style, { backgroundImage: `url("${img.src}")`, backgroundSize: `${iw}px ${ih}px`, backgroundPosition: `${ox}px ${oy}px` });
+    // ?st=<x%>,<y%>,<scale>,<left px>,<width px>: a second, soft-edged cut of the same image (the machine at work)
+    // laid over the base where you want it: the camera follows the machine, so it is always mid-frame otherwise
+    const st = q.get('st'), sImg = q.get('stbg') || img.src;
+    if (st) {
+      const [sx, sy, sc, sl, sw] = st.split(',').map(Number), el = document.getElementById('sticker');
+      const jw = img.width * sc, jh = img.height * sc;
+      Object.assign(el.style, { position: 'absolute', left: sl + 'px', top: 0, width: sw + 'px', height: H + 'px',
+        backgroundImage: `url("${sImg}")`, backgroundRepeat: 'no-repeat', backgroundSize: `${jw}px ${jh}px`,
+        backgroundPosition: `${sw / 2 - sx / 100 * jw}px ${H / 2 - sy / 100 * jh}px`,
+        maskImage: 'radial-gradient(closest-side, #000 62%, transparent 100%)', webkitMaskImage: 'radial-gradient(closest-side, #000 62%, transparent 100%)' });
+    }
+    window.__imgReady = true;
+  };
+  img.src = q.get('bg');
+  const tag = q.get('tag') ?? 'a sandbox full of toy adventures';
+  const logo = '<h1 class="logo">SHIFTER</h1>', tagEl = tag ? `<div class="tag">${tag}</div>` : '';
+  if (mode === 'cover') stage.insertAdjacentHTML('beforeend', `<div id="fadeTop"></div><div id="fadeBot"></div>${logo}${tagEl}`);
+  else stage.insertAdjacentHTML('beforeend', `<div id="fade"></div><div class="box">${logo}${tagEl}</div>`);
+</script>
+</body>
+</html>

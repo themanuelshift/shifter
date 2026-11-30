@@ -120,6 +120,10 @@ export const COACH: Record<string, Coaching> = {
       { kb: `Dig the pool deep, then ${k('G')}`, pad: 'Dig the pool deep, then <b>L3</b>', done: c => c.tests > 0 },
     ],
   },
+  // the army's moat: the digger's arm can hide what it's digging, so a reminder you can look from another side
+  armymoat: {
+    steps: [{ kb: `${k('Z')} ${k('X')} turn the camera (or drag with the mouse wheel held down) if the digger's in your way`, pad: "The d-pad turns the camera (◀ ▶) if the digger's in your way", done: c => c.camera, after: 12 }],
+  },
   // the T-rex pit: the same digger lesson, for anyone who skipped The Deep End
   trexpit: {
     unless: 'deepend',

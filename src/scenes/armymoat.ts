@@ -1,37 +1,49 @@
 import type { Level } from '../levels';
 import { frame, noise } from '../shape';
 
-// Army Men Can't Swim: the tan army climbs over any sand, but not through water. The duck pond already guards two
-// sides of your sandcastle; dig a moat across the dry neck by the fence and the pond pours in to finish the job.
+// Army Men Can't Swim: the tan army climbs over any sand, but not through water. Two ponds reach in from the
+// side walls, right across the sandbox, and leave one dry gap in the middle (chalked). Dig a trench across it,
+// from water to water, and both ponds pour in to finish the moat.
 
 /** how far (x, z) is outside a rectangle, 0 inside */
 const out = (x: number, z: number, x0: number, z0: number, x1: number, z1: number) => Math.hypot(Math.max(0, x0 - x, x - x1), Math.max(0, z0 - z, z - z1));
-/** the pond bed: 1 in the bands, easing to 0 over 0.3 round their edges */
+/** about how far (x, z) is outside an ellipse, 0 inside */
+const oval = (x: number, z: number, cx: number, cz: number, rx: number, rz: number) => Math.max(0, (Math.hypot((x - cx) / rx, (z - cz) / rz) - 1) * Math.min(rx, rz));
+/** the pond bed: 1 in the ponds, easing to 0 over 0.3 round their edges */
 const bed = (d: number) => d <= 0 ? 1 : d < 0.3 ? (1 + Math.cos(Math.PI * d / 0.3)) / 2 : 0;
+
+// the gap: the ponds' ends are G either side of x = 0 (the water stops about 0.14 short of that, so the dry gap is
+// about 1.4 across), and they run Z either side of z = 0
+const G = 0.85, Z = 0.55;
 
 const level: Level = {
   id: 'armymoat',
   title: "Army Men Can't Swim",
-  blurb: "The tan army is marching on your sandcastle! They're tough: they can climb over ANY sand wall. But army men can't swim. Dig a moat from the duck pond right up to the fence, so the water cuts them off.",
-  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 110, icon: '🪖',
+  blurb: "The tan army is marching on your sandcastle! They're tough: they can climb over ANY sand. But army men can't swim, and two ponds stretch right across the sandbox. There's just one dry gap in the middle. Dig a trench across it, from water to water, and the ponds pour in to cut them off.",
+  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 90, icon: '🪖',
   machine: 'excavator',
-  spawn: { x: 5.3, z: -0.3, heading: Math.PI },
-  crew: [{ kind: 'excavator', x: 5.3, z: -0.3, heading: Math.PI }],
-  walls: [...frame(), { x0: 2.6, z0: -4.8, x1: 3.8, z1: -3.6, h: 1.0, kind: 'castle' }],
+  // parked on the castle side, beside the gap and facing it: from the camera behind it you see the whole chalk line
+  // (in front of the gap its arm hid the dig, and the men lined up there), and it reaches both ends of the trench
+  spawn: { x: 0.6, z: -1.1, heading: -0.5 },
+  crew: [{ kind: 'excavator', x: 0.6, z: -1.1, heading: -0.5 }],
+  walls: [...frame(), { x0: 1.2, z0: -3.6, x1: 2.4, z1: -2.4, h: 1.0, kind: 'castle' }],
   goals: [],
-  toy: { kind: 'invade', who: 'army', from: [-4.4, 4.2], goal: [3.2, -3.3], near: 0.4, count: 5, rules: { maxSlope: 1.5, maxStep: 0.25, maxDrop: 99 },
-    pond: { seed: [2.0, -1.9], level: 0.36, deep: 0.006 }, front: [5.4, -2.7], base: [-4.4, 4.2], castle: { x0: 2.6, z0: -4.8, x1: 3.8, z1: -3.6, top: 1.0 },
+  toy: { kind: 'invade', who: 'army', from: [-3.4, 3.6], goal: [1.8, -2.1], near: 0.4, count: 5, rules: { maxSlope: 1.5, maxStep: 0.25, maxDrop: 99 },
+    pond: { seed: [-3.6, 0], more: [[3.4, 0]], level: 0.36, deep: 0.006 }, front: [0, -1.3], base: [-3.4, 3.6],
+    castle: { x0: 1.2, z0: -3.6, x1: 2.4, z1: -2.4, top: 1.0 }, dig: [[-G, 0], [G, 0]],
     text: {
-      goal: '🪖 Dig a moat so the tan army can\'t get to your castle',
+      goal: '🪖 Dig across the gap so the tan army can\'t reach your castle',
       brief: ['🪖 The tan army is marching on your sandcastle. They climb over any sand, but army men can\'t swim',
-        'The duck pond guards two sides. Dig a trench from the pond right up to the fence, deep enough to fill with water',
-        'Dump the sand somewhere else: a heap in the water makes a bridge'],
+        'Two ponds reach right across the sandbox. Dig a trench along the chalk, across the dry gap from one pond to the other, deep enough to fill with water',
+        'Dump the sand somewhere else: a heap in the water makes a bridge. <kbd>Z</kbd> <kbd>X</kbd> turn the camera if the digger\'s in your way'],
       win: 'Splash! The tan army can\'t swim. Your castle is safe!',
-      fail: 'THEY TOOK THE CASTLE!<small>They walked across a dry bit. Dig the moat all the way from the pond to the fence, deep enough to fill with water</small>',
+      fail: 'THEY TOOK THE CASTLE!<small>They found a dry way across: follow their footprints. Dig right across the gap, from pond to pond</small>',
     } },
   build: t => t.shape((x, z) => {
-    const a = bed(out(x, z, -0.6, -2.5, 4.6, -1.3)), b = bed(out(x, z, -0.6, -6.6, 0.6, -1.3));
-    return 0.5 + noise(x, z) * 0.4 - 0.26 * Math.max(a, b);
+    // the duck's pond on the west, the other on the east: each a band out from its wall with a rounder belly
+    const w = Math.max(bed(out(x, z, -6.6, -Z, -G, Z)), bed(oval(x, z, -3.6, 0.05, 1.7, 1.15)));
+    const e = Math.max(bed(out(x, z, G, -Z, 6.6, Z)), bed(oval(x, z, 3.5, -0.1, 1.5, 1.0)));
+    return 0.5 + noise(x, z) * 0.4 - 0.26 * Math.max(w, e);
   }),
 };
 export default level;
