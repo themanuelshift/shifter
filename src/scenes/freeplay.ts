@@ -4,7 +4,7 @@ import { frame, mound, noise } from '../shape';
 // The end of the toy box: no job and no clock, every tool at once, and the sandbox remembers what you built.
 // The track is the slot-car set (race.ts, from the old Race Day) in its casual mode: lay a loop and G drives your shelf car round it.
 const level: Level = {
-  id: 'freeplay', free: true,
+  id: 'freeplay', icon: '🧸', free: true,
   title: 'Free Play',
   blurb: "The whole sandbox, no job and no clock. The dozer and the toy digger (Tab swaps), as many popsicle sticks as you want, and every toy off your shelf to set out. Build anything you like, and lay a loop of track for your toy car if you fancy. The sandbox remembers what you built.",
   tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 0, sticks: 40, exactSticks: true,
