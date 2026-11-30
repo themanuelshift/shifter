@@ -291,8 +291,7 @@ export class FloatToy implements Toy {
 
   idle(dt: number) {
     this.idleT += dt; this.hintT = Math.max(0, this.hintT - dt);
-    // low tide: the waves washing on the beach while you dig, and every third scuttle the crab's "tk-tk-tk"
-    if (dt > 0) this.c.sound.loop('sea', 0.22);   // (not the game's idle(0) at the level build, under the briefing)
+    // low tide while you dig: no wave bed (a constant hiss just read as noise), only the crab's "tk-tk-tk" every third scuttle
     const k = (w: number) => Math.floor((w * 0.9 - Math.PI / 2) / Math.PI);
     if (k(this.idleT) !== k(this.idleT - dt) && k(this.idleT) % 3 === 0) this.c.sound.fx('tiktik', { gain: 0.5 });
     if (this.drawWait && dt > 0) { this.drawWait = false; this.solidHull(true); }
@@ -319,8 +318,10 @@ export class FloatToy implements Toy {
     const d = this.d, c = this.c;
     if (this.phase === 'wait') this.start();
     this.t += dt;
-    // the sea swells as the tide comes in (and stays up once it's in)
-    c.sound.loop('sea', this.phase === 'tide' ? 0.3 + 0.55 * smooth(this.t / d.rise) : 0.85);
+    // one wave swell while the tide comes in (rises and falls with it), then quiet: a short "shhh" reads as the tide,
+    // a constant one doesn't
+    const swell = this.phase === 'tide' ? Math.sin(Math.PI * Math.min(1, this.t / d.rise)) : 0;
+    if (swell > 0.02) c.sound.loop('sea', 0.6 * swell);
     if (this.t >= 0.6 && this.t - dt < 0.6) c.sound.fx('tiktik');   // the crab runs from the tide
     if (this.phase === 'tide') {
       // the tide comes in, and water finds its level: up the beach and, if it can, up your channel
