@@ -9,7 +9,7 @@ import type { Rect } from './levels';
 export type Source =
   | { kind: 'hose'; x: number; z: number; rate: number; until?: number }   // volume per second at a point (until `until` seconds in)
   | { kind: 'rain'; rate: number }                                    // depth per second everywhere
-  | { kind: 'edge'; side: Side; level: number; rise: number; from: number; to: number }   // a river/flood front holding the water surface at `level` (+rise/s) along part of one edge
+  | { kind: 'edge'; side: Side; level: number; rise: number; from: number; to: number; max?: number }   // a river/flood front holding the water surface at `level` (+rise/s, up to `max`) along part of one edge
   | { kind: 'inflow'; side: Side; rate: number; from: number; to: number };               // runoff pouring in along part of an edge, volume per second
 type Side = 'n' | 's' | 'e' | 'w';
 
@@ -65,6 +65,10 @@ export class Water {
   private soak = 0;
   active = false;
   time = 0;
+  /** what it looks like: water, or glowing lava (the volcano) that cools to a dark crust as `crust` goes 0 to 1.
+   *  reset(null) puts it back to water, so lava can't leak into the next scene */
+  tint: 'water' | 'lava' = 'water';
+  crust = 0;
   readonly mesh: THREE.Mesh;
   private geo: THREE.PlaneGeometry;
   private colors: Float32Array;
@@ -93,7 +97,7 @@ export class Water {
     this.sed.fill(0); this.vx.fill(0); this.vz.fill(0); this.eroded = 0; this.scour.fill(0); this.calm.fill(0);
     this.edgeCells = []; this.hoseCells = []; this.inflows = []; this.rain = 0; this.soak = 0; this.active = false; this.time = 0;
     this.mesh.visible = !!f;
-    if (!f) return;
+    if (!f) { this.tint = 'water'; this.crust = 0; return; }
     const t = this.t, n = t.n;
     this.soak = f.soak ?? 0;
     this.slumps = f.slumps ?? [];
@@ -222,7 +226,7 @@ export class Water {
     const t = this.t, n = t.n, w = this.w, l = t.cell, A = l * l;
     // sources
     for (const e of this.edgeCells) {
-      const lvl = e.s.level + e.s.rise * this.time;
+      const lvl = Math.min(e.s.max ?? Infinity, e.s.level + e.s.rise * this.time);
       w[e.k] = Math.max(w[e.k], lvl - t.h[e.k]);
     }
     for (const hz of [...this.hoseCells, ...this.inflows] as { ks: number[]; rate: number; until?: number }[]) {
@@ -306,10 +310,19 @@ export class Water {
   sync() {
     if (!this.mesh.visible) return;
     const pos = this.geo.attributes.position as THREE.BufferAttribute, h = this.t.h, w = this.w, c = this.colors;
+    const mat = this.mesh.material as THREE.MeshStandardMaterial, lava = this.tint === 'lava', cr = Math.min(1, Math.max(0, this.crust));
+    if (lava) { mat.emissive.setHex(0xff4a00); mat.emissiveIntensity = 0.7 * (1 - cr); } else mat.emissiveIntensity = 0;
     for (let k = 0; k < w.length; k++) {
       const d = w[k];
       pos.setY(k, d > 0.004 ? h[k] + d : h[k] - 0.02);
       const deep = Math.min(1, d / 0.25);
+      if (lava) {
+        // glowing orange, deeper red where it's thick, going dark as it cools
+        const r = 1 - 0.2 * deep, g = 0.45 - 0.25 * deep, b = 0.05;
+        c[k * 4] = r + (0.18 - r) * cr; c[k * 4 + 1] = g + (0.12 - g) * cr; c[k * 4 + 2] = b + (0.1 - b) * cr;
+        c[k * 4 + 3] = d > 0.004 ? 0.95 : 0;
+        continue;
+      }
       // water carrying sand runs muddy: you can see where a wall is being cut
       const mud = Math.min(1, this.sed[k] / 0.006);
       const r = 0.28 - deep * 0.2, g = 0.56 - deep * 0.26, b = 0.78 - deep * 0.22;

@@ -4,8 +4,9 @@ import { LEVELS } from './levels';
 import { Figure } from './people';
 
 // The Toy Shelf: the toys you collect by clearing the toy box. Every scene you clear puts one more on the shelf,
-// and a few more turn up for stars and for beating Captain Sandy. Cars you can race with on Race Day; figures
-// come and watch from the edge of the sandbox; buildings go up round it.
+// and a few more turn up for stars. Cars drive round the track you lay in Free Play; figures come and watch from
+// the edge of the sandbox; buildings go up round it. (Ids are what's in your save: a toy can be renamed, but
+// keep its id.)
 
 export type ShelfKind = 'car' | 'figure' | 'build';
 export interface ShelfToy {
@@ -23,35 +24,32 @@ const chapterStars = (n: number) => ({
   how: `⭐⭐⭐ on every chapter ${n} scene`,
   got: (s: Save) => LEVELS.filter(l => l.toy && (l.chapter ?? 1) === n).every(l => (s.levels[l.id]?.stars ?? 0) >= 3),
 });
-const RACES = ['oval', 'castlerun', 'riverrun', 'grandprix'];
-
 export const SHELF: ShelfToy[] = [
-  // cars: race with them (they all race the same: it's your track and your driving)
+  // cars: they drive round the track you lay in Free Play (they all go the same: it's your track and your driving)
   { id: 'racer', kind: 'car', icon: '🏎️', name: 'Red Racer', desc: "Captain Sandy's old slot car. Quick, red, a bit scratched.", ...start },
   { id: 'hatch', kind: 'car', icon: '🚙', name: 'Blue Hatchback', desc: 'The little battery car from your very first push.', ...clear('firstpush') },
   { id: 'monster', kind: 'car', icon: '🛻', name: 'Monster Truck', desc: 'Huge wheels. It fits in the slot. Just.', ...clear('truckjump') },
   { id: 'soapbox', kind: 'car', icon: '📦', name: 'Soapbox Racer', desc: 'A crate, four pram wheels and a lot of nerve.', ...clear('derby') },
-  { id: 'police', kind: 'car', icon: '🚓', name: 'Police Car', desc: 'Lights flashing, all the way round.', ...clear('oval') },
-  { id: 'taxi', kind: 'car', icon: '🚕', name: 'Taxi', desc: 'Round the castle, and keep the change.', ...clear('castlerun') },
-  { id: 'fire', kind: 'car', icon: '🚒', name: 'Fire Engine', desc: 'Ladder on top, in case the duck needs rescuing.', ...clear('riverrun') },
-  { id: 'gold', kind: 'car', icon: '🏆', name: 'Golden Racer', desc: 'For beating Captain Sandy on every track.', how: 'Beat Captain Sandy on every Race Day track',
-    got: s => RACES.every(id => s.levels[id]?.bonus) },
+  { id: 'police', kind: 'car', icon: '🚓', name: 'Police Car', desc: 'Lights flashing, sirens on: the aliens have landed!', ...clear('aliens') },
+  { id: 'taxi', kind: 'car', icon: '🚕', name: 'Taxi', desc: 'Got the princess home from the fort. Keep the change.', ...clear('cannon') },
+  { id: 'fire', kind: 'car', icon: '🚒', name: 'Fire Engine', desc: 'Ladder on top, for the dollhouse fire.', ...clear('veggies') },
+  { id: 'gold', kind: 'car', icon: '🏆', name: 'Golden Racer', desc: 'For three stars on every Big Adventure.', ...chapterStars(3) },
   // figures: they come and watch
   { id: 'sandy', kind: 'figure', icon: '🧑‍✈️', name: 'Captain Sandy', desc: 'Climber, racer, soapbox champion. Your best toy.', ...start },
   { id: 'doll', kind: 'figure', icon: '👸', name: 'Tea-party Doll', desc: 'Still a bit damp from the pool party.', ...clear('poolparty') },
-  { id: 'driver', kind: 'figure', icon: '👷', name: 'Engine Driver', desc: 'Drove the toy train over every bump you left.', ...clear('train') },
+  { id: 'driver', kind: 'figure', icon: '👩‍✈️', name: 'Jet Pilot', desc: 'Ace herself, straight from the air show.', ...clear('jet') },
   { id: 'courier', kind: 'figure', icon: '🧑‍🔧', name: 'Delivery Driver', desc: 'Signed for, on time, up the ramp.', ...clear('delivery') },
   { id: 'duck', kind: 'figure', icon: '🦆', name: 'Rubber Duck', desc: 'Lives in the deep end now.', ...clear('deepend') },
-  { id: 'soldier', kind: 'figure', icon: '💂', name: 'Toy Soldier', desc: 'Kept his boots dry behind your wall.', ...clear('moat') },
-  { id: 'gardener', kind: 'figure', icon: '🧑‍🌾', name: 'Gardener', desc: 'Grateful for the watered tomatoes.', ...clear('veggies') },
+  { id: 'soldier', kind: 'figure', icon: '💂', name: 'Toy Soldier', desc: 'Held the fort when the cannonballs came rolling.', ...clear('cannon') },
+  { id: 'gardener', kind: 'figure', icon: '🧑‍🌾', name: 'Gardener', desc: 'Grateful for the watered garden.', ...clear('veggies') },
   { id: 'dino', kind: 'figure', icon: '🦖', name: 'Toy T-rex', desc: 'The rarest toy in the box.', ...chapterStars(1) },
   // buildings: they go up round the sandbox
   { id: 'castle', kind: 'build', icon: '🏰', name: 'Sandcastle', desc: 'The fort from the siege, with real towers.', ...clear('siege') },
-  { id: 'flag', kind: 'build', icon: '🚩', name: 'Summit Flag', desc: 'Planted at the top of the Big Climb.', ...clear('climb') },
+  { id: 'flag', kind: 'build', icon: '🚩', name: 'Summit Flag', desc: 'Captain Sandy planted it right at the top.', ...clear('climb') },
   { id: 'garage', kind: 'build', icon: '🏠', name: 'Toy Garage', desc: 'Where the soapbox racer sleeps.', ...three('derby') },
-  { id: 'station', kind: 'build', icon: '🚉', name: 'Train Station', desc: 'Platform 1, for the sandbox express.', ...three('train') },
+  { id: 'station', kind: 'build', icon: '🗼', name: 'Control Tower', desc: 'Clear for take-off on runway one!', ...three('jet') },
   { id: 'windmill', kind: 'build', icon: '🌬️', name: 'Windmill', desc: 'Turns when the wind blows over the sandbox.', ...chapterStars(2) },
-  { id: 'stand', kind: 'build', icon: '🏟️', name: 'Grandstand', desc: 'Seats for everyone who came to watch the Grand Prix.', ...clear('grandprix') },
+  { id: 'stand', kind: 'build', icon: '🏟️', name: 'Grandstand', desc: 'Seats for everyone who came to watch the air show.', ...clear('jet') },
   { id: 'rocket', kind: 'build', icon: '🚀', name: 'Toy Rocket', desc: 'For clearing the whole toy box. To the moon!', how: 'Clear every scene in the toy box',
     got: s => LEVELS.filter(l => l.toy).every(l => !!s.levels[l.id]) },
 ];
@@ -74,7 +72,7 @@ function wheels(g: THREE.Group, r: number, w: number, x: number, z: number, out:
   }
 }
 
-/** a slot car for Race Day (front is +z). `wheels` gets its wheels, to spin them */
+/** a slot car for the Free Play track (front is +z). `wheels` gets its wheels, to spin them */
 export function carModel(id: string, spin: THREE.Mesh[] = []): THREE.Group {
   const g = new THREE.Group();
   const lowRacer = (body: number, stripe: number, metal = 0) => {
@@ -204,14 +202,17 @@ export function buildModel(id: string, spin: THREE.Object3D[] = []): THREE.Group
       break;
     }
     case 'station': {
-      const brick = mat(0xb5523b, 0.8), cream = mat(0xf4e4c1, 0.7);
-      box(g, mat(0x9a9a96, 0.9), 1.1, 0.12, 0.5, 0, 0.06, 0);
-      box(g, brick, 0.5, 0.34, 0.3, 0, 0.29, -0.08);
-      box(g, mat(0x2f6b3c, 0.6), 1.0, 0.04, 0.48, 0, 0.5, 0);
-      for (const x of [-0.45, 0.45]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.38, 6), cream); p.position.set(x, 0.31, 0.2); g.add(p); }
-      box(g, cream, 0.36, 0.08, 0.01, 0, 0.62, 0.2);
-      box(g, mat(0x2b3f55, 0.1), 0.12, 0.14, 0.01, -0.12, 0.3, 0.075);
-      box(g, mat(0x2b3f55, 0.1), 0.12, 0.14, 0.01, 0.12, 0.3, 0.075);
+      // the air show's control tower (it was the train station: same id, so old saves keep it)
+      const white = mat(0xf4f4f0, 0.6), red = mat(0xd8342c, 0.5);
+      box(g, mat(0x9a9a96, 0.9), 0.5, 0.08, 0.5, 0, 0.04, 0);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.85, 10), white); col.position.y = 0.5; g.add(col);
+      for (const y of [0.3, 0.6]) { const band = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.118, 0.05, 10), red); band.position.y = y; g.add(band); }
+      const cab = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.17, 0.2, 8), mat(0x2b9fd8, 0.1, 0.3)); cab.position.y = 1.02; g.add(cab);
+      const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.04, 8), white); roof.position.y = 1.14; g.add(roof);
+      // the radar on top goes round
+      const radar = new THREE.Group(); radar.position.y = 1.2; radar.userData.spinY = true; g.add(radar);
+      box(radar, red, 0.2, 0.05, 0.02, 0, 0.04, 0.03);
+      spin.push(radar);
       break;
     }
     case 'windmill': {
@@ -287,6 +288,6 @@ export class ShelfDisplay {
   update(dt: number) {
     this.t += dt;
     for (const f of this.figs) f.update(dt);
-    for (const s of this.spin) { if (s.type === 'Group') s.rotation.z += dt * 1.2; else s.rotation.y = Math.sin(this.t * 3) * 0.2; }
+    for (const s of this.spin) { if (s.userData.spinY) s.rotation.y += dt * 1.5; else if (s.type === 'Group') s.rotation.z += dt * 1.2; else s.rotation.y = Math.sin(this.t * 3) * 0.2; }
   }
 }

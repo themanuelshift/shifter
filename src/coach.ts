@@ -46,7 +46,13 @@ export interface CoachStep {
   page?: PageId;
 }
 
-export interface Coaching { /** coach it every time, not just until it's cleared */ always?: boolean; steps: CoachStep[] }
+export interface Coaching {
+  /** coach it every time, not just until it's cleared */
+  always?: boolean;
+  /** don't coach it once you've cleared this other scene (it teaches the same thing) */
+  unless?: string;
+  steps: CoachStep[];
+}
 
 const k = (s: string) => `<kbd>${s}</kbd>`;
 
@@ -75,13 +81,6 @@ export const COACH: Record<string, Coaching> = {
       { kb: `Build the truck a ramp right up to the river, then ${k('G')}`, pad: 'Build the truck a ramp right up to the river, then <b>L3</b>', done: c => c.tests > 0 },
     ],
   },
-  // the toy train: precision grading
-  train: {
-    steps: [
-      { kb: "The train derails on any sharp bump. Push the hump's sand into the dip, then let the blade float along the line to level it", done: () => false, after: 12, page: 'float' },
-      { kb: 'Push the spare sand off to the side of the line, not to the end of it: a heap where you stop is a bump', done: () => false, after: 12 },
-    ],
-  },
   // a long, gentle ramp: spreading in lifts, and keeping straight on slopes
   climb: {
     steps: [
@@ -99,38 +98,17 @@ export const COACH: Record<string, Coaching> = {
   // grown-up jobs with something buried or a lawn you mustn't touch
   gasline: { steps: [{ kb: "See the yellow paint? There's a gas main just under it. Over a service, let go of the blade and let it float", done: () => false, after: 12, page: 'float' }] },
   lawn: { steps: [{ kb: 'Cut only on the heap. Over the lawn, let go of the blade: it floats at track level and only skims', done: () => false, after: 12, page: 'float' }] },
-  // chapter 3: the slot-car track
-  oval: {
-    steps: [
-      { kb: `Captain Sandy's slot-car set! Press ${k('F')} to get the track pieces out`, pad: "Captain Sandy's slot-car set! Press <b>X</b> to get the track pieces out", done: c => c.building || (c.track?.laid ?? 0) > 0 },
-      { kb: `The orange stakes mark out the track. ${k('Space')} lays the next piece along them (${k('Q')} ${k('E')} would pick a different one)`, pad: 'The orange stakes mark out the track. <b>RT</b> lays the next piece along them (<b>LB</b> <b>RB</b> would pick a different one)', done: c => (c.track?.laid ?? 0) >= 3 },
-      { kb: `Follow the stakes over the jump and back round to the start. ${k('Shift')} takes the last piece back`, pad: 'Follow the stakes over the jump and back round to the start. <b>LT</b> takes the last piece back', done: c => !!c.track?.closed },
-      { kb: `Press ${k('G')} to race! ${k('W')} goes, ${k('S')} brakes. Too fast into a bend and it flies off`, pad: 'Press <b>L3</b> to race! <b>RT</b> goes, <b>LT</b> brakes. Too fast into a bend and it flies off', done: c => c.tests > 0 },
-      { kb: "You have to beat Captain Sandy to win. Shove a heap of sand up against the outside of each bend: when its flag goes green you can take it flat out", done: () => false, after: 16 },
-    ],
-  },
-  castlerun: {
-    steps: [
-      { kb: "The little car can't climb the dune. Cut it a gentle road through, on both sides of the castle: blade down, and push what you cut on out of the way", done: () => false, after: 14, page: 'cut' },
-      { kb: 'Lay the loop wide, so the bends are off the dune: a bend on a slope leans the wrong way', done: () => false, after: 12 },
-    ],
-  },
-  riverrun: {
-    steps: [
-      { kb: "The bridge stands up on legs. See the blue-topped stakes either side of it? Fill the ramps until the sand comes up to their tops: push sand right up to the bank, then stop each push a little sooner", done: () => false, after: 18, page: 'spread' },
-    ],
-  },
-  grandprix: {
-    steps: [
-      { kb: 'The stakes mark out the figure-eight: left round the castle, back up through the middle, then right round the pond and over the bridge', done: () => false, after: 16 },
-      { kb: "Fill the ramps up to the blue-topped stakes. The bridge's wooden ends hold the sand back off the road underneath: push the heaps along the track right up to them", done: () => false, after: 16, page: 'spread' },
-    ],
-  },
   // the end of the toy box
   freeplay: {
     steps: [
       { kb: `Free Play! ${k('F')} steps through your tools: track, popsicle sticks, then the toys off your shelf. ${k('F')} once more and you're driving again`, pad: 'Free Play! <b>X</b> steps through your tools: track, popsicle sticks, then the toys off your shelf', done: c => c.building, after: 14 },
-      { kb: `${k('Tab')} swaps to the toy digger. Lay a loop of track anywhere and ${k('G')} races it`, pad: '<b>View</b> swaps to the toy digger. Lay a loop of track anywhere and <b>L3</b> races it', done: () => false, after: 12 },
+      { kb: `${k('Tab')} swaps to the toy digger. Lay a loop of track anywhere and ${k('G')} drives your car round it`, pad: '<b>View</b> swaps to the toy digger. Lay a loop of track anywhere and <b>L3</b> drives your car round it', done: () => false, after: 12 },
+    ],
+  },
+  // chapter 3: both toys at once
+  volcano: {
+    steps: [
+      { kb: `${k('Tab')} swaps to the digger`, pad: '<b>View</b> swaps to the digger', done: c => c.m.kind === 'excavator', after: 14 },
     ],
   },
   // chapter 2: the toy digger
@@ -140,6 +118,16 @@ export const COACH: Record<string, Coaching> = {
       { kb: `Drive up to the fence (${k('W')}), put the ring in the pool and hold the <b>left mouse button</b> to scoop. A red ring is out of reach`, pad: 'Drive up to the fence, put the ring in the pool and hold <b>RT</b> to scoop. A red ring is out of reach', done: c => c.bucket > 0.6 },
       { kb: 'Aim outside the fence and press the <b>right mouse button</b> to dump it', pad: 'Aim outside the fence and press <b>LT</b> to dump it', done: c => c.dumps > 0 },
       { kb: `Dig the pool deep, then ${k('G')}`, pad: 'Dig the pool deep, then <b>L3</b>', done: c => c.tests > 0 },
+    ],
+  },
+  // the T-rex pit: the same digger lesson, for anyone who skipped The Deep End
+  trexpit: {
+    unless: 'deepend',
+    steps: [
+      { kb: "It's the toy digger! Move the mouse to aim its arm: the ring is where it'll dig", pad: "It's the toy digger! The <b>right stick</b> aims its arm: the ring is where it'll dig", done: c => c.aim > 0.4 },
+      { kb: 'Put the ring on the chalk line and hold the <b>left mouse button</b> to scoop. A red ring is out of reach', pad: 'Put the ring on the chalk line and hold <b>RT</b> to scoop. A red ring is out of reach', done: c => c.bucket > 0.6 },
+      { kb: 'Aim off the line and press the <b>right mouse button</b> to dump it', pad: 'Aim off the line and press <b>LT</b> to dump it', done: c => c.dumps > 0 },
+      { kb: `Dig the hole big and deep, then ${k('G')}`, pad: 'Dig the hole big and deep, then <b>L3</b>', done: c => c.tests > 0 },
     ],
   },
 };

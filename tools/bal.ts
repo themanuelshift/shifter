@@ -24,7 +24,8 @@ import { Tracked, world } from '../src/machine';
 import { LEVELS, GRID, CELL } from '../src/levels';
 import { RuleBook } from '../src/rules';
 import { Water, FloodMeter } from '../src/water';
-import { makeToy } from '../src/toys';
+import { makeToy, type ToyDef } from '../src/toys';
+import { findWalk } from '../src/toys/walk';
 
 const [id, planArg, verb] = process.argv.slice(2); (globalThis as any).DBG = verb === 'v'; (globalThis as any).RACE = process.env.RACE;
 const L = LEVELS.find(l => l.id === id)!;
@@ -45,13 +46,14 @@ for (const [x, z, r] of L.rocks ?? []) rocks.add(x, z, r);
 const sticks = new Sticks(t, wallTop); sticks.reset(L.sticks ?? 0);
 // toy scenes: the toy's own bits of the sandbox (a cup, a tower, a river) go in before anyone digs
 const noop = () => {};
+const crew: Tracked[] = [];   // (up here so the toy's machines() can see it)
 const toyWater = L.toy ? new Water(t, wallTop) : null;
-const toy = L.toy ? makeToy(L.toy, { terrain: t, wallTop, water: toyWater!, fx: new Proxy({}, { get: () => noop }) as never, sound: { hit: noop, roll: noop, splash: noop, go: noop } }) : null;
+const toy = L.toy ? makeToy(L.toy, { terrain: t, wallTop, water: toyWater!, fx: new Proxy({}, { get: () => noop }) as never, sound: { hit: noop, roll: noop, splash: noop, go: noop, say: noop }, shake: noop,
+  machines: () => crew.map(c => ({ x: c.pos.x, z: c.pos.y })) }) : null;
 toy?.setup();
 
 const solidTop = (x: number, z: number) => { const i = Math.round(t.gi(x)), j = Math.round(t.gi(z)); if (!t.inBounds(i, j)) return 2; const k = t.idx(i, j); return t.solid[k] ? wallTop[k] : null; };
 const all: Record<string, Tracked> = {};
-const crew: Tracked[] = [];
 const haulers = () => crew.filter((c): c is Truck => c instanceof Truck);
 const bedTop = (x: number, z: number) => { for (const h of haulers()) { const y = h.bedTop(x, z); if (y !== null) return y; } return null; };
 const catchLoad = (x: number, z: number, y: number, v: number) => { for (const h of haulers()) { const g = h.catchLoad(x, z, y, v); if (g > 0) return g; } return 0; };
@@ -230,6 +232,14 @@ if (toy) {
     for (let u = 0; u <= 1.0001; u += 0.04) { const x = ax + (bx - ax) * u, z = az + (bz - az) * u, k = t.idx(Math.round(t.gi(x)), Math.round(t.gi(z))); row += (t.solid[k] ? '#' + wallTop[k].toFixed(2) : t.h[k].toFixed(2)) + ' '; }
     console.log('line', row);
   }
+  if (process.env.WALK && L.toy!.kind === 'climb') {
+    // the shared walker (walk.ts) with The Big Climb's rules: it should agree with ClimbToy's own verdict
+    const d = L.toy as Extract<ToyDef, { kind: 'climb' }>, w = d.tower;
+    const c = { terrain: t, wallTop } as never, t0 = performance.now();
+    const p = findWalk(c, d.start, [(w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2], 0.3, { maxSlope: d.maxSlope, maxStep: d.maxStep });
+    const ms = performance.now() - t0, b = p.best, nx = p.next;
+    console.log(`  findWalk: reached=${p.reached} pts=${p.pts.length} leaps=${p.leap.filter(Boolean).length} best=(${b.x.toFixed(2)},${b.y.toFixed(2)},${b.z.toFixed(2)})${nx ? ` next=(${nx.x.toFixed(2)},${nx.y.toFixed(2)},${nx.z.toFixed(2)})` : ''} in ${ms.toFixed(1)} ms`);
+  }
   toy.start();
   let r = 'running', tt = 0;
   while (r === 'running' && tt < 60) { r = toy.update(1 / 60); tt += 1 / 60; for (let k = 0; k < 3; k++) t.relax(); }
@@ -239,6 +249,7 @@ if (toy) {
     console.log(rows.join(String.fromCharCode(10)));
   }
   if ((toy as any).report) console.log('  track:', (toy as any).report(), (toy as any).trace());
+  if (process.env.WALK && (toy as any).trace) console.log('  ClimbToy:', (toy as any).trace());
   console.log(`${id}: building took ${time.toFixed(0)}s, then the toy: ${r.toUpperCase()} — ${(r === 'win' ? toy.winMsg : toy.failMsg).replace(/<[^>]+>/g, ' ')} stuck=${stalls} rolled=[${rolledLog}] par=${L.par}`);
   process.exit(0);
 }

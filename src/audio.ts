@@ -260,7 +260,7 @@ let revSrc: AudioBufferSourceNode | null = null, revGain: GainNode | null = null
 const VOICE_EVS = new Set<Ev>(['shift', 'clunk', 'stall', 'horn', 'tip', 'place', 'win', 'reverse']);
 const PRIO: Partial<Record<Ev, number>> = { win: 9, stall: 6, clunk: 4, reverse: 3, place: 3, horn: 2, shift: 2, tip: 2 };
 const HOLD: Partial<Record<Ev, number>> = { reverse: 1.7, win: 99, stall: 99 };
-let cur: { ev: Ev; src: AudioBufferSourceNode; g: GainNode; minEnd: number; end: number; releasing: boolean } | null = null;
+let cur: { ev: string; prio: number; src: AudioBufferSourceNode; g: GainNode; minEnd: number; end: number; releasing: boolean } | null = null;
 
 function voiceBusy(t: number) { return !!cur && t < cur.end; }
 
@@ -272,21 +272,23 @@ function voiceStop(t: number) {
 }
 
 /** returns true if the action got the mouth */
-function voiceAction(ev: Ev, loop = false): boolean {
+function voiceAction(ev: Ev, loop = false): boolean { return voiceTake(ev, overrides[pack]?.[ev], PRIO[ev] ?? 1, loop); }
+
+/** any recorded take on the voice bus (a machine noise, or a toy's line: see say()) */
+function voiceTake(ev: string, takes: AudioBuffer[] | undefined, prio: number, loop = false): boolean {
   if (!ctx) return false;
   const t = ctx.currentTime;
   if (cur && t >= cur.end) cur = null;
   if (cur && cur.ev === ev && loop) { cur.releasing = false; return true; }   // still beeping
-  if (cur && t < cur.minEnd && (PRIO[ev] ?? 1) <= (PRIO[cur.ev] ?? 1)) return false;
-  const takes = overrides[pack]?.[ev];
+  if (cur && t < cur.minEnd && prio <= cur.prio) return false;
   const buf = takes?.length ? takes[Math.floor(Math.random() * takes.length)] : null;
   if (!buf) return false;
   voiceStop(t);
   const src = ctx.createBufferSource(); src.buffer = buf; src.loop = loop;
   const g = ctx.createGain(); g.gain.value = ev === 'reverse' ? 0.75 : 0.9;
   src.connect(g); g.connect(master); src.start(t);
-  const hold = Math.min(buf.duration, HOLD[ev] ?? 0.7);
-  cur = { ev, src, g, minEnd: t + hold, end: loop ? Infinity : t + buf.duration, releasing: false };
+  const hold = Math.min(buf.duration, HOLD[ev as Ev] ?? 0.7);
+  cur = { ev, prio, src, g, minEnd: t + hold, end: loop ? Infinity : t + buf.duration, releasing: false };
   src.onended = () => { if (cur && cur.src === src) cur = null; };
   return true;
 }
@@ -530,6 +532,41 @@ function jingle(vol: number, delay = 0) {
   [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.35, 0.15 * vol, 'triangle', delay + i * 0.12));
 }
 
+// ───────── the toys' lines (sound.say): the kid doing the voices ─────────
+// A recording wins if the manifest lists one (public/audio/kid/<line>.m4a, see PROMPTS.md); otherwise it's a few
+// pitched voice syllables, same mouth as the machine noises: cheap, short and silly.
+const SAY: Record<string, () => void> = {
+  roar: () => { voice(190, 110, 0.55, 'a', 0.3, 0, 26); noise(0.5, 380, 0.22, 'lowpass', 1, 0.02, 24); },          // "RAWWRR"
+  arrr: () => voice(250, 190, 0.55, 'a', 0.26, 0, 22),                                                             // "arrrr!"
+  lava: () => { voice(290, 300, 0.1, 'o', 0.18); voice(300, 310, 0.08, 'i', 0.16, 0.12); voice(330, 340, 0.16, 'a', 0.24, 0.24); voice(300, 220, 0.3, 'a', 0.24, 0.42); }, // "floor is LA-VA!"
+  hothot: () => { for (let i = 0; i < 3; i++) voice(440 + i * 30, 390 + i * 30, 0.1, 'o', 0.22, i * 0.15); },       // "hot hot hot!"
+  wooo: () => { voice(260, 520, 0.35, 'u', 0.2); voice(520, 300, 0.4, 'u', 0.2, 0.33, 6); },                       // "wooo-ooo" (a saucer)
+  eep: () => voice(620, 940, 0.12, 'i', 0.2),                                                                      // "eep!"
+  boing: () => { voice(200, 520, 0.08, 'o', 0.2); voice(520, 240, 0.3, 'o', 0.18, 0.08, 14); },                    // "boi-oi-oing"
+  chomp: () => { voice(270, 160, 0.13, 'o', 0.3); noise(0.08, 900, 0.4, 'bandpass', 2, 0.09); },                   // "CHOMP"
+  timber: () => { voice(300, 310, 0.12, 'i', 0.22); voice(270, 170, 0.6, 'e', 0.24, 0.15, 24); },                  // "tim-BERRR"
+  beepboop: () => { voice(540, 560, 0.1, 'i', 0.2); voice(380, 360, 0.14, 'u', 0.2, 0.14); },                      // "beep boop"
+  kaboom: () => { voice(290, 310, 0.08, 'a', 0.25); noise(0.7, 170, 0.9, 'lowpass', 1, 0.09); voice(170, 85, 0.5, 'u', 0.26, 0.1); }, // "ka-BOOM"
+  neeow: () => { voice(380, 900, 0.28, 'i', 0.2); voice(900, 330, 0.45, 'o', 0.2, 0.26); },                        // "nnneeeeow"
+  byee: () => { voice(300, 340, 0.12, 'a', 0.2); voice(420, 540, 0.45, 'i', 0.2, 0.12); },                         // "bye-eee!"
+  tide: () => { voice(330, 340, 0.1, 'i', 0.17); voice(300, 300, 0.1, 'u', 0.17, 0.12); voice(360, 250, 0.42, 'a', 0.22, 0.26); noise(0.7, 1300, 0.1, 'bandpass', 0.7, 0.2); }, // "here comes the TIDE" + a wave
+  bugle: () => { [0, 0.13, 0.26].forEach(d => voice(392, 392, 0.1, 'a', 0.2, d)); voice(523, 523, 0.5, 'a', 0.22, 0.39); }, // "da-da-da-DAA!"
+  pchoo: () => { noise(0.12, 2400, 0.3, 'bandpass', 1); voice(300, 170, 0.2, 'u', 0.18, 0.05); },                  // "pchoo!"
+  strike: () => { voice(420, 480, 0.3, 'ae', 0.22); voice(480, 380, 0.25, 'i', 0.2, 0.28); noise(0.06, 3000, 0.2, 'highpass', 1, 0.52); }, // "STRIIIKE!"
+  shh: () => noise(0.7, 4200, 0.2, 'bandpass', 0.8),                                                               // "shhhh"
+};
+const saidAt: Record<string, number> = {};
+/** a toy shouts a line: the recording if there is one (on the kid's voice bus, quite important), else the synth */
+export function say(line: string) {
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  if (now - (saidAt[line] ?? -9) < 0.25) return;   // the same line twice in a blink is one shout
+  saidAt[line] = now;
+  const takes = (overrides.kid as Record<string, AudioBuffer[]> | undefined)?.[line];
+  if (takes?.length && voiceTake('say:' + line, takes, 5)) return;
+  (SAY[line] ?? (() => voice(330, 440, 0.2, 'o', 0.2)))();                       // anything else: "ooh!"
+}
+
 const lastPlayed: Partial<Record<Ev | 'splash', number>> = {};
 const MIN_GAP: Partial<Record<Ev, number>> = { slide: 1.4, plop: 0.35, tip: 1.2, clunk: 0.15 };
 function play(ev: Ev, a?: number) {
@@ -663,4 +700,6 @@ export const sfx = {
   win: () => play('win'),
   tip: () => play('tip'),
   place: () => play('place'),
+  /** a toy's line: "roar", "arrr", "kaboom"… (see say) */
+  say: (line: string) => say(line),
 };

@@ -12,7 +12,7 @@ import { Cockpit } from './cockpit';
 import { Water, FloodMeter, type Flood } from './water';
 import { Rain } from './rain';
 import { makeToy, type Toy, type ToyCtx } from './toys';
-import { CHAPTERS, chapterOpen, toOpen } from './chapters';
+import { CHAPTERS, TOY_BOX, chapterOpen, toOpen } from './chapters';
 import { COACH, type CoachStep, type CoachCtx } from './coach';
 import { PAGES, pageOf, type PageId } from './guidebook';
 import { Autopilot, hasPlan, loadPlan } from './autopilot';
@@ -218,7 +218,9 @@ window.addEventListener('pagehide', () => saveFree());
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveFree(); });
 const toyCtx: ToyCtx = {
   terrain, wallTop, water, fx,
-  sound: { hit: e => rockHit(e), roll: r => { toyRoll = r; }, splash: sz => splash(sz), go: () => sfx.horn() },
+  sound: { hit: e => rockHit(e), roll: r => { toyRoll = r; }, splash: sz => splash(sz), go: () => sfx.horn(), say: line => sfx.say(line) },
+  shake: a => { shake = Math.max(shake, a); },
+  machines: () => crew.map(c => ({ x: c.pos.x, z: c.pos.y })),
 };
 /** garden hoses spraying on a boss job: where the nozzle is and which way it points */
 const hoseJets: { x: number; y: number; z: number; dx: number; dz: number }[] = [];
@@ -516,6 +518,7 @@ function startLevel(l: Level, brief = false) {
   rocks.clear();
   for (const [x, z, r] of l.rocks ?? []) rocks.add(x, z, r);
   marks.fill(0); prevH.set(terrain.h); fx.clear(); shake = 0;
+  water.tint = 'water'; water.crust = 0;   // the volcano's lava never follows you into the next job
   water.reset(l.boss?.flood ?? null);
   rain.clear();
   world.waterDepth = l.boss ? (x, z) => water.depthAt(x, z) : () => 0;
@@ -581,7 +584,7 @@ const freshAcc = () => ({ fwd: 0, back: 0, cutT: 0, up: false, down: false, came
 
 function coachStart(l: Level) {
   const c = COACH[l.id];
-  coach = c && (c.always || !save.levels[l.id]) ? { steps: c.steps, i: 0, t: 0, ok: 0, acc: freshAcc(), gear: crew[0].gear, full: false, shown: '' } : null;
+  coach = c && (c.always || !save.levels[l.id] && !(c.unless && save.levels[c.unless])) ? { steps: c.steps, i: 0, t: 0, ok: 0, acc: freshAcc(), gear: crew[0].gear, full: false, shown: '' } : null;
   coachDraw();
 }
 
@@ -660,7 +663,7 @@ function guideTick(dt: number, inp: Frame) {
 }
 
 /** what a shelf toy does in the game, for its card */
-function shelfUse(t: ShelfToy) { return t.kind === 'car' ? 'Race with it on Race Day.' : t.kind === 'figure' ? 'It comes and watches you play.' : 'It goes up next to the sandbox.'; }
+function shelfUse(t: ShelfToy) { return t.kind === 'car' ? "It drives round your track in Free Play." :t.kind === 'figure' ? 'It comes and watches you play.' : 'It goes up next to the sandbox.'; }
 
 /** the Toy Shelf in the menu: three shelves (cars, figures, buildings), the toys you've got and gaps for the rest */
 function shelfHtml() {
@@ -668,12 +671,12 @@ function shelfHtml() {
   const shelf = (kind: ShelfToy['kind'], head: string, note: string) => `<div class="shelfrow"><div class="shelfhead"><b>${head}</b> ${note}</div><div class="shelfitems">${
     SHELF.filter(t => t.kind === kind).map(t => has(save, t.id)
       ? `<${kind === 'car' ? `button data-car="${t.id}"` : 'div'} class="stoy ${kind === 'car' && t.id === car ? 'picked' : ''}" title="${t.desc}">
-          <span class="ic">${t.icon}</span><span class="nm">${t.name}</span>${kind === 'car' ? `<span class="tag">${t.id === car ? '🏁 racing' : 'pick'}</span>` : ''}</${kind === 'car' ? 'button' : 'div'}>`
+          <span class="ic">${t.icon}</span><span class="nm">${t.name}</span>${kind === 'car' ? `<span class="tag">${t.id === car ? '🏁 driving' : 'pick'}</span>` : ''}</${kind === 'car' ? 'button' : 'div'}>`
       : `<div class="stoy locked" title="${t.how}"><span class="ic">❔</span><span class="nm">${t.how}</span></div>`).join('')}</div></div>`;
   return `<h3>🧸 Toy Shelf <span style="font:800 13px Nunito,sans-serif;opacity:.65">${got} of ${SHELF.length} toys</span></h3>
-    <p style="margin:0 0 8px;font-size:13px">Every scene you clear puts a toy on the shelf, and stars and races win a few more.</p>
+    <p style="margin:0 0 8px;font-size:13px">Every scene you clear puts a toy on the shelf, and stars win a few more.</p>
     <div class="shelf">
-      ${shelf('car', '🏎️ Cars', 'race with one on Race Day: click to pick it')}
+      ${shelf('car', '🏎️ Cars', "they drive round Free Play's track: click to pick one")}
       ${shelf('figure', '🧍 Figures', 'they come and watch from the edge of the sandbox, and you can set them out in Free Play')}
       ${shelf('build', '🏰 Buildings', 'they go up round the sandbox, and you can set them out in Free Play')}
     </div>`;
@@ -1022,14 +1025,16 @@ function win() {
   if (skid.noseDives > 0 && crew.includes(skid)) tryAward('nose_dive');
   if (st === 3) tryAward('three_star');
   store(save);
-  const idx = LEVELS.indexOf(level);
-  const next = LEVELS.slice(idx + 1).find(l => !!l.toy === !!level!.toy);
+  // next: the toy box goes in its own order (chapters.ts) and stops at its end; the grown-up jobs go in theirs
+  const box = TOY_BOX.indexOf(level.id);
+  const next = level.toy ? (box < 0 ? undefined : LEVELS.find(l => l.id === TOY_BOX[box + 1]))
+    : LEVELS.slice(LEVELS.indexOf(level) + 1).find(l => !l.toy);
   const nextOpen = next && (next.toy ? chapterOpen(next.chapter ?? 1, LEVELS, l => !!save.levels[l.id], !!save.unlockAll) : save.unlockAll || save.xp >= next.needXp);
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">JOB DONE!</div>
     <div style="font-size:42px;margin:8px 0">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div>
     <div>${level.boss ? (worstWet < 0.2 ? 'Bone dry!' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held!') : level.toy ? `${toy?.winMsg ?? ''} Try ${tests} · <b>${fmt(time)}</b>` : `<b>${fmt(time)}</b> · par ${fmt(level.par)}`}</div>
-    <p><span class="xp">+${xp} VETERANCY</span> &nbsp; total ${save.xp}</p>
+    ${level.toy ? '' : `<p><span class="xp">+${xp} VETERANCY</span> &nbsp; total ${save.xp}</p>`}
     ${earned && stage?.money ? `<p><span class="xp" style="background:#2f7d32;color:#fff">+${fmtMoney(earned)} ${stage.money.toUpperCase()}</span> &nbsp; bank ${fmtMoney(save.cash ?? 0)}</p>` : ''}
     ${got.map(id => `<div class="patch" style="display:inline-block;margin:3px">${PATCHES[id].icon} ${PATCHES[id].name}</div>`).join('')}
     ${newToys.map(t => `<div class="newtoy"><span>${t.icon}</span><div><b>New on the Toy Shelf: ${t.name}</b><br>${t.desc} ${shelfUse(t)}</div></div>`).join('')}
@@ -1105,7 +1110,8 @@ function rollovers() {
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-const TOY_ICON: Record<string, string> = { marble: '🔮', truck: '🚙', train: '🚂', climb: '🧗', siege: '🎈', pool: '🏊', delivery: '🚚', race: '🏎️' };
+const TOY_ICON: Record<string, string> = { marble: '🔮', truck: '🚙', train: '🚂', climb: '🧗', siege: '🎈', pool: '🏊', delivery: '🚚', race: '🏎️',
+  invade: '👽', lava: '🔥', stomp: '🦖', land: '🤖', cannon: '💣', tide: '🌊', float: '🏴‍☠️', jet: '✈️' };
 const MACHINES = [
   { name: 'Toy Dozer', icon: '🚜', need: 0, note: 'Pushes. Blade cuts & grades.' },
   { name: 'Toy Excavator', icon: '🦾', need: firstNeedFor('excavator'), note: 'Digs deep, lifts over walls. Aim with the mouse / right stick.' },
@@ -1130,8 +1136,10 @@ function judgeBar() {
       <div class="chips">${chips}</div></div>`;
 }
 
-// which menu you're in: the toy box (the game) or the grown-up jobs (the older career mode)
+// which menu you're in: the toy box (the game) or the grown-up jobs (the older career mode, put away for now:
+// add ?grown to the address to get it back)
 let menuMode: 'play' | 'grown' = 'play';
+const GROWN = new URLSearchParams(location.search).has('grown');
 
 function playMenu() {
   const done = (l: Level) => !!save.levels[l.id];
@@ -1146,7 +1154,7 @@ function playMenu() {
       // the very first scene (the coached one) says so until you've cleared it
       const startHere = i === 0 && !save.levels[l.id];
       return `<button class="card ${open ? '' : 'locked'}" data-i="${i}" ${open ? '' : 'disabled'}${startHere ? ' style="border-color:var(--hv);box-shadow:4px 4px 0 var(--hv)"' : ''}>
-        <div class="tier">${TOY_ICON[l.toy!.kind]} ${(l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => CREW_ICON[c.kind]).join('')}${startHere ? ' · <b style="color:#c47f00">👉 Start here</b>' : ''}</div>
+        <div class="tier">${l.icon ?? TOY_ICON[l.toy!.kind]} ${(l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => CREW_ICON[c.kind]).join('')}${startHere ? ' · <b style="color:#c47f00">👉 Start here</b>' : ''}</div>
         <div class="t">${open ? '' : '🔒 '}${l.title}</div>
         <div class="d">${l.blurb}</div>
         <div class="s">${l.free ? '🌟 no goal, no clock' : '⭐'.repeat(st) + '☆'.repeat(3 - st)}</div></button>`;
@@ -1159,10 +1167,13 @@ function playMenu() {
       <div><h1 class="logo">SHIFTER</h1><div class="by">a tiny earthmoving puzzler by The Manuel Shift · Game Off 2026</div></div>
     </div>
     <p style="margin:6px 0 0">Shape the sandbox with your toy machines, then press <kbd>G</kbd>: <b>Let's see!</b> Your toys play it out, and the sand has to work.</p>
+    ${save.unlockAll ? `<div class="judgebar open" style="margin-top:12px"><div><b>Every chapter is open.</b> <a href="#" id="relockAll">Lock them again</a></div></div>`
+      : `<div class="judgebar" style="margin-top:12px"><div><b>Jam judge, or short on time?</b> Chapters open as you clear the one before. Skip ahead and open them all now.</div>
+      <button class="btn" id="unlockAll">🔓 Open every chapter</button></div>`}
     ${chapters}
     ${shelfHtml()}
-    <div class="judgebar" style="margin-top:18px"><div><b>When I grow up…</b> The real machines: jobs for the neighbours, apprentice work on a building site, and the floods.</div>
-      <button class="btn" id="bGrown">🏗 Grown-up jobs ▶</button></div>
+    ${GROWN ? `<div class="judgebar" style="margin-top:18px"><div><b>When I grow up…</b> The real machines: jobs for the neighbours, apprentice work on a building site, and the floods.</div>
+      <button class="btn" id="bGrown">🏗 Grown-up jobs ▶</button></div>` : ''}
     ${guideHtml()}
     <h3>Controls</h3>
     <div class="controls">
@@ -1848,5 +1859,5 @@ addEventListener('resize', () => {
 
 // debug hook for automated play-testing
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
-  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), toy: () => toy, placer: () => placer, test: () => startTest(), watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
+  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), levelIndex: (id: string) => LEVELS.findIndex(l => l.id === id), toy: () => toy, placer: () => placer, test: () => startTest(), watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
   state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob };

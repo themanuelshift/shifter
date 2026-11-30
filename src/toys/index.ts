@@ -10,13 +10,27 @@ import { SiegeToy, type SiegeDef } from './siege';
 import { PoolToy, type PoolDef } from './pool';
 import { DeliveryToy, type DeliveryDef } from './delivery';
 import { RaceToy, type RaceDef, type TrackKit } from './race';
+import { InvadeToy, type InvadeDef } from './invade';
+import { LavaToy, type LavaDef } from './lava';
+import { StompToy, type StompDef } from './stomp';
+import { LandToy, type LandDef } from './land';
+import { CannonToy, type CannonDef } from './cannon';
+import { TideToy, type TideDef } from './tide';
+import { FloatToy, type FloatDef } from './float';
+import { JetToy, type JetDef } from './jet';
 
 // Build-then-test: every "Let's see!" scene is a Toy. You shape the sand while it waits (idle), press G,
 // and it plays out on what you built (update) until it works (win) or doesn't (fail). The game owns the
 // flow (tries, picking it up, the camera, stars); each toy owns its props, its physics and its verdict.
 
 export type ToyStatus = 'running' | 'win' | 'fail';
-export type ToyDef = MarbleDef | TruckDef | TrainDef | ClimbDef | SiegeDef | PoolDef | DeliveryDef | RaceDef;
+export type ToyDef = MarbleDef | TruckDef | TrainDef | ClimbDef | SiegeDef | PoolDef | DeliveryDef | RaceDef
+  | InvadeDef | LavaDef | StompDef | LandDef | CannonDef | TideDef | FloatDef | JetDef;
+
+/** the lines a toy can shout (sound.say): a recorded public/audio/kid/<line>.m4a if the manifest lists it,
+ *  otherwise a little synth voice (audio.ts). See public/audio/PROMPTS.md */
+export type SayLine = 'roar' | 'arrr' | 'lava' | 'hothot' | 'wooo' | 'eep' | 'boing' | 'chomp' | 'timber' | 'beepboop'
+  | 'kaboom' | 'neeow' | 'byee' | 'tide' | 'bugle' | 'pchoo' | 'strike' | 'shh';
 
 export interface ToyCtx {
   terrain: Terrain;
@@ -24,14 +38,19 @@ export interface ToyCtx {
   /** the shared flood sim (water toys reset it for each run) */
   water: Water;
   fx: Particles;
-  /** the Toy Shelf car you race with (Race Day) */
+  /** the Toy Shelf car that drives round your track (Free Play) */
   car?: string;
   sound: {
     hit(energy: number): void;     // a bump, a thud
     roll(rate: number): void;      // something rolling or scraping over the sand (per frame)
     splash(size: number): void;
     go(): void;                    // "let's see!" / beep beep
+    say(line: SayLine | (string & {})): void;   // a toy shouts: "RAWR!", "arrr!", "kaboom!" (any other line: a little "ooh!")
   };
+  /** shake the camera (it takes the bigger of this and whatever shake is going already; 0.25 is a big thump) */
+  shake(a: number): void;
+  /** where your machines are parked (x, z): a toy can't see them otherwise. Not every harness has it */
+  machines?(): { x: number; z: number }[];
 }
 
 export interface Toy {
@@ -81,6 +100,14 @@ export function makeToy(def: ToyDef, c: ToyCtx): Toy {
     case 'pool': return new PoolToy(def, c);
     case 'delivery': return new DeliveryToy(def, c);
     case 'race': return new RaceToy(def, c);
+    case 'invade': return new InvadeToy(def, c);
+    case 'lava': return new LavaToy(def, c);
+    case 'stomp': return new StompToy(def, c);
+    case 'land': return new LandToy(def, c);
+    case 'cannon': return new CannonToy(def, c);
+    case 'tide': return new TideToy(def, c);
+    case 'float': return new FloatToy(def, c);
+    case 'jet': return new JetToy(def, c);
   }
 }
 

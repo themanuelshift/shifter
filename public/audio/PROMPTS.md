@@ -16,6 +16,29 @@ Sand is real sand (ElevenLabs sound effects):
 
 No TTS remains in the kid pack.
 
+### kid — the toys' lines (toy scenes call `sound.say(line)`)
+**For the developer to record** with your own mouth, like the machine noises: save each as `public/audio/kid/<line>.m4a` and add `"<line>.m4a"` to the `kid` list in manifest.json (a second take is `<line>_2.m4a`). They get the same +30% pitch shift, and play on the kid's voice bus (one mouth at a time, fairly important: priority 5). Until a line is recorded, a little synth voice (a few pitched syllables, audio.ts `SAY`) does it.
+| line | say it like | who says it |
+|---|---|---|
+| roar | "RAWWRR!" (big, growly) | the dragon waking up, Rexy, Mama T-rex |
+| arrr | "Arrrr!" (pirate) | Captain Sandbeard, Pirate Pete |
+| lava | "The floor is LAVA!" | Captain Sandy, at the start of The Floor Is Lava |
+| hothot | "Hot hot hot!" (hopping on one foot) | Captain Sandy, toe in the lava |
+| wooo | "Woooo-ooo" (spooky UFO) | the flying saucer landing and zipping off |
+| eep | "Eep!" (tiny and squeaky) | the aliens, the bowling-pin aliens, the baby dinos |
+| boing | "Boi-oi-oing!" | aliens' springy antennae, the jet bouncing |
+| chomp | "CHOMP!" | Rexy eating the birthday cake |
+| timber | "Tim-berrrr!" | MEGA MECH falling over |
+| beepboop | "Beep boop!" (robot) | MEGA MECH's countdown |
+| kaboom | "Ka-BOOM!" | the volcano erupting |
+| neeow | "Nnneeeeow!" (jet engine) | Ace's jet taking off |
+| byee | "Byeee!" (waving) | the dolls floating off in the dollhouse |
+| tide | "Here comes the tide!" | the sea coming in (pirate ship, high tide) |
+| bugle | "Da-da-da-DAA!" (a bugle call) | the tan army marching |
+| pchoo | "Pchoo!" | a toy cannon firing |
+| strike | "STRIIIKE!" | Alien Bowling |
+| shh | "Shhhh…" | don't wake the dragon |
+
 (Scrapped along the way: a sound-effects-model kid pack, and TTS engine takes — neither could make a convincing engine noise.)
 
 ## small — Backyard (compact rental gear)
