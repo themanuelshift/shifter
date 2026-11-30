@@ -58,6 +58,8 @@ export class StompToy implements Toy {
   private hops: number[] = [];
   private relay?: () => void;
   private relayT = 0;
+  /** sound: the next bit of chatter while you build, and whose turn */
+  private chatT = 5; private chatN = 0;
 
   constructor(private d: StompDef, private c: ToyCtx) {
     const dx = d.to[0] - d.from[0], dz = d.to[1] - d.from[1];
@@ -217,6 +219,12 @@ export class StompToy implements Toy {
     const k = this.clock, [x, z] = this.d.from;
     this.pose(x, this.floor(x, z), z, { pitch: Math.sin(k * 2) * 0.015, head: Math.sin(k * 0.9) * 0.08, turn: Math.sin(k * 0.6) * 0.35,
       jaw: Math.max(0, Math.sin(k * 0.8) - 0.85) * 2, tail: Math.sin(k * 1.4) * 0.25, arms: Math.sin(k * 3) * 0.3 });
+    // now and then Rexy snorts, or the party dolls squeal for cake (chatter: the machines cut it)
+    if ((this.chatT -= dt) <= 0) {
+      this.chatT = 7 + (this.chatN % 3);
+      const dolls = this.chatN++ % 2 === 1;
+      this.c.sound.say(dolls ? 'yay' : 'snort', { prio: 1, wait: 1.5, gain: dolls ? 0.7 : 1 });
+    }
   }
 
   start() {
@@ -225,7 +233,6 @@ export class StompToy implements Toy {
     this.y = this.floorOn(0);
     if (this.cake) this.cake.visible = true;
     this.place();
-    this.c.sound.go();
     this.c.sound.say('roar'); this.c.shake(0.1);
     this.figs.forEach(f => f.play('point'));
   }
@@ -247,7 +254,7 @@ export class StompToy implements Toy {
       // toes over the edge: rock, flap the tiny arms, eep
       const w = Math.sin(this.t * 22);
       this.pose(hx, this.y, hz, { pitch: 0.12 + w * 0.12, roll: Math.sin(this.t * 13) * 0.08, arms: Math.sin(this.t * 38) * 1.6, jaw: 0.35, head: -0.25, tail: -w * 0.4, legs: w * 0.15 });
-      if (this.t >= TEETER) { this.ph = 'fall'; this.t = 0; this.fallFrom = { s: this.s, y: this.y }; this.c.sound.say('wooo'); this.c.shake(0.06); }
+      if (this.t >= TEETER) { this.ph = 'fall'; this.t = 0; this.fallFrom = { s: this.s, y: this.y }; this.c.sound.say('whoa', { wait: 0.3 }); this.c.shake(0.06); }
       return 'running';
     }
     if (this.ph === 'fall') {
@@ -263,7 +270,7 @@ export class StompToy implements Toy {
         this.c.fx.clods(x + this.dir[0] * 0.3, p.floor + 0.05, z + this.dir[1] * 0.3, 40, this.dir[0], this.dir[1], 1.1);
         this.c.fx.clods(x, p.floor + 0.05, z, 25, -this.dir[0], -this.dir[1], 0.9);
         this.c.fx.dust(x, p.floor + 0.1, z, 30, 1.2);
-        this.c.shake(0.22); this.c.sound.hit(1); this.c.sound.say('boing');
+        this.c.shake(0.22); this.c.sound.hit(1); this.c.sound.fx('boom');   // KA-THOOOM (then boing, as he flops up)
       }
       return 'running';
     }
@@ -279,11 +286,15 @@ export class StompToy implements Toy {
       // (at most 1.7 along, so a pit far from the cake keeps Rexy on screen)
       const [cx, cz] = this.d.to, k = Math.min(0.45, 1.7 / Math.max(0.1, Math.hypot(cx - x, cz - z))) * Math.min(1, Math.max(0, (this.t - 0.4) / 1.2));
       this.focus.set(x + (cx - x) * k, this.h0, z + (cz - z) * k);
+      if (this.t - dt < 0.12 && this.t >= 0.12) this.c.sound.fx('boing');
       if (this.t - dt < 0.35 && this.t >= 0.35) {
         this.figs.forEach(f => f.play('cheer'));
         const cy = this.floor(cx, cz);
         this.c.fx.confetti(cx, cy + 0.36, cz, 110);
+        this.c.sound.fx('yay', { gain: 0.55 });   // (over at the cake, under Rexy's grumbling)
       }
+      // wedged in, arms waving: grumpy Rexy (once the whoa's done)
+      if (this.t - dt < 0.5 && this.t >= 0.5) this.c.sound.say('rexystuck', { wait: 1 });
       if (this.t >= STUCK) { this.winMsg = 'Gotcha! Rexy fell in the pit, and the cake is safe.'; return 'win'; }
       return 'running';
     }
@@ -292,8 +303,10 @@ export class StompToy implements Toy {
       // a digger in his way: he stamps and roars at it, and won't go on
       const w = Math.sin(this.t * 9);
       this.pose(hx, this.y + Math.max(0, w) * 0.03, hz, { pitch: -0.1, head: -0.4, jaw: 0.6 + Math.sin(this.t * 40) * 0.05, arms: Math.sin(this.t * 30) * 1.2, legs: w * 0.3, tail: Math.sin(this.t * 7) * 0.4 });
+      // stamp! each time he comes down (about every 0.7 s)
+      if (w < 0 && Math.sin((this.t - dt) * 9) >= 0) this.c.sound.fx('stomp');
       if (this.t >= 2) { this.failMsg = "RAWR!<small>Your digger was parked on his chalk line, so he stopped to roar at it! Park it off the line, then let's see</small>"; return 'fail'; }
-      if (this.t - dt < 1 && this.t >= 1) this.figs.forEach(f => f.play('headshake'));
+      if (this.t - dt < 1 && this.t >= 1) { this.figs.forEach(f => f.play('headshake')); this.c.sound.say('nope', { wait: 0.8 }); }
     }
     return 'running';
   }
@@ -316,7 +329,7 @@ export class StompToy implements Toy {
       this.steps = n;
       const side = n % 2 ? 1 : -1, [fx, fz] = this.at(this.s + 0.15, side * 0.12);
       this.c.fx.dust(fx, this.floor(fx, fz) + 0.02, fz, 7, 0.5);
-      this.c.shake(0.04); this.c.sound.hit(0.35);
+      this.c.shake(0.04); this.c.sound.fx('stomp', { gain: 0.8 });
     }
     if (this.s >= end) {
       this.t = 0;
@@ -345,15 +358,18 @@ export class StompToy implements Toy {
         this.c.fx.spawn({ x: cx, y: cy, z: cz, vx: Math.cos(a) * sp, vy: 1.5 + Math.random() * 2.2, vz: Math.sin(a) * sp, size: 0.025 + Math.random() * 0.03,
           life: 1.6 + Math.random(), gravity: 4, drag: 1, grow: 0, ground: true, color: k % 3 ? 0xff8fbf : k % 2 ? 0xfff4f8 : 0xe0213a });
       }
-      this.c.sound.say('chomp'); this.c.shake(0.15); this.c.sound.hit(0.6);
+      this.c.sound.say('chomp'); this.c.sound.fx('splat'); this.c.shake(0.15); this.c.sound.hit(0.6);
     }
+    // then he chews away happily, while the party dolls facepalm (and a beat later their "oh no", the high take, under him)
+    if (tt - dt < 0.9 && tt >= 0.9) this.c.sound.say('nomnom', { wait: 0.4 });
     if (tt - dt < 0.95 && tt >= 0.95) this.figs.forEach(f => f.play('facepalm'));
+    if (tt - dt < 1.35 && tt >= 1.35) this.c.sound.fx('ohno', { take: 1, gain: 0.6 });
     if (tt >= CHOMP) { this.failMsg = `CHOMP!<small>${this.why}</small>`; return 'fail'; }
     return 'running';
   }
 
   stop() {
-    this.ph = 'wait'; this.t = 0; this.s = 0;
+    this.ph = 'wait'; this.t = 0; this.s = 0; this.chatT = 6;
     if (this.cake) this.cake.visible = true;
     for (const f of this.figs) f.pose();
     this.idle(0);

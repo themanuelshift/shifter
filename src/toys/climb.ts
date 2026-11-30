@@ -45,8 +45,10 @@ export class ClimbToy implements Toy {
   private lid: THREE.Object3D | null = null;
   private plank: THREE.Object3D | null = null;
   private sail: THREE.Object3D | null = null;
-  private idleT = 0;
+  private idleT = 0; private ahoyAt = 0; private ahoyN = 0;
   private said = false;
+  /** Pete's "Arrr, NO! Me ship!" as Captain Sandy climbs aboard (said once a run) */
+  private boo = false;
 
   constructor(private d: ClimbDef, private c: ToyCtx) {
     this.fig = new Figure(2, 0.55, 0x2e7d32);
@@ -280,7 +282,14 @@ export class ClimbToy implements Toy {
     const was = this.idleT; this.idleT += dt;
     const h = this.peteHome(), pr = this.pete.root;
     pr.position.copy(h); pr.rotation.set(0, -Math.PI / 2 + 0.5, Math.sin(this.idleT * 2.2) * 0.04);
-    if (Math.floor(was / 4) !== Math.floor(this.idleT / 4) || was === 0) this.pete.play('wave');
+    if (Math.floor(was / 4) !== Math.floor(this.idleT / 4) || was === 0) {
+      this.pete.play('wave');
+      // every other wave (8 s apart), then less often the longer the build goes on (16, then 24 s): "Arrr! Nobody
+      // boards me ship!"
+      if (Math.floor(this.idleT / 4) % 2 === 1 && this.idleT >= this.ahoyAt) {
+        this.c.sound.say('ahoy', { prio: 1 }); this.ahoyAt = this.idleT + 7 + 4 * Math.min(4, this.ahoyN++);
+      }
+    }
     if (was % 4 < 2.6 && this.idleT % 4 >= 2.6) this.pete.play('idle');
     this.pete.update(dt);
     this.wave();
@@ -299,9 +308,8 @@ export class ClimbToy implements Toy {
   start() {
     this.fig.pose();
     this.findPath();
-    this.i = 0; this.hopT = 0; this.phase = 'go'; this.phaseT = 0; this.said = false;
+    this.i = 0; this.hopT = 0; this.phase = 'go'; this.phaseT = 0; this.said = this.boo = false;
     this.pete?.play('point');
-    this.c.sound.go();
   }
 
   /** A* over a coarse grid: he can walk anywhere he can climb, hop up small steps, and jump down a fair way */
@@ -366,7 +374,8 @@ export class ClimbToy implements Toy {
       if (this.ship) { this.carryFlag(); this.peteWatch(dt); }
       if (this.i >= this.path.length - 1) {
         this.phaseT = 0;
-        if (this.reached) { this.phase = 'cheer'; this.fig.play('cheer'); this.c.sound.go(); }
+        // (on the ship the flag's "ta-da" is the cheer: a horn now would only be cut off)
+        if (this.reached) { this.phase = 'cheer'; this.fig.play('cheer'); if (!this.ship) this.c.sound.go(); }
         else { this.phase = 'slip'; }
         return 'running';
       }
@@ -375,7 +384,13 @@ export class ClimbToy implements Toy {
       r.position.lerpVectors(a, b, u);
       r.position.y += Math.sin(u * Math.PI) * 0.09 + Math.max(0, b.y - a.y) * Math.sin(u * Math.PI) * 0.6;
       r.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-      if (u >= 1) { this.i++; this.hopT = 0; this.c.sound.hit(0.004); }
+      if (u >= 1) {
+        this.i++; this.hopT = 0; this.c.sound.hit(0.004);
+        // "hup!" on the hops up a slope (not every hop: one every half second or so)
+        if (b.y - a.y > 0.02) this.c.sound.fx('hup', { gain: 0.6, gap: 0.5 });
+      }
+      // Pete sees him coming, about three seconds out: "Arrr, NO! Me ship!" (well after "let's see")
+      if (this.ship && this.reached && !this.boo && this.i >= 6 && (this.path.length - 1 - this.i) * HOP_T <= 3.1) { this.boo = true; this.c.sound.say('arrrno'); }
       return 'running';
     }
     this.phaseT += dt;
@@ -422,11 +437,13 @@ export class ClimbToy implements Toy {
     const fx = r.position.x + Math.sin(r.rotation.y) * 0.1, fz = r.position.z + Math.cos(r.rotation.y) * 0.1;
     const up = Math.min(1, T / 0.35);
     this.flag.position.set(fx, w.top, fz); this.flag.rotation.set(0, Math.PI / 4, (1 - up) * 1.2, 'YXZ');
-    if (T >= 0.35 && T - dt < 0.35) { this.c.fx.confetti(fx, w.top + 0.7, fz, 100); this.c.sound.say('wooo'); this.c.shake(0.04); }
-    // down comes Pete's skull flag
+    // (ta-da cuts in over Pete's grumbling, if he's still at it)
+    if (T >= 0.35 && T - dt < 0.35) { this.c.fx.confetti(fx, w.top + 0.7, fz, 100); this.c.sound.say('tada', { prio: 6 }); this.c.shake(0.04); }
+    // down comes Pete's skull flag (and a sad trombone once it's down)
     if (this.pennant) this.pennant.position.y = 2.69 - Math.min(1, Math.max(0, (T - 0.5) / 1.2)) * 1.25;
+    if (T >= 1.75 && T - dt < 1.75) this.c.sound.fx('wahwah', { gain: 0.6 });
     if (this.lid) this.lid.rotation.x = -Math.min(1.6, Math.max(0, (T - 0.8) * 3));
-    if (T >= 1.0 && T - dt < 1.0) { const ch = this.lid?.getWorldPosition(new THREE.Vector3()); if (ch) this.c.fx.confetti(ch.x, ch.y + 0.15, ch.z, 50); }
+    if (T >= 1.0 && T - dt < 1.0) { const ch = this.lid?.getWorldPosition(new THREE.Vector3()); if (ch) this.c.fx.confetti(ch.x, ch.y + 0.15, ch.z, 50); this.c.sound.fx('kaching', { gain: 0.7 }); }
     if (!p) { if (T > 2.2) { this.winMsg = this.d.text?.win ?? 'Captain Sandy took the ship!'; return 'win'; } return 'running'; }
     const pr = p.root, h = this.peteHome(), pl = this.plank!, px = pl.position.x, pz0 = pl.position.z, pz1 = pz0 + 0.55;
     const land = new THREE.Vector3(px, 0, pz1 + 0.42); land.y = this.floor(land.x, land.z);
@@ -442,17 +459,21 @@ export class ClimbToy implements Toy {
       pr.position.set(x, w.top + Math.abs(Math.sin(u * Math.PI * 6)) * 0.02 - (b2 > 0 ? b2 * 0.05 : 0), z);
       pr.rotation.set(0, b2 > 0 ? 0 : Math.atan2(px - h.x, pz0 - h.z), 0);
       pl.rotation.x = b2 * 0.09;
+      // the plank creaks as it bends under him
+      if (T >= 1.45 && T - dt < 1.45) this.c.sound.fx('creak', { gain: 0.45 });
       this.focus.lerp(pr.position, Math.min(1, (T - 0.9) * 1.6));
     } else if (T < 2.6) {
       // boing: off the end of the plank, into the sand
-      if (T - dt < 2.1) { this.c.sound.say('wooo'); p.play('cheer'); }
+      if (T - dt < 2.1) { this.c.sound.say('whoa'); p.play('cheer'); }
       const u = (T - 2.1) / 0.5, a = new THREE.Vector3(px, w.top - 0.05, pz1 - 0.06);
       pr.position.lerpVectors(a, land, u); pr.position.y += Math.sin(u * Math.PI) * 0.28;
       pr.rotation.set(-u * 0.5, 0, 0);
       pl.rotation.x = Math.max(0, 0.09 - u * 0.4) - Math.sin(u * Math.PI * 3) * 0.05 * (1 - u);
       this.focus.copy(pr.position);
     } else {
-      if (T - dt < 2.6) { this.c.fx.dust(land.x, land.y + 0.02, land.z, 14, 0.7); this.c.sound.hit(0.03); this.c.shake(0.08); p.play('facepalm'); this.fig.play('cheer'); }
+      // OOF (cutting off the "whoa"), and the plank boings on behind him
+      if (T - dt < 2.6) { this.c.fx.dust(land.x, land.y + 0.02, land.z, 14, 0.7); this.c.sound.hit(0.03); this.c.sound.say('oof', { prio: 5.5 }); this.c.shake(0.08); p.play('facepalm'); this.fig.play('cheer'); }
+      if (T >= 2.72 && T - dt < 2.72) this.c.sound.fx('boing', { gain: 0.6 });
       pr.position.copy(land); pr.rotation.set(0, 0.6, 0);
       pl.rotation.x = Math.sin((T - 2.6) * 18) * 0.04 * Math.max(0, 1 - (T - 2.6) * 1.5);
       this.focus.lerp(pr.position, 0.5);
@@ -468,7 +489,7 @@ export class ClimbToy implements Toy {
     if (this.pennant) this.pennant.position.y = 2.69;
     if (this.lid) this.lid.rotation.x = 0;
     if (this.plank) this.plank.rotation.x = 0;
-    this.idleT = 0;
+    this.idleT = 0; this.ahoyAt = 0; this.ahoyN = 0;
   }
   trace() { const l = this.path[this.path.length - 1]; return `reached=${this.reached} pathLen=${this.path.length} end=(${l?.x.toFixed(2)},${l?.y.toFixed(2)},${l?.z.toFixed(2)}) phase=${this.phase}`; }
 }

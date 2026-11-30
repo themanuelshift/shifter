@@ -132,6 +132,8 @@ export class LandToy implements Toy {
   private popped = 0;
   private glowT = 0;
   private bump = 0;            // the machine he lands on: how high its roof is
+  private heard = new Set<string>(); private downAt = 0;   // the sound beats already heard this run, when he hit the sand
+  private green: boolean[] = []; private redT = [0, 0];   // the footprints while you build (for their "ding!")
   // visuals (none headless)
   private mech: Mech | null = null;
   private prints: { m: THREE.Mesh; mat: THREE.MeshBasicMaterial }[] = [];
@@ -208,9 +210,9 @@ export class LandToy implements Toy {
     this.home();
   }
 
-  /** lay the footprints on the sand and colour them (4 times a second) */
+  /** lay the footprints on the sand and colour them (4 times a second); which ones are green */
   private drape() {
-    if (!this.mech) return;
+    if (!this.mech) return null;
     const t = this.c.terrain, ok = this.glows();
     this.prints.forEach(({ m, mat }, i) => {
       const [x, z] = this.d.feet[i], pos = m.geometry.attributes.position as THREE.BufferAttribute;
@@ -220,7 +222,19 @@ export class LandToy implements Toy {
       mat.color.set(ok[i] ? 0x3bff6a : 0xff3b3b);
     });
     this.relay?.();
+    return ok;
   }
+  /** a footprint you've just got flat goes green: "ding!" (higher when they're both green). It has to have been red
+   *  a moment first, so one flickering on the edge doesn't ding away */
+  private chime(ok: boolean[]) {
+    ok.forEach((g, i) => {
+      if (g && !this.green[i] && this.redT[i] >= 0.75) this.c.sound.fx('ding', { take: ok.every(Boolean) ? 2 : 1, gain: 0.7 });
+      this.redT[i] = g ? 0 : this.redT[i] + 0.25;
+    });
+    this.green = ok;
+  }
+  /** true the first time this run: a sound beat that only goes off once */
+  private once(k: string) { if (this.heard.has(k)) return false; this.heard.add(k); return true; }
 
   /** the mech parked out of sight up in space, the fans standing by the ring */
   private home() {
@@ -238,7 +252,7 @@ export class LandToy implements Toy {
 
   idle(dt: number) {
     this.glowT -= dt;
-    if (this.glowT <= 0) { this.glowT = 0.25; this.drape(); }
+    if (this.glowT <= 0) { this.glowT = 0.25; const ok = this.drape(); if (ok) this.chime(ok); }
     if (this.mech && this.T !== 0) { this.T = 0; this.home(); this.sandy.pose(); this.doll.pose(); }
     if (this.mech) { const pulse = 0.8 + Math.sin(performance.now() * 0.006) * 0.15; for (const p of this.prints) p.mat.opacity = pulse; }
     for (const [f] of this.fans) f.update(dt);
@@ -272,7 +286,7 @@ export class LandToy implements Toy {
     this.pivot.set(cx + ux * (Math.abs(b[0] - a[0]) / 2 + fw / 2), this.landY + this.bump, cz + uz * fl / 2);
     this.focus.set(rx, this.landY + 0.7, rz);
     this.drape();
-    this.c.sound.go();
+    this.heard.clear();
   }
 
   update(dt: number): ToyStatus {
@@ -282,10 +296,14 @@ export class LandToy implements Toy {
     // 3, 2, 1… and a glint up in the sky
     if (this.beeps < 3 && T >= COUNT + this.beeps * 0.5) {
       this.note = [['3…', '2…', '1…'][this.beeps], 0.5];
-      if (!this.beeps) this.c.sound.say('beepboop'); else this.c.sound.hit(0.006);
+      // "Beep boop!" (it waits for "Let's see!" to finish, so it comes on the 2)
+      if (!this.beeps) this.c.sound.say('beepboop', { prio: 4.5, wait: 1 }); else this.c.sound.hit(0.006);
       this.beeps++;
     }
+    if (T >= COUNT + 0.4 && this.once('glint')) this.c.sound.fx('ding', { take: 2, gain: 0.6 });   // the glint up in the sky
     const sinceLand = T - DROP_AT - DROP_T;
+    // a falling-bomb whistle on the way down (the first second of it, its pitch dropping as he falls)
+    if (T >= DROP_AT - 0.05 && sinceLand < 0) this.c.sound.loop('whistle', 0.8, 1.25 - 0.4 * Math.max(0, (T - DROP_AT) / DROP_T));
     if (!this.landed && sinceLand >= 0) this.touchdown();
     this.animate(dt, T, sinceLand);
     // the camera looks up for the glint, then follows him down
@@ -310,7 +328,8 @@ export class LandToy implements Toy {
     this.c.shake(0.25); this.c.sound.hit(0.05);
     for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; this.c.fx.dust(rx + Math.cos(a) * 0.45, y, rz + Math.sin(a) * 0.45, 1, 1.4, undefined, 0.09); }
     for (const [x, z] of this.d.feet) this.c.fx.clods(x, y, z, 6, x < rx ? -1 : 1, 0, 1.2);
-    if (this.why === 'machine') this.c.sound.say('boing');
+    if (this.why === 'machine') this.c.sound.say('boing');   // (on your dozer)
+    else this.c.sound.fx('boom');
     if (this.why === 'ok') { this.sandy.play('cheer'); this.doll.play('clap'); }
   }
 
@@ -352,10 +371,14 @@ export class LandToy implements Toy {
       const up = Math.min(1, Math.max(0, (sinceLand - 0.6) / 0.3));
       me.arms.forEach((q, i) => q.rotation.set(-0.6 * c, 0, (i ? 1 : -1) * (0.5 + 2.1 * up)));
       me.visor.emissiveIntensity = sinceLand > 0.6 ? 1.2 + 3 * Math.max(0, 1 - (sinceLand - 0.6) * 1.2) : 1.2;
+      // the sounds: the fans cheer, "Ta-daaa!" for the pose, and "Woo-HOO!" with the second pod (it takes over the
+      // ta-da's tail; the first pod pops under the ta-da)
+      if (sinceLand >= 0.2 && this.once('yay')) this.c.sound.fx('yay', { gain: 0.55 });
+      if (sinceLand >= 0.6 && this.once('tada')) this.c.sound.say('tada');
       for (const at of [0.9, 1.4]) if (this.popped < 2 && sinceLand >= at && this.popped === (at < 1 ? 0 : 1)) {
         this.popped++;
         for (const p of me.pods) { const w = p.getWorldPosition(new THREE.Vector3()); this.c.fx.confetti(w.x, w.y, w.z, 70); }
-        this.c.sound.say(this.popped === 1 ? 'beepboop' : 'wooo');
+        if (this.popped === 2) this.c.sound.say('woohoo', { prio: 5.5 });
       }
       me.body.rotation.y = sinceLand > 1.2 ? Math.sin((sinceLand - 1.2) * 6) * 0.12 : 0;
       return;
@@ -377,10 +400,14 @@ export class LandToy implements Toy {
     if (!down) me.arms.forEach((q, i) => q.rotation.set(Math.sin(s * 14 + i * 2) * 0.9, 0, (i ? 1 : -1) * (0.6 + Math.sin(s * 11 + i) * 0.4)));
     else { me.arms[0].rotation.set(-0.4 + Math.sin(s * 20) * 0.3 * Math.max(0, 1 - (s - 1.8)), 0, -0.6); me.arms[1].rotation.set(0, 0, 0.3); }
     me.visor.emissiveIntensity = down ? 0.3 + (Math.sin(s * 25) > 0 ? 0.6 : 0) : 1.2;
-    if (s > 1.15 && s < 1.2 && this.why !== 'machine') this.c.sound.say('timber');
+    // "whoa-whoa..." as he rocks, cut off by "Tim-... BERRRR!" (its BERRR comes a second in: as he hits the sand),
+    // the crunch, then his visor fizzling out. (The "Awww" is the game's, at the verdict)
+    if (this.why !== 'machine' && s >= 0.05 && this.once('tipping')) this.c.sound.say('tipping', { prio: 4.9 });
+    if (this.why !== 'machine' && s >= 0.75 && this.once('timber')) this.c.sound.say('timber');
+    if (down && this.clanked && s >= this.downAt + 0.45 && this.once('bzzt')) this.c.sound.fx('bzzt');
     if (down && !this.clanked) {
-      this.clanked = true;
-      this.c.sound.hit(0.05); this.c.shake(0.2);
+      this.clanked = true; this.downAt = s;
+      this.c.sound.hit(0.05); this.c.shake(0.2); this.c.sound.fx('crash', { take: 0, gain: 0.7 });
       const head = me.upper.localToWorld(new THREE.Vector3(0, 0.6, 0));
       for (let k = 0; k <= 6; k++) { const p = new THREE.Vector3().lerpVectors(this.pivot, head, k / 6); this.c.fx.dust(p.x, this.c.terrain.heightAt(p.x, p.z), p.z, 5, 0.9, undefined, 0.07); }
       this.sandy.play('facepalm'); this.doll.play('headshake');

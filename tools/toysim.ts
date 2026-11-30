@@ -22,7 +22,7 @@ for (let i = 0; i < 400; i++) if (t.relax() < 1e-3) break;
 const water = new Water(t, wallTop);
 const noop = () => {};
 const fx = new Proxy({}, { get: () => noop }) as never;
-const toy = makeToy(L.toy, { terrain: t, wallTop, water, fx, sound: { hit: noop, roll: noop, splash: noop, go: noop, say: noop }, shake: noop, machines: () => [] });
+const toy = makeToy(L.toy, { terrain: t, wallTop, water, fx, sound: { hit: noop, roll: noop, splash: noop, go: noop, say: noop, fx: noop, loop: noop }, shake: noop, machines: () => [] });
 toy.setup();
 const g = new THREE.Group();
 try { toy.visuals(g); } catch (e) { console.log('(visuals skipped:', String(e).slice(0, 60), ')'); }

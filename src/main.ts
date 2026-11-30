@@ -24,8 +24,9 @@ import { SCALE, buildScaleProps } from './scale';
 import { initInput, poll, usingPad, rumble, focused, type Frame } from './input';
 import { LEVELS, Level, GRID, CELL, Wall, Rect, GRADE_LIFT, firstNeedFor } from './levels';
 import { load, store, award, PATCHES } from './progress';
-import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind, waterSound, splash } from './audio';
-import { musicTier, musicUpdate } from './music';
+import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind, waterSound, splash, say, fx as kidFx, loop, soundTick, hush, quiet, duckVoice,
+  cueReady, cueInfo, recorded, soundLog, soundStats, audioLoadStats, type SayOpts } from './audio';
+import { musicTier, musicUpdate, musicOn } from './music';
 import { initLook } from './look';
 import { RuleBook, Broken, ruleIcon } from './rules';
 import { SHELF, has, owned, myCar, ShelfDisplay, type ShelfToy } from './shelf';
@@ -215,13 +216,49 @@ function setFreeTool(t: FreeTool) {
   sticksHud();
 }
 window.addEventListener('pagehide', () => saveFree());
-document.addEventListener('visibilitychange', () => { if (document.hidden) saveFree(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { saveFree(); hush(); } });
 const toyCtx: ToyCtx = {
   terrain, wallTop, water, fx,
-  sound: { hit: e => rockHit(e), roll: r => { toyRoll = r; }, splash: sz => splash(sz), go: () => sfx.horn(), say: line => sfx.say(line) },
+  // (a toy still playing on behind the menu, like the jet's air show, keeps quiet there)
+  sound: { hit: e => { if (state !== 'menu') rockHit(e); }, roll: r => { toyRoll = r; }, splash: sz => { if (state !== 'menu') splash(sz); },
+    go: () => { if (state !== 'menu') sfx.go(); }, say: (line, o) => { if (state !== 'menu') say(line, o); },
+    fx: (name, o) => { if (state !== 'menu') kidFx(name, o); }, loop: (name, level, rate) => { if (state !== 'menu') loop(name, level, rate); } },
   shake: a => { shake = Math.max(shake, a); },
   machines: () => crew.map(c => ({ x: c.pos.x, z: c.pos.y, heading: c.heading })),
 };
+
+// ---------- the kid's voice for the game itself (audio.ts: say on the one mouth, kidFx for clicks and dings) ----------
+/** a toggle from the keyboard or pad: "tk!" (the old gear-change noise until the click has loaded) */
+function uiClick() { if (!kidFx('click') && !cueReady('click')) sfx.shift(); }
+/** say a line; if it isn't recorded (or hasn't loaded yet), the old sound in its place */
+function sayOr(line: string, o: SayOpts, alt: () => void) { if (!say(line, o) && !cueReady(line)) alt(); }
+// every button and link clicks (and the first one wakes the sound up)
+document.addEventListener('click', e => {
+  if (!(e.target as Element | null)?.closest?.('button, a')) return;
+  ensureAudio(); kidFx('click');
+}, true);
+
+// the result screen's little show: the cheer, then the stars pop in one at a time with a ding each (low, mid, high;
+// the cheer dips under them), then the news, each line waiting for the mouth: "Ooooh! A new toy!", "Ta-daaa!" (a
+// chapter's open), "Ooooh!" (a patch). Leaving the screen calls the rest off.
+let showSeq = 0;
+const STAR_AT = 0.6, STAR_GAP = 0.38;
+function later(secs: number, f: () => void) { const s = showSeq; setTimeout(() => { if (s === showSeq) f(); }, secs * 1000); }
+const starSlots = () => '<span class="rs" style="display:inline-block">☆</span>'.repeat(3);
+/** fill in the earned stars one by one; returns when the last one lands (s) */
+function revealStars(st: number) {
+  const spans = document.querySelectorAll<HTMLElement>('#resultPanel .rs');
+  if (st) later(STAR_AT - 0.1, () => duckVoice(0.4, STAR_GAP * st + 0.2));
+  for (let i = 0; i < st; i++) later(STAR_AT + i * STAR_GAP, () => {
+    const el = spans[i]; if (!el) return;
+    el.textContent = '⭐';
+    el.animate?.([{ transform: 'scale(0.3)', opacity: 0.4 }, { transform: 'scale(1.4)', offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: 320, easing: 'ease-out' });
+    kidFx('ding', { take: i });
+  });
+  return STAR_AT + st * STAR_GAP;
+}
+/** a new screen (a job, the menu): the last screen's show and anything still waiting to be said are off */
+function newScreen() { showSeq++; hush(); }
 /** garden hoses spraying on a boss job: where the nozzle is and which way it points */
 const hoseJets: { x: number; y: number; z: number; dx: number; dz: number }[] = [];
 // the storm dims the day: the look's lighting for this tier, captured when the tier is applied
@@ -493,6 +530,7 @@ const $ = (id: string) => document.getElementById(id)!;
 /** Start (or restart) a job. With `brief`, the briefing card comes up first and the clock waits for it
  *  (from the menu and "Next job"); restarts and retries go straight back to work. */
 function startLevel(l: Level, brief = false) {
+  newScreen();
   if (level?.free && !skipFreeSave) saveFree();
   skipFreeSave = false;
   level = l;
@@ -620,7 +658,8 @@ function coachTick(dt: number, inp: Frame) {
     bucket: m === excavator ? excavator.meter : 0, goal: i => Math.min(1, (goalProgress[i] ?? 0) / 0.9), tests,
     building: sticks.building || !!toy?.track?.building, planted: sticks.placed.length,
     track: toy?.track ? { laid: toy.track.laid, closed: toy.track.closed } : null };
-  if (step.done(ctx) || (step.after !== undefined && c.t > step.after)) { c.ok = 0.7; sfx.place(); if (step.page) learn(step.page); }
+  // ("Nice!" only while you build: a step ticking off during a toy run would talk over it)
+  if (step.done(ctx) || (step.after !== undefined && c.t > step.after)) { c.ok = 0.7; if (!testing) sayOr('nice', { prio: 6, wait: 1 }, sfx.place); if (step.page) learn(step.page); }
   coachDraw();
 }
 
@@ -631,6 +670,7 @@ function learn(id: PageId) {
   got.push(id); store(save);
   const p = pageOf(id);
   toast(`📖 New guidebook page: ${p.title}. ${p.tip}`, 6);
+  if (!testing) say('ooh', { prio: 6, wait: 1.5 });   // (the toast is enough during a toy run)
   gw.cool = 20;   // and give it time to sink in before the next one
   return true;
 }
@@ -804,11 +844,13 @@ function beginJob() {
   ensureAudio();
   state = 'play';
   showMsg('GO!', 0.8);
+  say('readygo', { prio: 6 });
 }
 
 function pauseJob() {
   if (!level || state !== 'play') return;
   state = 'pause';
+  hush();   // (lines waiting for the mouth don't wait through the pause menu)
   const l = level, pad = usingPad;
   $('pausePanel').innerHTML = `
     <div class="tag">Paused · ${jobTag(l)}</div>
@@ -821,7 +863,7 @@ function pauseJob() {
   $('bResume').onclick = resumeJob;
   $('bRestart').onclick = () => { resets++; startLevel(l); };
   $('bPauseMenu').onclick = openMenu;
-  sfx.shift();
+  uiClick();
 }
 
 function resumeJob() {
@@ -829,6 +871,7 @@ function resumeJob() {
   $('pause').classList.remove('show');
   (document.activeElement as HTMLElement | null)?.blur?.();
   state = 'play';
+  uiClick();
 }
 
 /** the control line for a machine (bottom right in play, and on the briefing) */
@@ -887,7 +930,12 @@ function startTest() {
   if (!toy) return;
   testing = true; tests++; testEnd = 0; toyRoll = 0;
   if (toy.driven) { toy.auto = pilotRun; toy.control?.(false, false); }
+  // one rule: a toy with an opening line of its own (Rexy's roar, "Incoming!", the countdown) says it in place of
+  // "Let's see!"; the rest get "Let's see!" (and hold their first line till it's said). G answers right away: a line
+  // still being said from the build (a coach's "Nice!") stops, and nothing waiting from it gets a turn
+  quiet();
   toy.start();
+  say('letssee', { prio: 4.5 });
   sticksHud();
   $('mtries').textContent = `· try ${tests}`;
   if (!toy.driven) showMsg("LET'S SEE!<small>G again or drive to stop it</small>", 1.2);
@@ -897,7 +945,9 @@ function pickUpToy() {
   if (!testing || !toy) return;
   testing = false; testEnd = 0; toyRoll = 0;
   toy.stop();
-  showMsg('BACK TO WORK', 0.8); sfx.plop(0.4);
+  // the run's lines still waiting for the mouth are off, and "Back to work!" always answers G (over any toy line)
+  hush();
+  showMsg('BACK TO WORK', 0.8); sayOr('backtowork', { prio: 7 }, () => sfx.plop(0.4));
   letsSeeLabel();
 }
 function letsSeeLabel() {
@@ -917,7 +967,8 @@ function toyTick(dt: number) {
   if (toy.note) { showMsg(toy.note[0], toy.note[1]); toy.note = null; }
   if (r === 'win' && level?.free) {
     // Free Play: no result screen, just the cheering, then back to building
-    showMsg(`🏁 ${toy.winMsg}`, 3.2); sfx.win(); placer.cheer(); shelfShow.cheer();
+    // (a race Captain Sandy won: just his pals' little "yay!", not the big cheer)
+    showMsg(`🏁 ${toy.winMsg}`, 3.2); if (toy.bonus === false) kidFx('yay', { gain: 0.6 }); else sfx.win(); placer.cheer(); shelfShow.cheer();
     testEnd = 3;
   }
   else if (r === 'win') { testing = false; letsSeeLabel(); win(); }
@@ -925,7 +976,7 @@ function toyTick(dt: number) {
     // (long enough to read the hint about what to build differently; it stays up while you get back to work)
     const f = toy.failMsg || 'UH OH!';
     showMsg(f, Math.min(5, 2.2 + f.replace(/<[^>]+>/g, '').length / 40));
-    sfx.stall(); peopleEvent('stall');
+    sayOr('aww', { prio: 5, wait: 2.2 }, sfx.stall); peopleEvent('stall');   // (waits out a toy line's 2 s hold)
     testEnd = 1.8;
   }
 }
@@ -959,6 +1010,7 @@ async function watchBot(l: Level) {
     track: kind => { const tk = toy?.track; if (!tk) return false; const ok = tk.lay(kind as never); if (ok) sfx.place(); sticksHud(); return ok; },
   });
   showMsg('🤖 BOT AT THE CONTROLS', 1.5);
+  say('beepboop', { prio: 6 });
   botBanner();
 }
 function stopPilot(why: string) {
@@ -984,11 +1036,12 @@ function botResult(st: number) {
   pilot = null; botBanner();
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:40px">🤖 THE BOT DID IT</div>
-    <div style="font-size:42px;margin:8px 0">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div>
+    <div style="font-size:42px;margin:8px 0">${starSlots()}</div>
     <div>${l.boss ? (worstWet < 0.2 ? 'Bone dry.' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held.') : l.toy ? `${toy?.winMsg ?? ''} · built in <b>${fmt(time)}</b>, try ${tests}` : `<b>${fmt(time)}</b> · par ${fmt(l.par)} · ⭐⭐⭐ under ${fmt(l.par * 0.6)}`}</div>
     <p style="opacity:.75">Watching doesn't earn veterancy or money. Your turn!</p>
     <p><button class="btn" id="bPlayIt">Play it ▶</button><button class="btn" id="bWatchAgain">Watch again</button><button class="btn" id="bMenu">Menu</button></p>`;
   $('result').classList.add('show');
+  revealStars(st);
   $('bPlayIt').onclick = () => startLevel(l, true);
   $('bWatchAgain').onclick = () => { $('result').classList.remove('show'); watchBot(l); };
   $('bMenu').onclick = openMenu;
@@ -1012,8 +1065,10 @@ function win() {
   const xp = (firstClear ? 40 : 10) + (st - (prev?.stars ?? 0) > 0 ? (st - (prev?.stars ?? 0)) * 10 : 0);
   save.xp += xp;
   const hadToys = new Set(owned(save).map(t => t.id));
+  const doneNow = (l: Level) => !!save.levels[l.id], wasOpen = CHAPTERS.filter(ch => chapterOpen(ch.n, LEVELS, doneNow, !!save.unlockAll));
   save.levels[level.id] = { stars: Math.max(st, prev?.stars ?? 0), best: Math.min(time, prev?.best ?? 1e9), ...(prev?.bonus || toy?.bonus ? { bonus: true } : {}) };
   const newToys = owned(save).filter(t => !hadToys.has(t.id));
+  const opened = level.toy ? CHAPTERS.filter(ch => !wasOpen.includes(ch) && chapterOpen(ch.n, LEVELS, doneNow, !!save.unlockAll)) : [];
   if (level.toy) { if (newToys.length) shelfShow.show(save, true); shelfShow.cheer(); }
 
   const got: string[] = [];
@@ -1036,18 +1091,21 @@ function win() {
   const nextOpen = next && (next.toy ? chapterOpen(next.chapter ?? 1, LEVELS, l => !!save.levels[l.id], !!save.unlockAll) : save.unlockAll || save.xp >= next.needXp);
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">JOB DONE!</div>
-    <div style="font-size:42px;margin:8px 0">${'⭐'.repeat(st)}${'☆'.repeat(3 - st)}</div>
+    <div style="font-size:42px;margin:8px 0">${starSlots()}</div>
     <div>${level.boss ? (worstWet < 0.2 ? 'Bone dry!' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held!') : level.toy ? `${toy?.winMsg ?? ''} Try ${tests} · <b>${fmt(time)}</b>` : `<b>${fmt(time)}</b> · par ${fmt(level.par)}`}</div>
     ${level.toy ? '' : `<p><span class="xp">+${xp} VETERANCY</span> &nbsp; total ${save.xp}</p>`}
     ${earned && stage?.money ? `<p><span class="xp" style="background:#2f7d32;color:#fff">+${fmtMoney(earned)} ${stage.money.toUpperCase()}</span> &nbsp; bank ${fmtMoney(save.cash ?? 0)}</p>` : ''}
     ${got.map(id => `<div class="patch" style="display:inline-block;margin:3px">${PATCHES[id].icon} ${PATCHES[id].name}</div>`).join('')}
     ${newToys.map(t => `<div class="newtoy"><span>${t.icon}</span><div><b>New on the Toy Shelf: ${t.name}</b><br>${t.desc} ${shelfUse(t)}</div></div>`).join('')}
+    ${opened.map(ch => `<div class="newtoy"><span>${ch.icon}</span><div><b>Chapter ${ch.n} is open: ${ch.title}</b></div></div>`).join('')}
     <p style="margin-top:18px">
       ${nextOpen ? `<button class="btn" id="bNext">Next job ▶</button>` : ''}
       <button class="btn" id="bRetry">Retry</button>
       <button class="btn" id="bMenu">Menu</button>
     </p>`;
   $('result').classList.add('show');
+  const news = [newToys.length ? 'newtoy' : '', opened.length ? 'tada' : '', got.length ? 'ooh' : ''].filter(Boolean);
+  later(revealStars(st), () => news.forEach((n, i) => say(n, { prio: 6, wait: 6 + i * 2 })));
   $('bRetry').onclick = () => startLevel(level!);
   $('bMenu').onclick = openMenu;
   if (nextOpen) $('bNext').onclick = () => startLevel(next, true);
@@ -1057,7 +1115,7 @@ function lose() {
   if (!level) return;
   state = 'result';
   sfx.clunk();
-  if (award(save, 'swamped')) { store(save); toast(`${PATCHES.swamped.icon} Patch: ${PATCHES.swamped.name}`); }
+  if (award(save, 'swamped')) { store(save); toast(`${PATCHES.swamped.icon} Patch: ${PATCHES.swamped.name}`); say('ooh', { prio: 6, wait: 2 }); }
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">SWAMPED!</div>
     <p>The sand came down on top of you. Don't park under a steep pile${m.kind === 'excavator' ? ' or dump on your own tracks' : ''} — back out when the BURIED meter climbs.</p>
@@ -1074,7 +1132,7 @@ function crash(reason: string) {
   sfx.stall();
   peopleEvent('wreck');
   shake = Math.max(shake, 0.3); rumble(1, 1, 600);
-  if (award(save, 'wrecked')) { store(save); toast(`${PATCHES.wrecked.icon} Patch: ${PATCHES.wrecked.name}`); }
+  if (award(save, 'wrecked')) { store(save); toast(`${PATCHES.wrecked.icon} Patch: ${PATCHES.wrecked.name}`); say('ooh', { prio: 6, wait: 2 }); }
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">WRECKED!</div>
     <p>${reason} On a real site that's the end of the shift. Keep off faces steeper than the sand's natural slope, carry loads low, and never dig under a boulder you're standing below.</p>
@@ -1104,7 +1162,7 @@ function rollovers() {
   for (const c of crew) {
     if (!c.rolled) continue;
     if (theme.id === 'Sandbox') {
-      if (performance.now() - c.rolledAt > 1600) { c.rightItself(); toast('🤚 Oops! Back on its tracks.'); time += 3; }
+      if (performance.now() - c.rolledAt > 1600) { c.rightItself(); toast('🤚 Oops! Back on its tracks.'); time += 3; say('righted', { prio: 6, wait: 1 }); }
     } else if (performance.now() - c.rolledAt > 900) {
       crash(`The ${c.title.toLowerCase()} rolled over.`);
       return;
@@ -1188,6 +1246,7 @@ function playMenu() {
 }
 
 function openMenu() {
+  newScreen();
   state = 'menu';
   toastQ.length = 0;   // tips and pages still queued from the job are in the guidebook now
   $('result').classList.remove('show');
@@ -1259,12 +1318,12 @@ function openMenu() {
     sfx.place(); toast(`${u.icon} ${u.name} fitted!`);
     openMenu();
   });
-  document.getElementById('bGrown')?.addEventListener('click', () => { menuMode = 'grown'; sfx.shift(); openMenu(); $('menuPanel').scrollTop = 0; });
-  document.getElementById('bPlaytime')?.addEventListener('click', () => { menuMode = 'play'; sfx.shift(); openMenu(); $('menuPanel').scrollTop = 0; });
-  document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); sfx.place(); openMenu(); });
+  document.getElementById('bGrown')?.addEventListener('click', () => { menuMode = 'grown'; openMenu(); $('menuPanel').scrollTop = 0; });
+  document.getElementById('bPlaytime')?.addEventListener('click', () => { menuMode = 'play'; openMenu(); $('menuPanel').scrollTop = 0; });
+  document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); openMenu(); sayOr('tada', { prio: 6 }, sfx.place); });
   document.getElementById('relockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = false; store(save); openMenu(); });
   document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-car]').forEach(b => {
-    b.onclick = () => { save.car = b.dataset.car; store(save); sfx.shift(); const y = $('menuPanel').scrollTop; openMenu(); $('menuPanel').scrollTop = y; };
+    b.onclick = () => { save.car = b.dataset.car; store(save); const y = $('menuPanel').scrollTop; openMenu(); $('menuPanel').scrollTop = y; };
   });
   document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-go]').forEach(b => {
     b.onclick = () => { ensureAudio(); startLevel(LEVELS[+b.dataset.go!], true); };
@@ -1309,7 +1368,8 @@ function juiceFor(m: Tracked, dt: number) {
       if (time > tipSoundAt) { sfx.tip(); tipSoundAt = time + 1.2; }
       if (Math.random() < 0.25) { const gy = terrain.heightAt(e.x, e.z); fx.dust(e.x, gy, e.z, 2, 0.7); sfx.plop(0.2); }
     } else if (e.type === 'roll') {
-      rockHit(0.6); sfx.clunk(); fx.dust(e.x, e.y, e.z, 14, 1.4); shake = Math.max(shake, 0.22); rumble(1, 0.8, 500);
+      if (theme.id !== 'Sandbox' || !kidFx('crash')) { rockHit(0.6); sfx.clunk(); }
+      fx.dust(e.x, e.y, e.z, 14, 1.4); shake = Math.max(shake, 0.22); rumble(1, 0.8, 500);
     } else if (e.type === 'horn') {
       sfx.horn();
     }
@@ -1478,7 +1538,7 @@ function waterFx(dt: number) {
   for (const k of wetSplash) {
     const i = k % GRID, j = (k / GRID) | 0, x = terrain.wx(i), z = terrain.wz(j);
     fx.splash(x, terrain.h[k] + water.w[k], z, 4, 0, 0, 0.9);
-    splash(0.3 + Math.random() * 0.3);
+    splash(0.2 + Math.random() * 0.25);   // (always the little "plish": a slump isn't a KER-SPLOOSH)
   }
   wetSplash.length = 0;
   const flow = flooding && water.active ? 1 : 0;
@@ -1492,7 +1552,7 @@ let camYaw = 0, camYawTarget = 0;   // orbit around the machine; 0 = the default
 const cam = { fwd: camFwd, right: camRight };
 const gearEls = Array.from($('gearbox').children) as HTMLElement[];
 let last = performance.now();
-let lastGear = 0, wasBlocked = false, resultSpin = 0, sandRate = 0;
+let lastGear = 0, wasBlocked = false, resultSpin = 0, sandRate = 0, wasLeaning = false, tipSayAt = 0, musicWas = musicOn();
 let camMode: 'iso' | 'fpv' = 'iso', fpvLive = false;
 const fpvPos = new THREE.Vector3(), fpvLook = new THREE.Vector3(), fpvCam = new THREE.Vector3(), fpvAt = new THREE.Vector3();
 
@@ -1509,7 +1569,7 @@ function frame(now: number) {
   if (document.body.dataset.state !== state) document.body.dataset.state = state;   // the CSS shows the HUD by state
   if (state === 'play' && level) {
     if (inp.pause) pauseJob();
-    else if (inp.reset && level.free && clearArm <= 0) { clearArm = 2.5; showMsg('CLEAR THE SANDBOX?<small>Press R again to flatten everything and start over</small>', 2.5); }
+    else if (inp.reset && level.free && clearArm <= 0) { clearArm = 2.5; showMsg('CLEAR THE SANDBOX?<small>Press R again to flatten everything and start over</small>', 2.5); say('hmm', { prio: 6 }); }
     else if (inp.reset) { if (level.free) { clearSandbox(); skipFreeSave = true; } resets++; startLevel(level); }
     else if (!focused && !usingPad && !pilot) {
       // lost focus: hold everything (timer included) until they click back in
@@ -1519,7 +1579,7 @@ function frame(now: number) {
       time += dt;
       if (clearArm > 0) clearArm -= dt;
       if (level.free && (freeSaveT += dt) > 15) { freeSaveT = 0; saveFree(); }
-      if (inp.view) { camMode = camMode === 'iso' ? 'fpv' : 'iso'; sfx.shift(); }
+      if (inp.view) { camMode = camMode === 'iso' ? 'fpv' : 'iso'; uiClick(); }
       if (inp.orbit && camMode !== 'fpv') camYawTarget += inp.orbit;
       // the bot at the controls: any driving input from you takes over, otherwise it drives
       if (pilot && (inp.moveX || inp.moveY || inp.throttle || inp.turn || inp.cut || inp.raise || inp.gearUp || inp.gearDown || inp.swap || inp.build)) stopPilot('YOU HAVE CONTROL');
@@ -1546,19 +1606,19 @@ function frame(now: number) {
         // Free Play: F steps through the tools (track, sticks, toys, and back to driving)
         if (freeTool === 'track' && !tk?.building) freeTool = 'off';
         if (freeTool === 'sticks' && !sticks.building) freeTool = 'off';
-        if (inp.build && !testing) { setFreeTool(({ off: 'track', track: 'sticks', sticks: 'toys', toys: 'off' } as const)[freeTool]); sfx.shift(); }
+        if (inp.build && !testing) { setFreeTool(({ off: 'track', track: 'sticks', sticks: 'toys', toys: 'off' } as const)[freeTool]); uiClick(); }
       }
-      else if (inp.build && tk) { if (!testing) { tk.building = !tk.building; sticksHud(); sfx.shift(); } }
-      else if (inp.build && sticks.left + sticks.placed.length > 0) { sticks.building = !sticks.building; sticksHud(); sfx.shift(); }
+      else if (inp.build && tk) { if (!testing) { tk.building = !tk.building; sticksHud(); uiClick(); } }
+      else if (inp.build && sticks.left + sticks.placed.length > 0) { sticks.building = !sticks.building; sticksHud(); uiClick(); }
       const cutEdge = inp.cut && !prevCut, raiseEdge = inp.raise && !prevRaise;
       prevCut = inp.cut; prevRaise = inp.raise;
       if (tk?.building) {
         // laying track: Q/E (LB/RB) pick the piece, Space/click (RT) lays it on the end, Shift/right-click (LT) takes the last one back
-        if (inp.gearUp) { tk.cycle(1); sfx.shift(); sticksHud(); }
-        if (inp.gearDown) { tk.cycle(-1); sfx.shift(); sticksHud(); }
+        if (inp.gearUp) { tk.cycle(1); uiClick(); sticksHud(); }
+        if (inp.gearDown) { tk.cycle(-1); uiClick(); sticksHud(); }
         if (cutEdge) {
-          if (tk.lay()) { sfx.place(); shake = Math.max(shake, 0.04); rumble(0.4, 0.2, 100); if (tk.closed) { toast("🏁 The track's joined up! Press G to race it", 3.5); tk.building = false; } }
-          else { sfx.clunk(); showMsg(`<small>${tk.says}</small>`, 1.6); }
+          if (tk.lay()) { sfx.place(); shake = Math.max(shake, 0.04); rumble(0.4, 0.2, 100); if (tk.closed) { toast("🏁 The track's joined up! Press G to race it", 3.5); tk.building = false; say('tada', { prio: 6 }); } }
+          else { sayOr('nope', { prio: 6 }, sfx.clunk); showMsg(`<small>${tk.says}</small>`, 1.6); }
           sticksHud();
         }
         if (raiseEdge) { if (tk.takeBack()) sfx.plop(0.5); else showMsg(`<small>${tk.says}</small>`, 1.2); sticksHud(); }
@@ -1574,8 +1634,8 @@ function frame(now: number) {
       const toyDrop = placer.active && cutEdge, toyLift = placer.active && raiseEdge;
       if (placer.active) {
         // setting out toys: Q/E (LB/RB) pick one off the shelf, click (RT) puts it down, right-click (LT) picks one up
-        if (inp.gearUp) { placer.cycle(1); sfx.shift(); sticksHud(); }
-        if (inp.gearDown) { placer.cycle(-1); sfx.shift(); sticksHud(); }
+        if (inp.gearUp) { placer.cycle(1); uiClick(); sticksHud(); }
+        if (inp.gearDown) { placer.cycle(-1); uiClick(); sticksHud(); }
         inp.gearUp = inp.gearDown = false; inp.cut = inp.raise = false;
       }
       // aim: mouse ray onto the sand, or right stick around the machine (held still while a toy runs, so the
@@ -1598,12 +1658,12 @@ function frame(now: number) {
       if (placer.active) {
         placer.ang = Math.atan2(camera.position.x - aim.x, camera.position.z - aim.z);   // toys face you
         placer.aimAt(aim.x, aim.z);
-        if (toyDrop) { if (placer.drop(aim.x, aim.z)) { sfx.place(); fx.dust(aim.x, aim.y, aim.z, 5, 0.5); } else sfx.clunk(); }
-        if (toyLift) { if (placer.lift(aim.x, aim.z)) sfx.plop(0.5); else sfx.clunk(); }
+        if (toyDrop) { if (placer.drop(aim.x, aim.z)) { sfx.place(); fx.dust(aim.x, aim.y, aim.z, 5, 0.5); } else sayOr('nope', { prio: 6 }, sfx.clunk); }
+        if (toyLift) { if (placer.lift(aim.x, aim.z)) sfx.plop(0.5); else sayOr('nope', { prio: 6 }, sfx.clunk); }
       }
       // (a stick can't go down across the race track)
       const onTrack = sticks.building && cutEdge && sticks.mode === 'place' && !!toy?.track && [-0.6, -0.3, 0, 0.3, 0.6].some(u => toy!.track!.near(aim.x + Math.sin(sticks.ang) * u, aim.z + Math.cos(sticks.ang) * u, 0.35));
-      if (onTrack) { sfx.clunk(); showMsg("<small>That's on the race track</small>", 1.2); }
+      if (onTrack) { sayOr('nope', { prio: 6 }, sfx.clunk); showMsg("<small>That's on the race track</small>", 1.2); }
       if (sticks.building && cutEdge && !onTrack) {
         const ev = sticks.act();
         if (ev) rules.rebase(ev.x, ev.z);
@@ -1617,7 +1677,7 @@ function frame(now: number) {
           }, 200);
           if (!sticks.left) sticks.building = false;
         } else if (ev?.type === 'pickup') sfx.plop(0.5);
-        else sfx.clunk();
+        else sayOr('nope', { prio: 6 }, sfx.clunk);
         sticksHud();
       }
       if (toy && !pilot) {
@@ -1654,7 +1714,7 @@ function frame(now: number) {
 
       const br = Math.max(...crew.map(c => c.buriedRatio));
       if (br > 0.5) halfBuried = true;
-      if (halfBuried && br < 0.05 && award(save, 'dug_out')) { store(save); toast(`${PATCHES.dug_out.icon} Patch: ${PATCHES.dug_out.name}`); }
+      if (halfBuried && br < 0.05 && award(save, 'dug_out')) { store(save); toast(`${PATCHES.dug_out.icon} Patch: ${PATCHES.dug_out.name}`); say('ooh', { prio: 6, wait: 2 }); }
       if (broke) ruleBroken(broke);
       else if (br >= 1) { swamped = true; lose(); }
       else if (level.toy) { /* judged by the toy */ }
@@ -1727,6 +1787,10 @@ function frame(now: number) {
     else if (m.buriedRatio > 0.45) showMsg('<small>Sand is coming down on you — move!</small>', 0.2);
     else if (m.hint && msgTimer <= 0.25) showMsg(`<small>${m.hint}</small>`, 0.2);   // (a tip waits for a longer message to finish)
   }
+  // a toy machine leaning too far: "whoa-whoa-whoaaa!", once a lean and not more than every 4 s
+  const leaning = state === 'play' && !testing && theme.id === 'Sandbox' && !m.rolled && (m.tipRisk > 0.85 || m.tipLean > 0.1);
+  if (leaning && !wasLeaning && now > tipSayAt) { say('tipping', { prio: 6 }); tipSayAt = now + 4000; }
+  wasLeaning = leaning;
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) showMsg(''); }
   if (toastQ.length && toastT <= 0) { const t = $('toast'), [txt, dur] = toastQ.shift()!; t.textContent = txt; t.style.opacity = '1'; toastT = dur; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = '0'; }
@@ -1735,6 +1799,8 @@ function frame(now: number) {
   setVehicle(m === wagon ? 'wagon' : 'engine');
   engine(m.rpm, m === dozer ? dozer.load : m === skid ? skid.load : 0, state === 'play' && focused, m.v < -0.05);
   musicUpdate(state === 'play' && focused ? 'play' : 'menu', Math.max(m === dozer ? dozer.load : m === skid ? skid.load : 0, sandRate / 300), dt);
+  if (musicOn() !== musicWas) { musicWas = musicOn(); kidFx('click'); }   // (M, the pad's d-pad up or the HUD button)
+  soundTick();
 
   // camera
   zoom = Math.min(1.8, Math.max(0.55, zoom + inp.zoom * 0.08));
@@ -1866,4 +1932,5 @@ addEventListener('resize', () => {
 // debug hook for automated play-testing
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
   bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), levelIndex: (id: string) => LEVELS.findIndex(l => l.id === id), toy: () => toy, placer: () => placer, test: () => startTest(), watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
-  state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob };
+  state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob,
+  soundLog, soundStats, audioLoadStats, sfx: { ...sfx, say, fx: kidFx, loop, splash, hit: rockHit, ready: cueReady, recorded, cues: cueInfo, stats: audioLoadStats } };

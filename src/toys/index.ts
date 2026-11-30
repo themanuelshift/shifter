@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Terrain } from '../terrain';
 import type { Water } from '../water';
 import type { Particles } from '../fx';
+import type { SayOpts, FxOpts } from '../audio';
 import { MarbleToy, type MarbleDef } from './marble';
 import { TruckToy, type TruckDef } from './truck';
 import { TrainToy, type TrainDef } from './train';
@@ -27,10 +28,22 @@ export type ToyStatus = 'running' | 'win' | 'fail';
 export type ToyDef = MarbleDef | TruckDef | TrainDef | ClimbDef | SiegeDef | PoolDef | DeliveryDef | RaceDef
   | InvadeDef | LavaDef | StompDef | LandDef | CannonDef | TideDef | FloatDef | JetDef;
 
-/** the lines a toy can shout (sound.say): a recorded public/audio/kid/<line>.m4a if the manifest lists it,
- *  otherwise a little synth voice (audio.ts). See public/audio/PROMPTS.md */
-export type SayLine = 'roar' | 'arrr' | 'lava' | 'hothot' | 'wooo' | 'eep' | 'boing' | 'chomp' | 'timber' | 'beepboop'
-  | 'kaboom' | 'neeow' | 'byee' | 'tide' | 'bugle' | 'pchoo' | 'strike' | 'shh';
+/** every mouth cue the developer recorded: public/audio/kid/<cue>.m4a (extra takes <cue>_2…), listed in the
+ *  manifest. tools/design/mouth-cue-sheet.md says what each one is; any other name plays nothing */
+export type KidCue = 'ahoy' | 'arf' | 'arrr' | 'arrrno' | 'aww' | 'backtowork' | 'ballroll' | 'barrelroll' | 'beam' | 'beepboop'
+  | 'bigsplash' | 'bleep' | 'bloop' | 'boing' | 'boom' | 'bugle' | 'burble' | 'byee' | 'bzzt' | 'cantswim' | 'carloop' | 'chatter'
+  | 'chomp' | 'clang' | 'clatter' | 'click' | 'clunk' | 'countdown' | 'crack' | 'crackle' | 'crash' | 'creak' | 'ding' | 'dizzy'
+  | 'dogshake' | 'eep' | 'engine' | 'firesout' | 'fwip' | 'fwoosh' | 'hatch' | 'heehee' | 'help' | 'hiyah' | 'hmm' | 'homesweet'
+  | 'hoorah' | 'horn' | 'hothot' | 'hup' | 'huzzah' | 'incoming' | 'jetengine' | 'kaboom' | 'kaching' | 'lap' | 'lava' | 'letssee'
+  | 'loopdeloop' | 'march' | 'neeow' | 'newtoy' | 'nice' | 'nomnom' | 'nope' | 'ohno' | 'oof' | 'ooh' | 'pchoo' | 'piano' | 'pins'
+  | 'place' | 'quack' | 'readygo' | 'retreat' | 'reverse' | 'rexystuck' | 'righted' | 'roar' | 'rumble' | 'sea' | 'seamonster'
+  | 'shh' | 'shift' | 'sizzle' | 'skid' | 'slideoff' | 'snore' | 'snort' | 'soggy' | 'splash' | 'splat' | 'spoolup' | 'squawk'
+  | 'stall' | 'stomp' | 'strike' | 'struggle' | 'swivel' | 'tada' | 'teaparty' | 'thwack' | 'tide' | 'tiktik' | 'timber' | 'tip'
+  | 'tipping' | 'totoybox' | 'truckloop' | 'ufohum' | 'wahwah' | 'wheee' | 'whistle' | 'whoa' | 'win' | 'woohoo' | 'wooo' | 'yay' | 'zoom';
+/** the recorded beds made for loop() (any cue will loop, but these were recorded to) */
+export type LoopCue = 'sea' | 'rumble' | 'crackle' | 'snore' | 'march' | 'ufohum' | 'carloop' | 'truckloop' | 'ballroll' | 'jetengine';
+/** the lines a toy can shout (sound.say) */
+export type SayLine = KidCue;
 
 export interface ToyCtx {
   terrain: Terrain;
@@ -40,12 +53,22 @@ export interface ToyCtx {
   fx: Particles;
   /** the Toy Shelf car that drives round your track (Free Play) */
   car?: string;
+  /** the toy's sounds. The kid does them all with their mouth (audio.ts, public/audio/PROMPTS.md):
+   *  - say: a line on the ONE mouth (a character talking, a big moment). One at a time: a more important line cuts
+   *    in, an equal or less important one is dropped (or waits, with `wait`). Default priority 5.
+   *  - fx: a quick noise that can overlap anything (hup, stomp, crack, bloop, fwip, tiktik, ding, creak…); too-fast
+   *    repeats of one cue are skipped (each cue has a minimum gap), so calling it every frame is safe.
+   *  - loop: a bed (sea, rumble, snore, ufohum, carloop…): call it EVERY FRAME you want it, from update() or idle();
+   *    stop calling and it fades out within ~0.2 s (so does a paused game, the result screen, the menu).
+   *  An unrecorded name is silent (see KidCue). */
   sound: {
     hit(energy: number): void;     // a bump, a thud
     roll(rate: number): void;      // something rolling or scraping over the sand (per frame)
-    splash(size: number): void;
-    go(): void;                    // "let's see!" / beep beep
-    say(line: SayLine | (string & {})): void;   // a toy shouts: "RAWR!", "arrr!", "kaboom!" (any other line: a little "ooh!")
+    splash(size: number): void;    // "plish!" (small), "KER-SPLOOSH!" (size >= 0.5)
+    go(): void;                    // beep beep: waits politely behind a line said on the same frame (or gives up)
+    say(line: SayLine | (string & {}), opts?: SayOpts): void;   // a toy shouts: "RAWR!", "arrr!", "kaboom!"
+    fx(name: KidCue | (string & {}), opts?: FxOpts): void;
+    loop(name: LoopCue | KidCue | (string & {}), level: number, rate?: number): void;   // level 0..1, rate bends the pitch
   };
   /** shake the camera (it takes the bigger of this and whatever shake is going already; 0.25 is a big thump) */
   shake(a: number): void;

@@ -161,7 +161,6 @@ export class PoolToy implements Toy {
     // (after the reset: reset(flood) keeps the tint, reset(null) puts it back to water)
     if (this.d.look === 'volcano') { this.c.water.tint = 'lava'; this.c.water.crust = 0; }
     this.c.water.active = true;
-    this.c.sound.go();
     this.lk?.start(this.focus);
   }
 
@@ -176,18 +175,21 @@ export class PoolToy implements Toy {
       for (let k = 0; k < 3; k++) this.c.fx.splash(hx + dx / dl * 0.1, this.c.terrain.heightAt(hx, hz) + 0.06, hz + dz / dl * 0.1, 1, dx / dl * 1.4, dz / dl * 1.4, 0.8, 0.016);
       this.c.sound.roll(60);
     }
-    // the picnic gets wet: game over for the sandwiches
-    if (!this.soaked && w.wetShare(this.d.picnic, 0.012) > 0.08) { this.soaked = true; this.c.sound.splash(0.6); this.figs.forEach(f => f.play('facepalm')); }
+    // the picnic gets wet: game over for the sandwiches ("Ewww! Soggy sandwiches!")
+    if (!this.soaked && w.wetShare(this.d.picnic, 0.012) > 0.08) { this.soaked = true; this.c.sound.splash(0.6); this.c.sound.say('soggy'); this.figs.forEach(f => f.play('facepalm')); }
     const [px, pz] = this.d.pool;
     this.focus.set(px, this.c.terrain.heightAt(px, pz), pz);
     if (this.jump >= 0) {
       // the dolls hop in
       this.jump += dt;
+      // "Wheee!" in mid-air (after the dolls' cheer has started), then a splash as each one lands
+      if (this.jump >= 0.35 && this.jump - dt < 0.35) this.c.sound.fx('wheee', { gain: 0.75 });
       this.d.dolls.forEach(([x, z], i) => {
         const u = Math.min(1, Math.max(0, (this.jump - i * 0.2) / 0.6)), r = this.figs[i].root;
         const tx = x + (px - x) * 0.55, tz = z + (pz - z) * 0.55;
         r.position.set(x + (tx - x) * u, this.c.terrain.heightAt(x, z) + Math.sin(u * Math.PI) * 0.45 - u * 0.1, z + (tz - z) * u);
         if (u >= 1 && u < 1.05) this.c.fx.splash(tx, r.position.y + 0.1, tz, 10, 0, 0, 1, 0.025);
+        if (u >= 1 && (this.jump - dt - i * 0.2) / 0.6 < 1) this.c.sound.fx(i ? 'splash' : 'bigsplash', { gap: 0.1 });
         this.figs[i].update(dt);
       });
       return this.jump > 2 ? 'win' : 'running';
@@ -197,7 +199,7 @@ export class PoolToy implements Toy {
     if (this.t > this.d.seconds + SETTLE) {
       const deep = w.depthAt(px, pz);
       if (deep >= this.d.depth) {
-        this.figs.forEach(f => f.play('cheer')); this.c.fx.confetti(px, this.focus.y + 0.5, pz, 100); this.winMsg = this.d.text?.win ?? 'Splash! Pool party!'; this.c.sound.go();
+        this.figs.forEach(f => f.play('cheer')); this.c.fx.confetti(px, this.focus.y + 0.5, pz, 100); this.winMsg = this.d.text?.win ?? 'Splash! Pool party!'; this.c.sound.say('yay');
         if (this.d.jump === false) return 'win';
         this.jump = 0; return 'running';
       }
@@ -215,7 +217,11 @@ export class PoolToy implements Toy {
     if (d.look === 'volcano') w.crust = Math.min(1, Math.max(0, (t - d.seconds) / 3));
     lk.run(dt, t);
     // (not once the verdict's in: a late trickle can't turn the ending into a different one)
-    if (!this.res && !this.soaked && w.wetShare(d.picnic, 0.012) > 0.08) { this.soaked = true; this.c.sound.splash(0.6); this.figs.forEach(f => f.play('facepalm')); }
+    if (!this.res && !this.soaked && w.wetShare(d.picnic, 0.012) > 0.08) {
+      this.soaked = true; this.figs.forEach(f => f.play('facepalm'));
+      // lava in the nest hisses ("Oh no!"); water in the kennel is a big splash
+      if (d.look === 'volcano') { this.c.sound.fx('sizzle', { gap: 0.05 }); this.c.sound.say('ohno'); } else this.c.sound.splash(0.6);
+    }
     const [px, pz] = d.pool, deep = w.depthAt(px, pz);
     if (d.look === 'hydrant' && !this.res && this.outAt < 0 && deep >= d.depth) {
       // the fire's out: the firefighters shut the hydrant, so the spare water doesn't keep running about
@@ -224,6 +230,7 @@ export class PoolToy implements Toy {
       for (const h of (w as unknown as { hoseCells?: { until?: number }[] }).hoseCells ?? []) h.until = Math.min(h.until ?? Infinity, w.time + FIRE.shut);
       lk.shut?.(t + FIRE.shut);
       this.figs.forEach((f, i) => f.play(i ? 'thumbsup' : 'point'));
+      this.c.sound.say('firesout');
     }
     for (const f of this.figs) f.update(dt);
     lk.aim(this.focus, dt, t, !!this.res || this.soaked);
@@ -332,7 +339,7 @@ const rockGeo = () => { const g = new THREE.DodecahedronGeometry(1, 0); const p 
  *  you can see them; FACE turns them to look at it */
 const RIM: [number, number][] = [[0.03, 0.37], [0.37, 0.03], [0.3, 0.3]], FACE = Math.PI / 4;
 
-interface Egg { g: THREE.Group; top: THREE.Group; baby: Trex; at: [number, number]; v: THREE.Vector3; hatched: boolean; spin: number }
+interface Egg { g: THREE.Group; top: THREE.Group; baby: Trex; at: [number, number]; v: THREE.Vector3; hatched: boolean; spin: number; peeped?: boolean }
 
 class VolcanoLook implements Look {
   private g: THREE.Group | null = null;
@@ -350,6 +357,8 @@ class VolcanoLook implements Look {
   private signs: THREE.Group[] = [];
   private scorch: THREE.Mesh[] = [];
   private won = false;
+  // the sounds' own timers: lava bombs "pchoo", lava "bloop"s, the dinos' footsteps; the lake's first hiss; the eggs' nervous tapping
+  private pchooT = 0; private bloopT = 0; private stepT = 0; private nb = 0; private lakeHot = false; private tapped = false;
   constructor(private d: PoolDef, private c: ToyCtx) {}
 
   private get nestAt(): [number, number] { const p = this.d.picnic; return [(p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2]; }
@@ -496,6 +505,10 @@ class VolcanoLook implements Look {
     this.breathe(T);
     // now and then an egg gives a little wiggle
     this.eggs.forEach((e, i) => { e.g.rotation.z = Math.pow(Math.max(0, Math.sin(T * 0.8 + i * 2.1)), 12) * 0.18 * Math.sin(T * 26); });
+    // the volcano grumbles while you build; the first egg's wiggle (every 8 s or so) goes tk-tk-tk
+    this.c.sound.loop('rumble', 0.18, 0.85);
+    const wig = (u: number) => Math.pow(Math.max(0, Math.sin(u * 0.8)), 12);
+    if (wig(T) > 0.3 && wig(T - dt) <= 0.3) this.c.sound.fx('tiktik', { gain: 0.45 });
   }
 
   /** the big dinos sway their tails and look about */
@@ -510,6 +523,7 @@ class VolcanoLook implements Look {
   start(focus: THREE.Vector3) {
     this.reset();
     this.tick = 0; this.puffT = 0; this.bombT = 0; this.hissT = 0; this.scanT = 0; this.res0 = this.won = false;
+    this.pchooT = 1.4; this.bloopT = 2.2; this.stepT = 0; this.nb = 0; this.lakeHot = this.tapped = false;
     const [vx, vz] = this.d.hose, y = this.craterY();
     focus.set(vx, y, vz); this.front.set(vx, y, vz);
     // KABOOM!
@@ -530,6 +544,16 @@ class VolcanoLook implements Look {
     if (t < 1.5) this.c.shake(0.15);
     else if (t < this.d.seconds && Math.random() < dt * 0.8) this.c.shake(0.05);
     if (t < this.d.seconds) this.c.sound.roll(40);
+    // the eruption's rumble: a full roar at first, rumbling on while the lava comes, dying away as it cools
+    const S = this.d.seconds, rum = t < 1.5 ? 1 : t < S ? 0.65 : 0.65 * Math.max(0, 1 - (t - S) / 3);
+    if (rum > 0.01) this.c.sound.loop('rumble', rum, t < S ? 1 : 0.9);
+    if (t < S) {
+      // lava bombs flying out ("pchoo!") and the lava running down ("bloop"), each every second and a half or so
+      // (not every bomb), in between each other
+      this.pchooT -= dt; this.bloopT -= dt;
+      if (this.pchooT <= 0) { this.nb++; this.pchooT = 1.3 + 0.12 * (this.nb * 7 % 5); this.c.sound.fx('pchoo', { gain: 0.5, rate: 0.9 + 0.05 * (this.nb % 4) }); }
+      if (this.bloopT <= 0) { this.bloopT = 1.6 + 0.15 * (this.nb * 3 % 4); this.c.sound.fx('bloop', { gain: 0.6 }); }
+    }
     if (!this.g) return;
     this.tick += dt;
     for (const l of this.lavas) l.tick(dt);
@@ -547,7 +571,12 @@ class VolcanoLook implements Look {
       const r = this.d.drain;
       for (let k = 0; k < 6; k++) {
         const x = r.x0 + (r.x1 - r.x0) * (0.2 + 0.6 * Math.random()), z = r.z0 + Math.random() * 0.6;
-        if (w.depthAt(x, z) > 0.003) { this.plume!.puff(x, this.c.terrain.heightAt(x, z) + 0.05, z, 0.1, 'white', 0.5); break; }
+        if (w.depthAt(x, z) > 0.003) {
+          this.plume!.puff(x, this.c.terrain.heightAt(x, z) + 0.05, z, 0.1, 'white', 0.5);
+          // TSSSS: loud the first time the lava gets to the lake, then a quiet hiss now and then
+          this.c.sound.fx('sizzle', this.lakeHot ? { gain: 0.35, gap: 4 } : { gain: 0.8 }); this.lakeHot = true;
+          break;
+        }
       }
     }
     if (!this.res0) this.breathe(this.tick);
@@ -578,13 +607,16 @@ class VolcanoLook implements Look {
     if (!this.g) return;
     const t = this.c.terrain, [nx, nz] = this.nestAt;
     if (win) {
-      // the eggs wobble, crack, and out pop the babies, squeaking; Mama roars, hooray!
+      // the eggs wobble (tk-tk-tk), crack, and out pop the babies, squeaking; Mama roars, hooray!
       this.breathe(this.tick);
+      if (!this.tapped && u > 0.1) { this.tapped = true; this.c.sound.fx('tiktik', { gain: 0.7 }); }
       this.eggs.forEach((e, i) => {
         const at = 0.8 + i * 0.25;
         if (u < at) { e.g.rotation.z = Math.sin(u * 30 + i) * 0.25 * Math.min(1, u / at); return; }
+        // (each baby squeaks a moment after its shell cracks)
+        if (e.hatched && !e.peeped && u >= at + 0.1) { e.peeped = true; this.c.sound.fx('eep', { rate: 1.1 }); }
         if (!e.hatched) {
-          e.hatched = true; e.g.rotation.z = 0; e.baby.g.visible = true; this.c.sound.say('eep');
+          e.hatched = true; e.peeped = false; e.g.rotation.z = 0; e.baby.g.visible = true; this.c.sound.fx('crack');
           e.v.set((Math.random() - 0.5) * 0.8, 1.6, (Math.random() - 0.5) * 0.8); e.spin = (Math.random() - 0.5) * 12;
           this.c.fx.spawn({ x: nx + e.at[0], y: this.nest.position.y + 0.2, z: nz + e.at[1], vy: 0.6, size: 0.03, life: 0.5, grow: 0, color: 0xfff1d2 });
         }
@@ -609,12 +641,14 @@ class VolcanoLook implements Look {
       }
       return;
     }
-    // lava in the nest: grab the eggs and RUN (hot hot hot!)
+    // lava in the nest: grab the eggs and RUN (hot hot hot! once the "oh no!" is out)
     if (!this.ran) {
-      this.ran = true; this.c.sound.say('hothot');
+      this.ran = true; this.c.sound.say('hothot', { wait: 1.7 });   // (waits out the longest "oh no!")
       for (const e of this.eggs) { const p = e.g.getWorldPosition(new THREE.Vector3()); this.g.add(e.g); e.g.position.copy(p); e.g.rotation.set(0, 0, 0); }
     }
     const run = Math.max(0, u - 0.35), go = Math.min(2.8, run * 1.3 + run * run * 0.25);
+    // big dino feet thumping off (a stomp every few strides, not every one)
+    if (u > 0.35 && (this.stepT -= dt) <= 0) { this.stepT = 0.38; this.c.sound.fx('stomp', { gain: 0.6 }); }
     this.spots.forEach((s, i) => {
       // Mama off up the box, the triceratops off down it, away from the lava
       const hd = i ? 0.95 : 2.3, r = s.dino, x = s.x + Math.sin(hd) * go, z = s.z + Math.cos(hd) * go;
@@ -651,6 +685,9 @@ class FireLook implements Look {
   private engine!: THREE.Group; private ladder!: THREE.Group;
   private cones: THREE.Group[] = [];
   private tick = 0; private smokeT = 0; private relay = 0; private yelled = false;
+  /** the second line of a result beat (the dolls' "woo-hoo", the puppy's shake, "hot hot hot"); the dolls' and the
+   *  puppy's chatter while you build, and their "help!" as the run starts */
+  private yelled2 = false; private chatT = 3; private chat = 0; private helped = false;
   private plume: Plume | null = null;
   private nozzle = new THREE.Vector3(); private aimDir = new THREE.Vector3(1, 0, 0);
   constructor(private d: PoolDef, private c: ToyCtx) {}
@@ -776,7 +813,7 @@ class FireLook implements Look {
     this.cap.position.set(0.135, 0.15, 0); this.cap.rotation.set(0, 0, 0); this.capV.set(0, 0, 0); this.capSpin = 0;
     for (const f of this.flames) { f.out = false; f.g.visible = true; }
     this.dolls.forEach(dl => { dl.g.position.z = this.d.house!.z1 - (this.d.house!.z0 + this.d.house!.z1) / 2 + 0.035; dl.g.rotation.set(0, 0, 0); });
-    this.yelled = false;
+    this.yelled = this.yelled2 = this.helped = false;
     this.lay();
     this.ladderUp(0);
   }
@@ -833,6 +870,10 @@ class FireLook implements Look {
     if (this.relay <= 0) { this.relay = 0.25; this.lay(); }
     this.flames.forEach(f => { f.g.userData.k = 1; f.g.visible = true; });
     this.flicker(dt);
+    // the roof crackles while you build; now and then the dolls cry "help!" or the puppy yaps (taking turns), less
+    // often the longer the build goes on: 8 s apart, then 12, 16, 20, then every 24 s
+    this.c.sound.loop('crackle', 0.4);
+    if ((this.chatT -= dt) <= 0) { const n = this.chat++; this.chatT = 8 + 4 * Math.min(4, n); this.c.sound.say(n % 2 ? 'arf' : 'help', { prio: 1 }); }
   }
 
   start(focus: THREE.Vector3) {
@@ -847,7 +888,12 @@ class FireLook implements Look {
   run(dt: number, t: number) {
     const gush = t < Math.min(this.d.seconds, this.shutAt);
     if (gush) this.c.sound.roll(60);
-    else if (t - dt < this.shutAt && t >= this.shutAt) this.c.sound.hit(0.25);   // clunk: shut
+    else if (t - dt < this.shutAt && t >= this.shutAt) this.c.sound.fx('clunk');   // clunk: shut
+    // the dolls at the windows: "Help! Heeelp!" (once "let's see" is said)
+    if (!this.helped && t > 1.4) { this.helped = true; this.c.sound.say('help', { prio: 3 }); }
+    // the flames crackle as loud as they're big (and stop when they're out)
+    let burn = 0; for (const f of this.flames) if (!f.out && f.g.visible) burn += (f.g.userData.k as number | undefined) ?? 1;
+    if (burn > 0.02) this.c.sound.loop('crackle', Math.min(0.85, 0.12 + 0.13 * burn));
     if (!this.g) return;
     const [hx, hz] = this.d.hose, a = this.aimDir;
     // pop! the cap flies off, and the hydrant gushes
@@ -867,7 +913,7 @@ class FireLook implements Look {
       const k = Math.max(0, 1 - deep / (this.d.depth * f.f));
       f.g.userData.k = k;
       if (k <= 0.02 && !f.out) {
-        f.out = true; f.g.visible = false; this.c.sound.splash(0.3);
+        f.out = true; f.g.visible = false; this.c.sound.fx('sizzle', { gain: 0.7, gap: 0.25 });   // pfft, into steam
         const q = f.g.getWorldPosition(new THREE.Vector3());
         for (let n = 0; n < 5; n++) this.plume!.puff(q.x + (Math.random() - 0.5) * 0.12, q.y + 0.05 + n * 0.04, q.z + (Math.random() - 0.5) * 0.12, 0.09, 'white', 0.6);
       } else if (k > 0.1 && f.out && t < this.shutAt) { f.out = false; f.g.visible = true; }   // (once it's shut, out is out)
@@ -898,16 +944,19 @@ class FireLook implements Look {
       });
       this.ladderUp(Math.min(1, u / 1.6));
       if (!this.yelled && u > 0.4) {
-        this.yelled = true; this.c.sound.say('wooo');
+        this.yelled = true;
         const p = this.house.position; this.c.fx.confetti(p.x, p.y + 1.1, p.z, 140);
       }
+      // "Woo-HOO!" from the windows, once the horn's had its beep beep
+      if (!this.yelled2 && u > 0.9) { this.yelled2 = true; this.c.sound.say('woohoo'); }
       this.tail.rotation.z = Math.sin(T * 20) * 0.8;
       if (u < 1.2 && Math.random() < dt * 10) this.plume!.puff(this.house.position.x + (Math.random() - 0.5) * 0.6, this.house.position.y + 0.85, this.house.position.z + (Math.random() - 0.5) * 0.6, 0.08, 'white', 0.5);
       return;
     }
     if (soaked) {
-      // SPLASH, PUPPY! up onto the kennel roof, and a big shake
-      if (!this.yelled) { this.yelled = true; this.c.sound.say('eep'); }
+      // SPLASH, PUPPY! up onto the kennel roof ("arf! arf!"), and a big shake ("brrrr-RUFF!", cutting in)
+      if (!this.yelled) { this.yelled = true; this.c.sound.say('arf'); }
+      if (!this.yelled2 && u > 0.6) { this.yelled2 = true; this.c.sound.say('dogshake', { prio: 5.5 }); }
       const k = ease(u / 0.5), kp = this.kennel.position, p0 = this.puppy.position;
       const p = this.d.picnic, ux = (p.x0 + p.x1) / 2 + 0.25, uz = p.z1 - 0.3, gy = this.c.terrain.heightAt(ux, uz);
       p0.set(ux + (kp.x - ux) * k, gy + (kp.y + 0.4 - gy) * k + Math.sin(k * Math.PI) * 0.3, uz + (kp.z - uz) * k);
@@ -915,10 +964,11 @@ class FireLook implements Look {
       if (u > 0.6 && Math.random() < dt * 30) this.c.fx.splash(p0.x, p0.y + 0.1, p0.z, 2, 0, 0, 0.6, 0.014);
       return;
     }
-    // STILL BURNING: the flames flare right back up
-    if (!this.yelled) { this.yelled = true; this.c.sound.say('hothot'); }
+    // STILL BURNING: the flames flare right back up (FWOOSH), then "hot hot hot!"
+    if (!this.yelled) { this.yelled = true; this.c.sound.fx('fwoosh'); }
+    if (!this.yelled2 && u > 0.4) { this.yelled2 = true; this.c.sound.say('hothot'); }
     for (const f of this.flames) { f.g.visible = true; f.out = false; f.g.userData.k = ease(u / 0.4) * (1.25 + 0.1 * Math.sin(u * 10)); }
   }
 
-  stop() { this.wet = this.ending = false; this.plume?.clear(); this.reset(); }
+  stop() { this.wet = this.ending = false; this.plume?.clear(); this.reset(); this.chat = 0; this.chatT = 8; }
 }

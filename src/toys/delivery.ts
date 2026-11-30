@@ -52,6 +52,8 @@ export class DeliveryToy implements Toy {
   private side = 1;
   private p0 = new THREE.Vector3();   // where it got to
   private idleT = 0;
+  /** the dolls' "byee!" while you build (8 s apart at first, less often as it goes on), and when the piano lands in a WHOOPSIE */
+  private byeT = 3; private byeN = 0; private pianoAt = Infinity;
 
   constructor(private d: DeliveryDef, private c: ToyCtx) {
     this.goal = d.text?.goal ?? '🚚 Get the dump truck up to the building site';
@@ -183,10 +185,14 @@ export class DeliveryToy implements Toy {
     if (this.house.g.parent !== this.mount || this.flies.length) this.loadUp();
     this.house.g.rotation.z = -this.roll * 0.8;
     // the dolls wave from the roof now and then
-    const was = this.idleT; this.idleT += dt;
+    const was = this.idleT; this.idleT += dt; this.byeT -= dt;
     this.dolls.forEach((f, k) => {
       const at = (this.idleT + k * 1.7) % 5, before = (was + k * 1.7) % 5;
-      if (at < before) f.play('wave');
+      if (at < before) {
+        f.play('wave');
+        // waving goodbye to their old house: "Byeee!" (8 s apart, then less often the longer the build goes on)
+        if (this.byeT <= 0) { this.byeT = 8 + 4 * Math.min(4, this.byeN++); this.c.sound.say('byee', { prio: 1 }); }
+      }
       f.update(dt);
     });
   }
@@ -203,9 +209,8 @@ export class DeliveryToy implements Toy {
 
   start() {
     this.findPath();
-    this.s = 0; this.phase = 'drive'; this.phaseT = 0;
+    this.s = 0; this.phase = 'drive'; this.phaseT = 0; this.pianoAt = Infinity;
     if (this.house) { this.loadUp(); this.dolls.forEach(f => f.pose()); }
-    this.c.sound.go();
   }
 
   /** where the truck goes: the best road you've made. If there isn't one, it looks again letting itself break the rules
@@ -317,15 +322,23 @@ export class DeliveryToy implements Toy {
     this.flyAll();
     if (this.phase === 'drive') {
       this.s += SPEED * dt;
+      // beep beep, off it goes (once "let's see" is said)
+      if (this.s >= SPEED * 1.3 && this.s - SPEED * dt < SPEED * 1.3) this.c.sound.go();
       const a = this.along(this.s);
       let dy = a.dir - this.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
       this.yaw += dy * Math.min(1, dt * 6);
       this.pose(a.p.x, a.p.z);
       for (const wl of this.wheels) wl.rotation.x += SPEED * dt / 0.075;
       this.c.sound.roll(90);
-      // the house leans further than the truck does, so a tippy road shows
-      if (this.house) { this.house.g.rotation.z = -this.roll * 0.8; this.dolls.forEach(f => f.update(dt)); }
-      if (a.end) { this.phase = this.reached ? 'tip' : 'stuck'; this.phaseT = 0; this.p0.copy(tr.position); }
+      // brrrm-brrrm: the toy truck's motor, working harder uphill
+      const up = Math.max(0, -this.truck.rotation.x);
+      this.c.sound.loop('truckloop', 0.55, 0.95 + Math.min(0.2, up * 0.8));
+      // the house leans further than the truck does, so a tippy road shows (and creaks)
+      if (this.house) {
+        this.house.g.rotation.z = -this.roll * 0.8; this.dolls.forEach(f => f.update(dt));
+        if (Math.abs(this.roll) > 0.14) this.c.sound.fx('creak', { gain: 0.45, gap: 3 });
+      }
+      if (a.end) { this.phase = this.reached ? 'tip' : 'stuck'; this.phaseT = 0; this.p0.copy(tr.position); this.c.sound.roll(0); }
       return 'running';
     }
     this.phaseT += dt;
@@ -336,6 +349,8 @@ export class DeliveryToy implements Toy {
     const last = this.path[this.path.length - 1];
     this.pose(last.x - Math.sin(this.yaw) * 0.2 * k, last.z - Math.cos(this.yaw) * 0.2 * k);
     for (const wl of this.wheels) wl.rotation.x += dt * 30 * (1 - k);
+    // wheels spinning: "nnnngghh"
+    if (this.phaseT < 0.9) this.c.sound.loop('struggle', 0.6, 1.1);
     if (this.phaseT < 0.8 && Math.random() < dt * 20) {
       this.c.fx.dust(last.x, last.y, last.z, 2, 0.5);
       // spinning wheels fling sand out the back
@@ -378,14 +393,23 @@ export class DeliveryToy implements Toy {
     if (nx > w.x0 + 0.25 && nx < w.x1 - 0.25 && nz > w.z0 + 0.25 && nz < w.z1 - 0.25) this.pose(nx, nz);
     if (T < 1.4) for (const wl of this.wheels) wl.rotation.x += dt * 4;
     this.bed.rotation.x = -0.35 * ease(T / 0.5) * (1 - ease((T - 1.5) * 2));
+    // the bed tips up ("wheee-bluurp"), the motor ticking over as it creeps on, then dying away
+    if (T < dt * 1.5) this.c.sound.fx('tip', { gain: 0.55 });
+    if (T < 1.4) this.c.sound.loop('truckloop', 0.4 * (1 - T / 1.4), 0.9);
+    // the moving-in sounds, in turn: the door creaks open, "Home sweet hoooome!", the lights go ding, the dolls hop down
+    if (T >= 1.5 && T - dt < 1.5) this.c.sound.fx('creak', { gain: 0.55 });
+    if (T >= 1.7 && T - dt < 1.7) this.c.sound.say('homesweet');
+    if (T >= 1.9 && T - dt < 1.9) this.c.sound.fx('ding', { take: 2 });
+    for (const at of [2.0, 2.2]) if (T >= at && T - dt < at) this.c.sound.fx('hup', { gain: 0.6 });
     if (T > 4.0) { this.winMsg = this.d.text?.win ?? 'Home sweet home!'; return 'win'; }
     if (!h || !g) return 'running';
     if (T >= 0.5 && h.g.parent === this.mount) {
-      // off the truck: it's the lawn's now
+      // off the truck: it's the lawn's now ("shhhh-woop")
       g.attach(h.g);
       const to = new THREE.Vector3(this.p0.x - fx * 0.1, w.top + 0.02, this.p0.z - fz * 0.1);
       this.fly(h.g, to, T, 0.8, 0.04, new THREE.Euler(0, this.yaw + Math.PI, 0));
       this.dolls.forEach(f => f.play('cheer'));
+      this.c.sound.fx('slideoff');
     }
     if (T >= 1.3 && T - dt < 1.3) { const p = h.g.position; this.c.fx.dust(p.x, p.y, p.z, 12, 0.6); this.c.sound.hit(0.02); this.c.shake(0.04); }
     // the door swings open and the lights come on
@@ -400,9 +424,10 @@ export class DeliveryToy implements Toy {
         this.fly(f.root, to, T + k * 0.2, 0.5, 0.2, new THREE.Euler(0, yaw + side * 0.25, 0));
       });
     }
+    // (they clap to "home sweet home", still going: no horn on top of it)
     if (T >= 2.9 && T - dt < 2.9) {
       this.dolls.forEach(f => f.play('clap'));
-      const p = h.g.position; this.c.fx.confetti(p.x, p.y + 0.6, p.z, 110); this.c.sound.say('wooo'); this.c.sound.go();
+      const p = h.g.position; this.c.fx.confetti(p.x, p.y + 0.6, p.z, 110);
     }
     this.dolls.forEach(f => f.update(dt));
     this.focus.lerp(h.g.position, ease(T * 0.8));
@@ -417,14 +442,16 @@ export class DeliveryToy implements Toy {
     if (T > 3.2) { this.failMsg = this.d.text?.tip ?? 'WHOOPSIE!'; return 'fail'; }
     if (!h || !g) return 'running';
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), rx = Math.cos(this.yaw) * this.side, rz = -Math.sin(this.yaw) * this.side;
-    // it leans more and more...
-    if (T < 0.6) { h.g.rotation.z = -this.roll * 0.8 + this.side * T * 0.7; for (const wl of this.wheels) wl.rotation.x += dt * 4; }
+    // it leans more and more (eeeerrrk)...
+    if (T < 0.6) { h.g.rotation.z = -this.roll * 0.8 + this.side * T * 0.7; for (const wl of this.wheels) wl.rotation.x += dt * 4; if (T < dt * 1.5) this.c.sound.fx('creak', { gain: 0.5 }); }
     else if (h.g.parent === this.mount) {
-      // ...and off it goes, over onto its side in the sand
+      // ...and off it goes, over onto its side in the sand: "Whoooaaa!"
       g.attach(h.g);
       const p = tr.position, to = new THREE.Vector3(p.x + rx * 0.5, 0, p.z + rz * 0.5); to.y = this.floor(to.x, to.z) + 0.13;
       this.fly(h.g, to, T, 0.55, 0.06, new THREE.Euler(0, this.yaw + Math.PI, this.side * 1.45, 'YXZ'));
-      this.c.sound.say('eep');
+      this.c.sound.say('whoa');
+      // (the piano's the last thing out: PLONK-a-donk when it lands)
+      this.pianoAt = T + 0.15 + 3 * 0.12 + 0.6;
       // out tumbles the furniture, the bath first, then the dolls fly off the roof and land in it
       let tub = new THREE.Vector3();
       this.stuff.forEach((s, k) => {
@@ -439,7 +466,8 @@ export class DeliveryToy implements Toy {
         this.fly(f.root, new THREE.Vector3(tub.x + rx * (k ? 0.025 : -0.025), tub.y + 0.02, tub.z + fx * (k ? 0.02 : -0.02)), T + 0.55 + k * 0.15, 0.6, 0.4, new THREE.Euler(0, this.yaw + k * Math.PI, 0), 1);
       });
     }
-    if (T >= 1.15 && T - dt < 1.15) { const p = h.g.position; this.c.fx.dust(p.x, p.y, p.z, 16, 0.8); this.c.sound.hit(0.03); this.c.shake(0.1); }
+    if (T >= 1.15 && T - dt < 1.15) { const p = h.g.position; this.c.fx.dust(p.x, p.y, p.z, 16, 0.8); this.c.sound.hit(0.03); this.c.sound.fx('crash'); this.c.shake(0.1); }
+    if (T >= this.pianoAt && T - dt < this.pianoAt) this.c.sound.fx('piano', { gain: 0.75 });
     if (T >= 1.95 && T - dt < 1.95) { const d = this.dolls[0].root.position; this.c.fx.splash(d.x, d.y + 0.05, d.z, 14, 0, 0, 0.8); this.c.sound.splash(0.3); this.dolls.forEach(f => f.play('facepalm')); }
     this.dolls.forEach(f => f.update(dt));
     this.focus.lerp(h.g.position, Math.min(1, T * 0.7));
@@ -463,7 +491,7 @@ export class DeliveryToy implements Toy {
     }
   }
 
-  stop() { this.bed.rotation.x = 0; this.load.visible = !this.home; this.loadUp(); }
+  stop() { this.bed.rotation.x = 0; this.load.visible = !this.home; this.loadUp(); this.byeN = 0; this.byeT = 8; }
   trace() { const l = this.path[this.path.length - 1]; return `reached=${this.reached} why=${this.why} end=(${l?.x.toFixed(2)},${l?.y.toFixed(2)},${l?.z.toFixed(2)}) phase=${this.phase}`; }
 }
 

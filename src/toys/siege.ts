@@ -54,13 +54,14 @@ export class SiegeToy implements Toy {
     this.t = 0; this.down = this.d.soldiers.map(() => false); this.landed = this.d.balloons.map(() => false);
     this.c.water.reset({ sources: [], soak: 0.0012 });
     this.c.water.active = true;
-    this.c.sound.go();
+    this.c.sound.say('incoming');
   }
 
   update(dt: number): ToyStatus {
     this.t += dt;
     const [sx, sz] = this.d.from, top = 2.4;
     // balloons in the air, and the ones that land burst
+    let fly = -1;
     this.d.balloons.forEach((b, i) => {
       const u = (this.t - b.t) / FLIGHT, m = this.balls[i];
       if (u < 0 || this.landed[i]) { m.visible = false; return; }
@@ -72,14 +73,18 @@ export class SiegeToy implements Toy {
         this.c.sound.splash(0.9);
         return;
       }
+      if (u < 0.75) fly = Math.max(fly, u);
       m.visible = true;
       m.position.set(sx + (b.x - sx) * u, (1 - u) * top + u * gy + Math.sin(u * Math.PI) * 1.4, sz + (b.z - sz) * u);
     });
+    // a falling-bomb whistle while one's in the air, louder and lower as it comes down. It lets go just before the
+    // splash (so it's gone by the next throw, and that one whistles from the top again)
+    if (fly >= 0) this.c.sound.loop('whistle', 0.35 + 0.6 * fly, 1.15 - 0.4 * fly);
     this.c.water.step(dt);
-    // a soldier standing in water goes over
+    // a soldier standing in water goes over: whoa! (one at a time: the mouth's busy with the first)
     this.d.soldiers.forEach(([x, z], i) => {
       const r = this.figs[i].root;
-      if (!this.down[i] && this.c.water.depthAt(x, z) > 0.02) { this.down[i] = true; this.c.sound.hit(0.01); }
+      if (!this.down[i] && this.c.water.depthAt(x, z) > 0.02) { this.down[i] = true; this.c.sound.hit(0.01); this.c.sound.say('whoa', { wait: 0.6 }); }
       if (this.down[i]) r.rotation.x = Math.min(Math.PI / 2, r.rotation.x + dt * 6);
       this.figs[i].update(dt);
     });
@@ -89,7 +94,11 @@ export class SiegeToy implements Toy {
     const last = Math.max(...this.d.balloons.map(b => b.t)) + FLIGHT;
     if (this.t > last + SETTLE) {
       const wet = this.down.filter(Boolean).length;
-      if (!wet) { this.figs.forEach(f => f.play('cheer')); this.c.fx.confetti(cx, this.focus.y + 0.6, cz, 120); this.winMsg = 'Every soldier stayed dry!'; return 'win'; }
+      if (!wet) {
+        // hoo-RAH! (the happy take: an fx, so it rides along under the game's win cheer on the same beat)
+        this.figs.forEach(f => f.play('cheer')); this.c.fx.confetti(cx, this.focus.y + 0.6, cz, 120); this.c.sound.fx('hoorah', { take: 1, gain: 0.75 });
+        this.winMsg = 'Every soldier stayed dry!'; return 'win';
+      }
       this.failMsg = `SPLOOSH!<small>${wet} soldier${wet > 1 ? 's' : ''} got soaked. Taller walls, or a moat to lead the water away</small>`;
       return 'fail';
     }

@@ -16,8 +16,23 @@ Sand is real sand (ElevenLabs sound effects):
 
 No TTS remains in the kid pack.
 
-### kid — the toys' lines (toy scenes call `sound.say(line)`)
-**For the developer to record** with your own mouth, like the machine noises: save each as `public/audio/kid/<line>.m4a` and add `"<line>.m4a"` to the `kid` list in manifest.json (a second take is `<line>_2.m4a`). They get the same +30% pitch shift, and play on the kid's voice bus (one mouth at a time, fairly important: priority 5). Until a line is recorded, a little synth voice (a few pitched syllables, audio.ts `SAY`) does it.
+### kid — the mouth cues (recorded)
+**Recorded by the developer**, 109 cues in 149 takes on top of the machine noises: the toys' lines, character voices, splashes, crashes, loops, and the game's own reactions ("Let's see!", "Awww…", "Ding!"). What each one is and where it plays: `tools/design/mouth-cue-sheet.md`; which were recorded (and which were skipped): `tools/design/recorded-cues.txt`. A name that isn't recorded plays nothing.
+
+**Naming and takes.** `public/audio/kid/<cue>.m4a`, extra takes `<cue>_2.m4a`, `<cue>_3.m4a`…, every one listed (with the `.m4a`) in the `kid` list of manifest.json. Takes are picked at random, never the same one twice in a row. **Ordered takes** play in a fixed order instead, by number: `ding` (low, mid, high: the JOB DONE stars), `countdown` (three, two, one, GO), `lap` (lap two, last lap); code asks for one with `{ take: i }` (0-based).
+
+**Importing new takes:** `python tools/import-takes.py "<Sound Recordings folder>" [--since 2026-11-30]` copies the recordings made since that date into `public/audio/kid` with the cue sheet's names (its `RENAME` table maps a recorder file name like `dinglow` or `whoa2` to its cue; `ORDER` fixes the order of ordered takes), numbers the takes, and adds them to the manifest. It won't overwrite the machine noises.
+
+**At load** (audio.ts), every kid `.m4a` is trimmed of silence, normalised and pitch-shifted +30%, all in a background worker after the first click or key: the machine noises first, then the game's reactions, then the rest, three cues at a time (about 2 s for everything on a fast machine, 5 s on a slow one, and no frame stalls). A cue needed before it has loaded jumps the queue and is silent that once (the toys' first 18 lines fall back to their little synth voice). Quick hits recorded several to a file (`stomp`, `hup`, `crack`, `boing`, `bloop`, `eep`, `splash`) are cut apart at the silences, each hit a take of its own. A loop gets its tail crossfaded into its start, so it repeats seamlessly.
+
+**How they play** (`ToyCtx.sound` for the toys, `say`/`fx`/`loop` in audio.ts):
+- `say(cue, { prio, take, gain, rate, wait })`: the kid's one mouth. One sound at a time; a line is protected for its whole length (up to 2 s): only something more important cuts in, anything equal or less is dropped, or waits up to `wait` seconds for its turn. Priorities: 1 chatter while you build · 2-4 the machine noises · 4.5 "Let's see!" · 5 a toy's line (default) · 6 the game talking to you (Ready-go, Nice, Nope, Back to work, Ooh, Ta-da) · 9 the win cheer.
+- `fx(cue, { gain, rate, take, gap })`: a one-shot that overlaps anything (hup, stomp, crack, ding, splash, creak…); each cue has a minimum gap so fast repeats don't machine-gun.
+- `loop(cue, level, rate)`: a bed (sea, rumble, crackle, snore, march, ufohum, carloop, truckloop, ballroll, jetengine), kept alive by calling it every frame, gone within ~0.2 s of the last call.
+- What actually played is in `window.__shifter.soundLog` (and `soundStats()`, `audioLoadStats()`, `sfx.cues()` for each take's length).
+
+### kid — the toys' first lines
+These were the first 18, from before the recording session (each has a little synth voice in audio.ts `SAY`, used only while its recording is still loading):
 | line | say it like | who says it |
 |---|---|---|
 | roar | "RAWWRR!" (big, growly) | the dragon waking up, Rexy, Mama T-rex |

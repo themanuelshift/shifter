@@ -56,7 +56,13 @@ export class LavaToy implements Toy {
   private lidT = -1;
   private puffT = 0;
   private idleT = 0;
-  private leapt = false;
+  private points = 0;   // Captain Sandy's points at the toy box while you build (every other one, he shouts)
+  // the sounds: when the next hup, bloop and hi-yah may come (they're sparse), and the pals' one cheer and one head-shake
+  private hupT = 0;
+  private bloopT = 0;
+  private hiyahT = 0;
+  private yayed = false;
+  private noped = false;
   // visuals (none headless)
   private lava: Lava | null = null;
   private sheet: THREE.Mesh | null = null;
@@ -170,9 +176,11 @@ export class LavaToy implements Toy {
     if (this.lid) this.lid.rotation.z = 0;
     const [gx, gz] = this.d.goal;
     for (const k of this.kids) this.home(k, gx, gz);
-    // Captain Sandy points at the toy box now and then
+    // Captain Sandy points at the toy box now and then ("To the toy box!" every other time: chatter, so the
+    // machines' noises come first)
     const s = this.kids[0], ph = this.idleT % 7;
-    if (ph < dt) s.fig.play('point'); else if (ph >= 2.6 && ph - dt < 2.6) s.fig.pose();
+    if (ph < dt) { s.fig.play('point'); if (this.points++ % 2 === 0) this.c.sound.say('totoybox', { prio: 1 }); }
+    else if (ph >= 2.6 && ph - dt < 2.6) s.fig.pose();
     for (const k of this.kids) k.fig.update(dt);
     this.focus.set(this.d.start[0] + 1.5, 0.5, this.d.start[1]);
   }
@@ -206,7 +214,8 @@ export class LavaToy implements Toy {
   }
 
   start() {
-    this.T = 0; this.dipT = 0; this.landedT = -1; this.lidT = -1; this.puffT = 0; this.leapt = false;
+    this.T = 0; this.dipT = 0; this.landedT = -1; this.lidT = -1; this.puffT = 0;
+    this.hupT = this.bloopT = this.hiyahT = 0; this.yayed = this.noped = false;
     const [gx, gz] = this.d.goal, r = this.rules();
     this.kids.forEach((k, i) => {
       this.home(k, gx, gz); k.fig.pose();
@@ -217,18 +226,18 @@ export class LavaToy implements Toy {
       k.hop.go(p, RISE_T + PAL_LAG * i + (i ? 0.25 : 0));
     });
     this.parked = (this.c.machines?.() ?? []).map(m => ({ x: m.x, z: m.z, y: this.floor(m.x, m.z), h: m.heading }));
-    this.c.sound.go();
-    this.c.sound.say('lava');
     this.lavaY = LAVA_FROM;
   }
 
   update(dt: number): ToyStatus {
     this.T += dt;
     if (this.T >= 0.9 && this.T - dt < 0.9) this.note = ['THE FLOOR IS LAVA!', 1.6];
+    if (this.T >= 1.3 && this.T - dt < 1.3) this.c.sound.say('lava');   // (once the kid's "Let's see!" is said)
     const L = this.top, s = this.kids[0];
-    // the lava comes up, glowing and bubbling
+    // the lava comes up, glowing and bubbling, with a grumble that swells as it rises and settles to a simmer
     const u = Math.min(1, this.T / RISE_T);
     this.lavaY = LAVA_FROM + (L - LAVA_FROM) * (1 - (1 - u) * (1 - u));
+    this.c.sound.loop('rumble', this.T < RISE_T ? 0.3 + 0.5 * u : 0.25 + 0.55 * Math.max(0, 1 - (this.T - RISE_T) / 1.5), 0.92 + 0.1 * u);
     this.lava?.tick(dt);
     if (this.sheet) { this.sheet.position.y = this.lavaY; (this.sheet.material as THREE.MeshStandardMaterial).opacity = 0.35 + 0.57 * u; }
     this.bubble(dt);
@@ -259,7 +268,11 @@ export class LavaToy implements Toy {
       const r = k.hop.update(dt, this.c);
       // a superhero leap: up high, leaning into it with his arms out, and land with a squash
       if (k.hop.leaping && !k.hop.landed) {
-        if (k.air < 0) { k.air = 0; if (!k.leap) k.fig.play('cheer'); if (!this.leapt && sandy) { this.leapt = true; this.c.sound.say('boing'); } }
+        if (k.air < 0) {
+          k.air = 0; if (!k.leap) k.fig.play('cheer');
+          // HI-YAH! on Sandy's leaps (back to back, they come about a second apart: one shout every other leap)
+          if (sandy && this.T >= this.hiyahT) { this.hiyahT = this.T + 2; this.c.sound.say('hiyah'); }
+        }
         else k.air += dt;
         k.leap = true;
         const e = Math.min(1, k.air / (k.hop.hopT * 1.8)), up = Math.sin(e * Math.PI);
@@ -274,11 +287,17 @@ export class LavaToy implements Toy {
         const q = k.hold.position;
         for (const c of this.squishy) if (q.x >= c.p.x0 && q.x <= c.p.x1 && q.z >= c.p.z0 && q.z <= c.p.z1) c.s = 1;
         if (k.hop.leaping || q.y < L + 0.1) this.c.fx.dust(q.x, q.y, q.z, 3, 0.25, 0xe2c48a, 0.025);
+        // a little "hup!" now and then (whoever lands; the pals' voices a touch smaller)
+        if (!k.hop.leaping && this.T >= this.hupT) { this.hupT = this.T + 1.2 + Math.random() * 0.9; this.c.sound.fx('hup', { gain: 0.8, rate: sandy ? 1 : 1.12 }); }
       }
       if (r === 'done') {
         k.t = 0; k.leap = false; k.air = -1;
         if (k.path?.reached) this.jump(k);
-        else { k.st = 'stuck'; if (!sandy) k.fig.play('headshake'); }
+        else {
+          k.st = 'stuck';
+          // a pal shakes his head at the lava: "nuh-uh!" (below Sandy's lines, and it waits its turn)
+          if (!sandy) { k.fig.play('headshake'); if (!this.noped) { this.noped = true; this.c.sound.say('nope', { prio: 4, wait: 1 }); } }
+        }
       }
     } else if (k.st === 'jump') {
       k.hop.update(dt, this.c);
@@ -294,7 +313,9 @@ export class LavaToy implements Toy {
         const b = this.pad('toybox');
         if (b) this.c.fx.confetti((b.x0 + b.x1) / 2, b.top + 0.5, (b.z0 + b.z1) / 2, sandy ? 140 : 50);
         this.c.sound.hit(0.02);
-        if (sandy) { this.landedT = this.T; this.c.shake(0.05); this.c.sound.say('wooo'); }
+        // Sandy's WOO-HOO! (above a leap's hi-yah still going); the first pal in, a little yay under it
+        if (sandy) { this.landedT = this.T; this.c.shake(0.05); this.c.sound.say('woohoo', { prio: 5.5 }); }
+        else if (!this.yayed) { this.yayed = true; this.c.sound.fx('yay', { gain: 0.75 }); }
       }
     } else if (k.st === 'in') {
       k.hop.update(dt, this.c);
@@ -319,7 +340,7 @@ export class LavaToy implements Toy {
     k.st = 'jump'; k.t = 0;
     k.from.copy(k.hold.position);
     k.to.set(b.x0 + 0.45 + (i ? 0.25 : 0), b.top - 0.22, (b.z0 + b.z1) / 2 + [0, 0.45, -0.45][i]);
-    if (i === 0) { this.lidT = this.T; this.c.sound.hit(0.03); }
+    if (i === 0) { this.lidT = this.T; this.c.sound.hit(0.03); this.c.sound.fx('creak', { gain: 0.6, rate: 1.2 }); }   // the lid flips open
     k.fig.play('cheer');
   }
 
@@ -340,7 +361,7 @@ export class LavaToy implements Toy {
         const tx = b.x + dx / dl * 0.2, tz = b.z + dz / dl * 0.2;
         this.c.fx.smoke(tx, L + 0.03, tz, 0.6, 5); this.c.fx.smoke(tx, L + 0.05, tz, 0, 4);
         this.c.fx.dust(tx, L + 0.02, tz, 14, 0.5, 0xff8a1a, 0.04);
-        this.c.sound.say('hothot'); this.c.shake(0.06); k.fig.play('facepalm');
+        this.c.sound.say('hothot', { prio: 5.5 }); this.c.sound.fx('sizzle'); this.c.shake(0.06); k.fig.play('facepalm');
         if (this.ring) { this.ring.visible = true; this.ring.position.set(nx.x, L + 0.006, nx.z); }
       }
       const e = Math.min(1, (t - 0.4) / 0.15), hopY = Math.abs(Math.sin((t - 0.4) * 9)) * 0.13;
@@ -372,7 +393,11 @@ export class LavaToy implements Toy {
       const e = b.t / b.life;
       b.m.position.y = this.lavaY;
       b.m.scale.set(b.r * e, b.r * e * 0.8, b.r * e);
-      if (e >= 1) { b.life = 0; b.m.visible = false; this.c.fx.smoke(b.m.position.x, L + 0.03, b.m.position.z, 0.15, 1); }
+      if (e >= 1) {
+        b.life = 0; b.m.visible = false; this.c.fx.smoke(b.m.position.x, L + 0.03, b.m.position.z, 0.15, 1);
+        // bloop! (only now and then: several bubbles pop every second)
+        if (this.T >= this.bloopT) { this.bloopT = this.T + 1.6 + Math.random() * 1.6; this.c.sound.fx('bloop', { gain: 0.5 + Math.random() * 0.2, rate: 0.85 + Math.random() * 0.3 }); }
+      }
     }
   }
 
@@ -382,7 +407,7 @@ export class LavaToy implements Toy {
     if (this.lid) this.lid.rotation.z = 0;
     for (const b of this.bubbles) { b.life = 0; b.m.visible = false; }
     for (const c of this.squishy) { c.s = 0; c.o.scale.y = 1; }
-    this.idleT = 0;
+    this.idleT = 0; this.points = 0;
   }
 
   /** (for tools/bal.ts: it prints report() and trace() after the run) */

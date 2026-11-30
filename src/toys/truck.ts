@@ -70,6 +70,8 @@ export class TruckToy implements Toy {
   private toss = new THREE.Vector3();
   private clock = 0;
   private relayT = 0;
+  // sounds: how long it's been in the air (and whether it's said "wheee" yet), the bowling aliens' chatter
+  private airT = 0; private whee = false; private chatT = 4; private chatN = 0;
   // the props (only in the browser: visuals() makes them)
   private dragonProp: SleepyDragon | null = null;
   private knight: ToyKnight | null = null;
@@ -243,6 +245,9 @@ export class TruckToy implements Toy {
     this.clock += dt;
     this.dragonProp?.update(dt, this.wake >= 0 ? 'wake' : this.beat >= 0 ? 'snore' : 'sleep', this.wake >= 0 ? this.wake : this.beat, this.c);
     this.knight?.update(this.clock, this.wake >= 0 ? 'hide' : this.beat >= 0 ? 'cheer' : 'idle');
+    // the beds: the dragon snoring away (louder once he's rolled over; not at all once he's awake), the saucer's hum
+    if (this.d.dragon && this.wake < 0) this.c.sound.loop('snore', this.beat >= 0 ? 0.9 : 0.35);
+    if (this.d.look === 'ball' && this.d.garage) this.c.sound.loop('ufohum', 0.3, 1 + (this.beat > 3 ? (this.beat - 3) * 0.5 : 0));
   }
 
   idle(dt = 0) {
@@ -252,6 +257,8 @@ export class TruckToy implements Toy {
       this.alley.idle(this.clock, dt);
       // the pin deck sits back down on the sand as you dig about
       if ((this.relayT -= dt) <= 0) { this.relayT = 0.25; this.alley.relay(); }
+      // "Meep meep! Can't knock us over!" every 9 s or so, then less often the longer the build goes on
+      if ((this.chatT -= dt) <= 0) { this.chatT = 9 + 4 * Math.min(4, this.chatN++); this.c.sound.say('bleep', { prio: 1 }); }
     }
     const [x, z] = this.d.start;
     this.body.visible = true;
@@ -271,9 +278,8 @@ export class TruckToy implements Toy {
     const [x, z] = this.d.start;
     this.yaw = this.d.heading; this.p.set(x, this.floor(x, z), z);
     this.v.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(this.d.speed);
-    this.air = false; this.t = 0; this.slow = 0; this.flip = 0; this.crashed = false; this.pitT = 0; this.bonk = '';
+    this.air = false; this.t = 0; this.slow = 0; this.flip = 0; this.crashed = false; this.pitT = 0; this.bonk = ''; this.airT = 0; this.whee = false;
     this.reset();
-    this.c.sound.go();
     this.driver?.pose();
   }
 
@@ -281,6 +287,8 @@ export class TruckToy implements Toy {
     this.t += dt;
     this.driver?.update(dt);
     this.animate(dt);
+    // the battery car toots as it sets off (once "let's see" is said)
+    if (!this.d.river && !this.ball && this.t >= 1.3 && this.t - dt < 1.3 && !this.crashed && !this.bonk && !this.pitT) this.c.sound.go();
     if (this.failT >= 0) {
       // gutter ball: the aliens bounce about laughing, then it's a fail
       this.failT += dt; this.alley?.laugh(this.failT);
@@ -289,14 +297,17 @@ export class TruckToy implements Toy {
     if (this.crashed) {
       this.flip += dt;
       if (this.wake >= 0) {
-        // he flicks it right back over the bank with his tail, end over end
+        // he flicks it right back over the bank with his tail, end over end (THWACK! wheee-ooo)
         this.wake += dt;
+        if (this.wake >= 0.12 && this.wake - dt < 0.12) this.c.sound.fx('thwack', { gain: 0.8 });
         const u = Math.min(1, this.flip / 1.0), x = this.toss.x - 1.5 * u, land = this.floor(x, this.toss.z);
         // (it turns about its middle, so it lands on its roof rather than in the sand)
         const turn = -3 * Math.PI * (1 - (1 - u) * (1 - u));
         this.body.position.set(x, this.toss.y + (land - this.toss.y) * u + 1.1 * Math.sin(Math.PI * u) + 0.245 * (1 - Math.cos(turn)), this.toss.z);
         this.body.rotation.set(turn, this.yaw, 0, 'YXZ');
-        if (u >= 1 && this.flip - dt < 1.0) { this.c.sound.hit(0.05); this.c.fx.dust(x, land, this.toss.z, 12, 0.8); this.c.shake(0.08); }
+        if (u >= 1 && this.flip - dt < 1.0) { this.c.sound.hit(0.05); this.c.sound.fx('crash', { gain: 0.6 }); this.c.fx.dust(x, land, this.toss.z, 12, 0.8); this.c.shake(0.08); }
+        // the knight, hiding behind his shield, teeth chattering (once the roar's over)
+        if (this.wake >= 1.65 && this.wake - dt < 1.65) this.c.sound.say('chatter');
         this.focus.set(this.toss.x - 0.4, this.toss.y, this.toss.z);
         return this.flip > 1.8 ? 'fail' : 'running';
       }
@@ -338,6 +349,7 @@ export class TruckToy implements Toy {
         // stops, rather than rolling all the way home. A bowling ball just bounces off: sticks make good bumpers)
         if (!won && !this.ball && !this.bonk && Math.abs(this.c.wallTop[hit] - STICK_H) < 1e-3) {
           this.bonk = 'stick'; this.v.x *= 0.3; this.v.z *= 0.3; this.v.y = Math.max(this.v.y, 1.2);
+          // (the sheet moves BONK to "bump", which wasn't recorded: it keeps its boing)
           this.c.sound.say('boing'); this.c.fx.dust(this.p.x, this.p.y + 0.1, this.p.z, 8, 0.7); this.c.shake(0.06);
         }
       }
@@ -386,9 +398,10 @@ export class TruckToy implements Toy {
     if (!won && this.inRiver() && !this.air && this.p.y < this.floor(this.p.x, this.p.z) + 0.02) { this.crash(this.d.text?.splash ?? 'SPLASH!<small>It fell in the river. Higher ramp, or more run-up?</small>'); return 'running'; }
     const pit = this.d.pit;
     if (pit && !won && (this.pitT > 0 || (!this.air && this.p.x >= pit.x0 && this.p.x <= pit.x1 && this.p.z >= pit.z0 && this.p.z <= pit.z1 && this.p.y < pit.floor))) {
-      // down in the ditch: the wheels bog in, a moment to see it, then it's stuck
+      // down in the ditch: the wheels bog in (spinning, "nnnngghh"), a moment to see it, then it's stuck
       if (this.pitT === 0) { this.c.sound.hit(0.03); this.c.fx.dust(this.p.x, this.p.y, this.p.z, 8, 0.8); }
       this.pitT += dt; this.v.multiplyScalar(Math.exp(-dt * 12));
+      this.c.sound.loop('struggle', 0.65, 1.15);
       this.body.position.copy(this.p); this.focus.copy(this.p);
       if (this.pitT > 0.7) { this.failMsg = this.d.text?.stuck ?? 'STUCK!'; return 'fail'; }
       return 'running';
@@ -402,11 +415,14 @@ export class TruckToy implements Toy {
     const sp = Math.hypot(this.v.x, this.v.z);
     for (const w of this.wheels) w.rotation.x += sp * dt / this.spinR;
     this.c.sound.roll(this.air ? 0 : Math.min(300, sp * 80));
+    this.rollSound(sp, dt, won);
     this.focus.copy(this.p);
     if (won) {
       // the show after it gets there: the dragon rolls over in his sleep; the ball scatters the alien skittles
       this.beat += dt;
       if (this.alley) this.alley.strike(dt, this.beat, this.p, this.v, this.focus);
+      // the knight hops about whispering "(huzzah!)", over the tail of the "shhh"
+      if (this.d.dragon && this.beat >= 1.2 && this.beat - dt < 1.2) this.c.sound.say('huzzah', { prio: 6.5 });
       // (the camera drifts back to take in the dragon rolling over, the knight and the truck together)
       if (this.dragonProp) { const dp = this.dragonProp.g.position; this.focus.lerp(new THREE.Vector3((this.p.x + dp.x) / 2, this.p.y, dp.z + 1.0), ease(this.beat / 0.9) * 0.8); }
       return this.beat > this.show ? 'win' : 'running';
@@ -417,7 +433,7 @@ export class TruckToy implements Toy {
       this.show = this.d.dragon ? SHOW.dragon : this.d.look === 'ball' ? SHOW.ball : 0;
       if (this.d.look !== 'ball') this.c.fx.confetti(this.p.x, this.p.y + 0.4, this.p.z, 120);
       this.driver?.play('cheer');
-      if (this.d.dragon) this.c.sound.say('shh');
+      if (this.d.dragon) this.c.sound.say('shh', { prio: 6 });   // (cutting off the "wheee")
       if (!this.show) return 'win';
       this.beat = 0; return 'running';
     }
@@ -429,11 +445,22 @@ export class TruckToy implements Toy {
     return 'running';
   }
 
-  /** it stopped short: a bowling ball gets laughed at for a moment first */
+  /** it stopped short: a bowling ball gets laughed at for a moment first ("Hee-hee-hee! Nyah nyah!") */
   private lose(msg: string): ToyStatus {
     this.failMsg = msg;
     if (this.d.look !== 'ball') return 'fail';
-    this.failT = 0; this.c.sound.say('boing'); return 'running';
+    this.failT = 0; this.c.sound.say('heehee'); return 'running';
+  }
+
+  /** its rolling sound, every frame it's going: the toy car's whine, the monster truck's brrrm (and "wheee!" when it
+   *  flies), the bowling ball's rumble; each louder and higher the faster it goes */
+  private rollSound(sp: number, dt: number, won: boolean) {
+    this.airT = this.air ? this.airT + dt : 0;
+    if (this.ball) { this.c.sound.loop('ballroll', this.air ? 0 : Math.min(1, sp / 2) * 0.7, 0.8 + 0.3 * Math.min(1, sp / 2.5)); return; }
+    if (!this.d.river) { this.c.sound.loop('carloop', Math.min(1, sp / 1.2) * 0.55, 0.85 + 0.3 * Math.min(1, sp / 1.6)); return; }
+    // (in the air its wheels spin free, a little higher)
+    this.c.sound.loop('truckloop', (0.25 + 0.45 * Math.min(1, sp / 4)) * Math.min(1, sp / 0.3), 0.8 + 0.35 * Math.min(1, sp / 5) + (this.air ? 0.1 : 0));
+    if (!won && !this.whee && this.airT > 0.2) { this.whee = true; this.c.sound.say('wheee'); }
   }
 
   private crash(msg: string) {
@@ -445,8 +472,12 @@ export class TruckToy implements Toy {
       if (this.d.dragon) {
         // right on top of the dragon: he wakes up with a ROAR and flicks it back where it came from
         this.wake = 0; this.toss.set(this.p.x, Math.max(this.p.y + 0.2, this.dragonProp?.backTop(this.p.x, this.p.z) ?? 0), this.p.z);
-        this.c.sound.say('roar'); this.c.shake(0.25);
+        this.c.sound.say('roar', { prio: 6 }); this.c.shake(0.25);   // (over a "wheee")
       }
+    } else {
+      // KRRR-RUNCH (and a ball off the wrong way gets laughed at by the skittles)
+      this.c.sound.fx('crash');
+      if (this.ball) this.c.sound.say('heehee');
     }
   }
   /** the solid cell at (x, z) if it's a wall that stands more than a step above y (-1 if not) */
@@ -480,7 +511,7 @@ export class TruckToy implements Toy {
     return Math.atan2(this.floor(this.p.x + fx * e, this.p.z + fz * e) - this.floor(this.p.x - fx * e, this.p.z - fz * e), 2 * e);
   }
 
-  stop() { this.crashed = false; this.driver?.pose(); this.reset(); }
+  stop() { this.crashed = false; this.driver?.pose(); this.reset(); this.chatN = 0; this.chatT = 9; }
   trace() { return `v=(${this.v.x.toFixed(2)},${this.v.y.toFixed(2)}) air=${this.air} yaw=${this.yaw.toFixed(2)}`; }
 }
 
@@ -648,7 +679,7 @@ class SleepyDragon {
         // puffs of smoke out of his nose
         this.puffed++;
         const w = this.head.localToWorld(new THREE.Vector3(0, 0.15, 0.27));
-        c.fx.smoke(w.x, w.y, w.z, 0, 2);
+        c.fx.smoke(w.x, w.y, w.z, 0, 2); c.sound.fx('snort', { gain: 0.6 });
       }
     } else {
       for (const l of this.lids) l.visible = true;
@@ -844,7 +875,10 @@ class Alley {
       const near = ms.some(m => { const fx = Math.sin(m.heading ?? 0) * 0.4, fz = Math.cos(m.heading ?? 0) * 0.4;
         return Math.hypot(m.x - p.p.x, m.z - p.p.z) < 0.5 || Math.hypot(m.x + fx - p.p.x, m.z + fz - p.p.z) < 0.45; });
       if (near && p.duck < 0.05 && this.eep <= 0) { this.c.sound.say('eep'); this.eep = 2; }
+      const was = p.duck;
       p.duck += ((near ? 1 : 0) - p.duck) * Math.min(1, dt * 12);
+      // popping back up once it's gone: "fwoop!"
+      if (was > 0.5 && p.duck <= 0.5) this.c.sound.fx('fwip', { gain: 0.5, gap: 0.3 });   // (a few at once: not a burst)
       if (p.duck > 0.5) ducked++;
       p.g.scale.set(1 + 0.3 * p.duck, 1 - 0.7 * p.duck, 1 + 0.3 * p.duck);
       p.head.rotation.y = Math.sin(t * 0.9 + i * 1.7) * 0.5;
@@ -872,7 +906,8 @@ class Alley {
     p.state = 'fly'; p.v.set(dx / L * s - dz / L * side, 1.4 + (i % 3) * 0.35, dz / L * s + dx / L * side);
     p.spin = (i % 2 ? 1 : -1) * (8 + (i % 4) * 2); p.yaw = Math.atan2(p.v.x, p.v.z);
     this.knocked++; this.c.sound.hit(0.025);
-    if (this.knocked === 1) { this.c.sound.say('eep'); this.c.shake(0.05); }
+    // the first one: KRSSSH-clackety-clack! (and a squeak from the alien in it)
+    if (this.knocked === 1) { this.c.sound.fx('pins'); this.c.sound.fx('eep'); this.c.shake(0.05); }
   }
 
   /** the win's show: the ball ploughs through the pins, STRIKE!, and the aliens hop back into their saucer */
@@ -895,7 +930,7 @@ class Alley {
         if (p.p.y < gy) {
           p.p.y = gy;
           if (p.v.y < -1.2) { p.v.set(p.v.x * 0.5, -p.v.y * 0.3, p.v.z * 0.5); p.spin *= 0.5; this.c.sound.hit(0.01); }
-          else { p.state = 'down'; p.v.set(0, 0, 0); }
+          else { p.state = 'down'; p.v.set(0, 0, 0); this.c.sound.fx('boing', { gain: 0.45, gap: 0.45 }); }   // (its antennae boinging)
         }
         p.g.position.copy(p.p);
         // boing!
@@ -912,13 +947,13 @@ class Alley {
         p.g.position.set(p.from.x + (to.x - p.from.x) * u, p.from.y + (to.y + 0.1 - p.from.y) * u + Math.sin(Math.PI * u) * 0.5, p.from.z + (to.z - p.from.z) * u);
         p.g.rotation.set(p.g.rotation.x * Math.max(0, 1 - dt * 10), p.yaw + u * 6, 0, 'YXZ');
         p.g.scale.setScalar(u > 0.75 ? Math.max(0.05, 1 - (u - 0.75) * 4) : 1);
-        if (u >= 1) { p.state = 'gone'; p.g.visible = false; }
+        if (u >= 1) { p.state = 'gone'; p.g.visible = false; this.c.sound.fx('fwip', { gain: 0.6, gap: 0.2 }); }   // zip, into the saucer
       }
     });
     // STRIKE! a moment after the first pin goes (or once they're all over)
     if (this.struck < 0 && (this.knocked >= 10 || (this.knocked > 0 && b > 0.5) || b > 1.25)) {
       this.struck = b; this.banner.visible = true;
-      this.c.sound.say('strike'); this.c.shake(0.12);
+      this.c.sound.say('strike', { prio: 6 }); this.c.shake(0.12);   // (nothing gets in its way)
       const mx = (f.x0 + f.x1) / 2 + 0.2;
       this.c.fx.confetti(mx, this.ground(mx, this.cz) + 0.6, this.cz, 160);
     }
@@ -927,8 +962,11 @@ class Alley {
       this.banner.scale.set(2.0 * s, 0.6 * s, 1);
       this.banner.position.set((f.x0 + f.x1) / 2 + 0.1, this.ground(f.x0 + 0.7, this.cz) + 1.1 + Math.sin(u * 6) * 0.04, this.cz);
     }
-    // the saucer: beam on while they come aboard, then the hatch shuts and it lifts off a little
+    // the saucer: beam on while they come aboard (bzzzwoooo), then the hatch shuts and it lifts off a little (woooOOOooo,
+    // left to ring on under the result's cheer)
     const sc = this.saucer;
+    if (b >= 1.6 && b - dt < 1.6) this.c.sound.fx('beam', { gain: 0.6 });
+    if (b >= 2.8 && b - dt < 2.8) this.c.sound.fx('wooo', { gain: 0.55 });
     sc.beam.visible = b > 1.6 && b < 3.1;
     sc.beam.scale.y = Math.max(0.15, sc.g.position.y - this.ground(sc.g.position.x, sc.g.position.z));
     sc.g.position.y = this.ufoAt.y + (b > 3.0 ? (b - 3.0) * 0.8 : 0) + Math.sin(b * 1.6) * 0.03;

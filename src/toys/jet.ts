@@ -149,6 +149,9 @@ export class JetToy implements Toy {
   private crashFrom = { s: 0, y: 0 }; private thud = false; private ejected = false;
   private eject: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null;
   private popped = false; private looped = false; private emit = 0; private tipEmit = 0; private redrawT = 0; private ticking = false;
+  // sounds: the beats already heard this run, a run that'll make it off the ground (its "neeow" starts early, to peak
+  // at lift-off), and the air show's laps (a zoom past the crowd on a few of them)
+  private heard = new Set<string>(); private clean = false; private lap = -1; private zooms = 0;
   note: [string, number] | null = null;
 
   constructor(private d: JetDef, private c: ToyCtx) {
@@ -347,8 +350,14 @@ export class JetToy implements Toy {
       for (let i = 0; this.cp(i) <= this.d.judged + 1e-6; i++) { const s = this.cp(i), g = Math.abs(this.grade(s)), k = this.kink(s); if (g > wg) { wg = g; sg = s; } if (k > wk) { wk = k; sk = s; } }
       console.log(`  jet: worst grade ${wg.toFixed(3)} at s=${sg.toFixed(1)}, worst kink ${wk.toFixed(3)} at s=${sk.toFixed(1)}, blocked at ${this.blockAt.toFixed(2)}`);
     }
-    this.c.sound.say('neeow');
+    // (for the sounds: nothing bad on the ground roll and nothing in the way, so it'll take off)
+    this.heard.clear(); this.lap = -1; this.zooms = 0;
+    this.clean = this.blockAt === Infinity;
+    for (let i = 0; this.clean && this.cp(i) <= this.d.judged + 1e-6; i++) if (this.bad(this.cp(i))) this.clean = false;
+    this.c.sound.say('spoolup');
   }
+  /** true the first time this run: a sound beat that only goes off once */
+  private once(k: string) { if (this.heard.has(k)) return false; this.heard.add(k); return true; }
 
   /** where the jet has to start braking to stop short of a machine in its way (Infinity: the way is clear) */
   private blocked() {
@@ -413,14 +422,17 @@ export class JetToy implements Toy {
         if (why) { this.crash(this.cp(this.ci), why); return 'running'; }
       }
       if (this.s >= this.blockAt) {
-        this.phase = 'honk'; this.t = 0; this.c.sound.go();
+        this.phase = 'honk'; this.t = 0; this.c.sound.fx('skid');
         this.failMsg = this.d.text?.parked ?? 'BEEP BEEP!<small>Something is parked on the runway. Move it off to the side</small>';
         return 'running';
       }
       if (this.s >= this.d.judged) { this.takeOff(); return 'running'; }
       this.ground(this.s);
       j.flame.scale.set(1, 1, 0.6 + this.v * 0.25);
-      this.c.sound.roll(60 + this.v * 50);
+      // the jet roar climbing with speed, and "Nnnneeeeooow!" timed to peak as the wheels leave the runway
+      this.engine();
+      const toGo = (Math.sqrt(this.v * this.v + 2 * this.d.accel * Math.max(0, this.d.judged - this.s)) - this.v) / this.d.accel;
+      if (this.clean && toGo < 1.5 && this.once('neeow')) this.c.sound.say('neeow');
       this.emit -= dt; if (this.emit <= 0) { this.emit = 0.08; const p = this.pipeAt(); this.c.fx.smoke(p.x, p.y, p.z, 0, 1); }
       this.follow(dt, j.g.position);
       return 'running';
@@ -429,7 +441,9 @@ export class JetToy implements Toy {
       // brakes on: it skids to a stop and toots at your machine
       this.v *= Math.exp(-dt * BRAKE); this.s += this.v * dt;
       this.ground(this.s); j.g.rotation.x += 0.08 * Math.exp(-this.t * 4);
-      if (this.t > 0.5 && this.t - dt <= 0.5) this.c.sound.go();
+      // tyres squeal (the skid), the engine winds down, and a cross "BEEP BEEP!" at your machine
+      this.engine();
+      if (this.t > 0.3 && this.once('horn')) this.c.sound.say('horn', { prio: 5.5 });
       this.follow(dt, j.g.position);
       return this.t > 1.3 ? 'fail' : 'running';
     }
@@ -437,9 +451,10 @@ export class JetToy implements Toy {
     if (this.phase === 'fly') {
       this.fly(dt);
       if (!this.popped && this.arc >= this.marksArc.top) {
-        // over the top of the loop, upside down: confetti and cheering
+        // over the top of the loop, upside down: confetti and the crowd cheering (Ace's "Woo-HOO!" waits for the
+        // loop-the-loop whoosh to finish, so it comes as she pulls out of it)
         this.popped = true; const p = j.g.position;
-        this.c.fx.confetti(p.x, p.y, p.z, 140); this.c.sound.say('wooo');
+        this.c.fx.confetti(p.x, p.y, p.z, 140); this.c.sound.fx('yay', { gain: 0.6 }); this.c.sound.say('woohoo', { wait: 1.5 });
         this.watchers.forEach(f => f.play('cheer'));
       }
       // (the words wait till it's down at the bottom again, so they don't cover the jet at the top)
@@ -470,7 +485,7 @@ export class JetToy implements Toy {
     this.failMsg = why === 'kink'
       ? this.d.text?.bump ?? 'BOING!<small>It hit a bump and nosed in. Make the runway smoother</small>'
       : this.d.text?.steep ?? 'TOO STEEP!<small>The runway goes up and down too much there. Make it flat</small>';
-    this.c.sound.say('boing'); this.c.sound.hit(0.04); this.note = [why === 'kink' ? 'BOING!' : 'TOO STEEP!', 1.0];
+    this.c.sound.say('boing'); this.c.sound.hit(0.04); this.note = [why === 'kink' ? 'BOING!' : 'TOO STEEP!', 1.0];   // (it rings on through the tail-up wobble)
     this.flagAt = { s, t: 0 };
     if (this.flag) { this.flag.position.copy(this.flagPos(s)); this.flag.scale.set(1, 0.01, 1); this.flag.visible = true; }
     const { x, z } = this.at(this.s); this.c.fx.dust(x, this.h(this.s), z, 8, 0.5);
@@ -508,6 +523,8 @@ export class JetToy implements Toy {
       // stuck tail-up, wobbling
       j.g.rotation.x = PITCH + 0.07 * Math.sin((t - B) * 22) * Math.exp(-(t - B) * 4);
     }
+    // Ace's "Wheee... OOF!": the OOF comes 1.1 s in, just as she lands (she pops out at 0.8 and flies for 0.7)
+    if (t >= 0.4 && this.once('oof')) this.c.sound.fx('oof');
     if (t > 0.8 && !this.ejected) this.popOut();
     this.ejectTick(dt);
     this.follow(dt, j.g.position);
@@ -519,7 +536,7 @@ export class JetToy implements Toy {
     this.ejected = true;
     this.jet.hinge.rotation.x = -1.3;
     const from = this.pilot.g.getWorldPosition(V());
-    this.c.fx.smoke(from.x, from.y + 0.1, from.z, 0, 5); this.c.sound.say('eep');
+    this.c.fx.smoke(from.x, from.y + 0.1, from.z, 0, 5); this.c.sound.fx('eep');
     if (!this.root) return;
     this.root.attach(this.pilot.g); this.pilot.g.scale.setScalar(K * 1.3);
     const n = this.noseAt(), lx = n.x - this.dir.y * 0.5 + this.dir.x * 0.35, lz = n.z + this.dir.x * 0.5 + this.dir.y * 0.35;
@@ -532,7 +549,7 @@ export class JetToy implements Toy {
     p.position.lerpVectors(e.from, e.to, u); p.position.y += Math.sin(u * Math.PI) * 0.55;
     if (u < 1) p.rotation.set(u * Math.PI * 4, this.yaw, 0, 'YXZ');
     else {
-      if (e.t - dt < 0.7) this.c.fx.dust(e.to.x, e.to.y, e.to.z, 6, 0.4);
+      if (e.t - dt < 0.7) { this.c.fx.dust(e.to.x, e.to.y, e.to.z, 6, 0.4); this.c.sound.say('dizzy'); }
       // dizzy: wobbling about, waving her arms
       const w = e.t - 0.7, st = this.pilot.stars;
       st.visible = true; st.rotation.y = w * 6; st.rotation.x = -p.rotation.x;
@@ -555,7 +572,9 @@ export class JetToy implements Toy {
     const lens = this.path.getLengths(1000), arcAt = (i: number) => lens[Math.round(i / (pts.length - 1) * 1000)];
     this.marksArc = { loopEnd: arcAt(loopEnd), top: (arcAt(2) + arcAt(loopEnd)) / 2 - 0.2, rollA: arcAt(firstOrb + 1), rollB: arcAt(firstOrb + 3), win: arcAt(firstOrb + 4) };
     this.arc = 0; this.phase = 'fly'; this.t = 0; this.looped = false;
-    this.c.sound.say('neeow'); this.note = ['✈️ TAKE OFF!', 1.2];
+    if (this.once('neeow')) this.c.sound.say('neeow');   // (it's usually going already: it started on the runway)
+    this.c.sound.fx('shift', { gain: 0.6 });   // the wheels fold up: its "k-chunk" lands as they're away
+    this.note = ['✈️ TAKE OFF!', 1.2];
     this.c.fx.dust(p0.x, p0.y, p0.z, 6, 0.5);
   }
   /** the flight's control points from lift-off at p0 (and which way is up at each) */
@@ -598,10 +617,17 @@ export class JetToy implements Toy {
       pos = this.path.getPoint(u); fwd = this.path.getTangent(u); up = this.ups.getPoint(u);
       const { rollA, rollB } = this.marksArc;
       if (this.arc > rollA && this.arc < rollB) roll = -Math.PI * 2 * smooth((this.arc - rollA) / (rollB - rollA));
+      // up and over ("neeeooww-WHEEEE", 2.4 s, the loop's length: it cuts in on the lift-off whoosh's tail), then
+      // the barrel roll over the crowd
+      if (this.phase === 'fly' && this.t >= 0.2 && this.once('loop')) this.c.sound.say('loopdeloop', { prio: 5.5 });
+      if (this.arc > rollA && this.once('roll')) this.c.sound.say('barrelroll');
     } else {
       // round and round the circuit
       const sp = Math.hypot(ORB.rx * Math.cos(this.th), ORB.rz * Math.sin(this.th));
       this.th += ds / sp;
+      // a zoom past the crowd as it comes round (a few laps of the 45 s show, once the result screen's had its say)
+      const lap = Math.floor((this.th - Math.PI) / (Math.PI * 2));
+      if (lap > this.lap) { this.lap = lap; if (lap >= 1 && this.zooms < 3) { this.zooms++; this.c.sound.fx('zoom', { gain: 0.6 }); } }
       pos = this.orbit(this.th); pos.y += 0.25 * Math.sin(this.th * 2);
       fwd = V(-ORB.rx * Math.cos(this.th), 0.5 * Math.cos(this.th * 2), -ORB.rz * Math.sin(this.th)).normalize();
       up = V(ORB.x - pos.x, 0, ORB.z - pos.z).normalize().multiplyScalar(0.55).add(V(0, 1, 0));
@@ -621,6 +647,7 @@ export class JetToy implements Toy {
     const showy = this.arc > this.marksArc.loopEnd * 0.15 && this.arc < this.marksArc.loopEnd || (this.arc > this.marksArc.rollA - 1.5 && this.arc < this.marksArc.win + 1);
     this.tipEmit -= dt;
     if (showy && this.tipEmit <= 0) { this.tipEmit = 0.03; j.tips.forEach((tp, i) => this.puff(tp.getWorldPosition(V()), i ? 0x3a7bff : 0xff3a2a)); }
+    if (showy && this.once('smoke')) this.c.sound.fx('sizzle', { gain: 0.5 });   // the coloured smoke goes on: "TSSSS!"
     // the camera: hold the whole loop in view, then follow along a little lower than the jet
     if (this.phase === 'show') this.focus.lerp(V(this.d.from[0] + this.len * 0.45, 0.6, this.d.from[1]), Math.min(1, dt * 2));
     else if (inLoop && this.arc > this.marksArc.loopEnd * 0.1) this.follow(dt, pos.clone().lerp(V(this.at(L.x - this.d.from[0]).x, L.y - 0.3, this.d.from[1]), 0.6));
@@ -651,6 +678,8 @@ export class JetToy implements Toy {
   private follow(dt: number, p: THREE.Vector3) {
     this.focus.lerp(p, Math.min(1, dt * 3));
   }
+  /** the jet roar on the ground ("nnnnNNNN"), louder and higher the faster it rolls (it's ~3.6 at lift-off) */
+  private engine() { const u = Math.min(1, this.v / 3.6); this.c.sound.loop('jetengine', 0.2 + 0.7 * u, 0.8 + 0.4 * u); }
 
   // ------------------------------------------------------------------------------------------------ little bits
 
@@ -673,10 +702,11 @@ export class JetToy implements Toy {
     }
     tr.count = n; tr.instanceMatrix.needsUpdate = true; if (tr.instanceColor) tr.instanceColor.needsUpdate = true;
   }
-  /** the red flag springs up out of the sand */
+  /** the red flag springs up out of the sand ("fwoop!") */
   private flagPop(dt: number) {
     if (!this.flag || !this.flagAt || !this.flag.visible) return;
     const f = this.flagAt; f.t += dt;
+    if (f.t >= 0.15 && f.t - dt < 0.15) this.c.sound.fx('fwip');
     const u = Math.max(0, f.t - 0.15) / 0.35;
     this.flag.scale.set(1, u >= 1 ? 1 : Math.max(0.01, smooth(u) * (1 + 0.25 * Math.sin(u * Math.PI))), 1);
     const pen = this.flag.getObjectByName('pennant'); if (pen) pen.rotation.y = 0.25 * Math.sin(f.t * 5);

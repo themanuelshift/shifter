@@ -167,6 +167,9 @@ export class RaceToy implements Toy, TrackKit {
   private ghostLap1 = 0; private ghostLap = 0;
   private sandyTime = 0;
   private count = 0;
+  /** sounds: the speed last frame (a hard brake skids), who's in front (Sandy's ghost zooming past), each bend's
+   *  flag colour last time (one turning green goes ding; null: the pieces just changed, so just note them) */
+  private vWas = 0; private ahead = 0; private crashAt = -9; private flagWas: Map<number, number> | null = null;
 
   constructor(private d: RaceDef, private c: ToyCtx) {
     this.goal = d.text?.goal ?? '🏁 Lay a track that joins up, then race it';
@@ -273,7 +276,7 @@ export class RaceToy implements Toy, TrackKit {
     this.says = force ? (this.closed || this.leftOf(kind) <= 0 ? 'no' : '') : this.check(kind);
     if (this.says) return false;
     const pc: Piece = { kind, at: this.end() };
-    this.pieces.push(pc);
+    this.pieces.push(pc); this.flagWas = null;
     if (kind === 'B') this.abutments(pc);
     this.placeStakes();
     if (this.leftOf(this.piece) <= 0) { const k = this.kinds().find(k => this.leftOf(k) > 0); if (k) this.piece = k; }
@@ -283,7 +286,7 @@ export class RaceToy implements Toy, TrackKit {
   takeBack() {
     if (this.pieces.length <= 1) { this.says = "That's the start: it stays"; return false; }
     const pc = this.pieces.pop()!;
-    this.piece = pc.kind; this.says = '';
+    this.piece = pc.kind; this.says = ''; this.flagWas = null;
     // a flyover's abutments come out with it
     for (const k of this.abut.get(pc) ?? []) { this.c.terrain.solid[k] = 0; this.c.wallTop[k] = 0; }
     this.abut.delete(pc);
@@ -627,7 +630,7 @@ export class RaceToy implements Toy, TrackKit {
   private flagMats = [0xe0402a, 0xf2b417, 0x3fbf4a].map(c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
   private bendFlags(P: Prof) {
     this.flags.clear();
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f0 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f0 }), was = this.flagWas, now = new Map<number, number>();
     for (let i = 0; i < P.n; i++) {
       const sk = Math.sign(P.k[i]);
       if (!sk || P.bridge[i] || (i > 0 && Math.sign(P.k[i - 1]) === sk)) continue;
@@ -640,6 +643,9 @@ export class RaceToy implements Toy, TrackKit {
       }
       const vflat = Math.sqrt(G * MU / Math.abs(P.k[i]));
       const col = vb >= VTOP * 0.97 ? 2 : vb >= vflat * 1.12 ? 1 : 0;
+      // the sand you've shoved up has turned this bend's flag green: ding! (a high one)
+      const prev = was?.get(P.piece[i]); now.set(P.piece[i], col);
+      if (prev !== undefined && prev < 2 && col === 2 && this.phase === 'idle') this.c.sound.fx('ding', { take: 2 });
       const m = (i + j) >> 1, rx = -Math.cos(P.hd[m]) * sk, rz = Math.sin(P.hd[m]) * sk;
       const x = P.x[m] + rx * 0.66, z = P.z[m] + rz * 0.66, y = this.c.terrain.heightAt(x, z);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.55, 5), poleMat); pole.position.set(x, y + 0.275, z);
@@ -648,6 +654,7 @@ export class RaceToy implements Toy, TrackKit {
       this.flags.add(pole, flag);
       i = j;
     }
+    this.flagWas = now;
   }
 
   /** rebuild the track (pieces changed, or the sand under it has) */
@@ -759,18 +766,18 @@ export class RaceToy implements Toy, TrackKit {
     const P = this.P!;
     // is it a track you can race?
     const miss = (this.d.gates ?? []).find(g => !this.overGate(g));
-    if (!this.closed) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>The track has to join back up to the start. F gets the pieces out</small>"; return; }
-    if (miss) { this.phase = 'bad'; this.failMsg = `NOT YET!<small>The track has to go ${miss.label}</small>`; return; }
+    if (!this.closed) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>The track has to join back up to the start. F gets the pieces out</small>"; this.c.sound.say('nope'); return; }
+    if (miss) { this.phase = 'bad'; this.failMsg = `NOT YET!<small>The track has to go ${miss.label}</small>`; this.c.sound.say('nope'); return; }
     // a bridge stands up on its legs: the sand has to come right up to both its ends
     const t = this.c.terrain, deck = this.deck;
     const dangling = this.pieces.some(pc => pc.kind === 'B' && [pc.at, next(pc.at, 'B')].some(e => { const [x, z] = this.wp(e); return t.heightAt(x, z) < deck - 0.12; }));
-    if (dangling) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>The bridge's ends are up in the air. Push sand up to both of them to make ramps</small>"; return; }
+    if (dangling) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>The bridge's ends are up in the air. Push sand up to both of them to make ramps</small>"; this.c.sound.say('nope'); return; }
     const out = (this.d.around ?? []).find(a => !this.encloses(a.x, a.z));
-    if (out) { this.phase = 'bad'; this.failMsg = `NOT YET!<small>The track has to go all the way ${out.label}</small>`; return; }
+    if (out) { this.phase = 'bad'; this.failMsg = `NOT YET!<small>The track has to go all the way ${out.label}</small>`; this.c.sound.say('nope'); return; }
     // where it crosses itself: the road underneath has to fit under the bridge
     const cross = this.crossings();
-    if (this.d.figure8 && !cross.length) { this.phase = 'bad'; this.failMsg = 'NOT YET!<small>A figure-eight has to cross over itself: run the track under the middle of the bridge</small>'; return; }
-    if (cross.some(i => P.y[i] > deck - 0.22)) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>There's too much sand under the bridge: the cars underneath would hit it</small>"; return; }
+    if (this.d.figure8 && !cross.length) { this.phase = 'bad'; this.failMsg = 'NOT YET!<small>A figure-eight has to cross over itself: run the track under the middle of the bridge</small>'; this.c.sound.say('nope'); return; }
+    if (cross.some(i => P.y[i] > deck - 0.22)) { this.phase = 'bad'; this.failMsg = "NOT YET!<small>There's too much sand under the bridge: the cars underneath would hit it</small>"; this.c.sound.say('nope'); return; }
     // Sandy's flat-table lap, and the bot's line round yours
     const flat = this.speeds(P, this.limits(P, true), true, false, SANDY), flat1 = this.speeds(P, this.limits(P, true), true, true, SANDY);
     this.ghostF = this.times(P, flat); this.ghostT = this.times(P, flat1);
@@ -781,7 +788,8 @@ export class RaceToy implements Toy, TrackKit {
     this.phase = 'count';
     this.placeStakes();
     this.sandy.pose();
-    this.c.sound.go();
+    // "Three!" right away, in place of "let's see" (update's own call for it, a frame later, counts as the same one)
+    this.c.sound.say('countdown', { take: 0 }); this.vWas = 0; this.ahead = 0; this.crashAt = -9;
   }
 
   control(gas: boolean, brake: boolean) { this.gas = gas; this.brake = brake; }
@@ -794,7 +802,7 @@ export class RaceToy implements Toy, TrackKit {
     if (this.phase === 'count') {
       // 3, 2, 1, GO
       const c = Math.floor(this.t / 0.6);
-      if (c !== this.count) { this.count = c; this.note = [c < 3 ? `<span style="font-size:1.6em">${3 - c}</span>` : 'GO!', 0.55]; this.c.sound.hit(c < 3 ? 0.01 : 0.03); }
+      if (c !== this.count) { this.count = c; this.note = [c < 3 ? `<span style="font-size:1.6em">${3 - c}</span>` : 'GO!', 0.55]; this.c.sound.say('countdown', { take: Math.min(3, c), prio: 5 + Math.min(3, c) * 0.1 }); }
       this.place(this.car, 0.06, 0);
       this.hud = `Lap 1/${laps}<small>get ready…</small>`;
       this.focusOn();
@@ -852,20 +860,31 @@ export class RaceToy implements Toy, TrackKit {
         this.best = this.best ? Math.min(this.best, lt) : lt;
         if (this.lap >= laps) return this.finish();
         this.note = [`LAP ${this.lap + 1}${this.lap + 1 === laps ? ' · LAST LAP!' : ''}<small>${lt.toFixed(1)} s</small>`, 1.2];
+        this.c.sound.say('lap', { take: this.lap + 1 === laps ? 1 : 0, wait: 0.8 });   // "Lap two!" or "Last lap!"
       }
     }
     // stuck on a hill: it can't get up there
     const slope = this.atS(P.dy, this.s);
     if (this.off <= 0 && !this.air && (this.gas || this.auto) && this.v < 0.08 && slope > 0.05) this.stuck += dt; else this.stuck = 0;
+    if (this.stuck > 0.1) this.c.sound.loop('struggle', 0.6, 1.2);   // wheels spinning on the hill
     if (this.stuck > 1.2) { this.failMsg = "TOO STEEP!<small>The little car can't get up that hill. Make the climb longer and gentler</small>"; this.sandy.play('facepalm'); return 'fail'; }
     if (this.rt > 120) { this.failMsg = 'OUT OF TIME!'; return 'fail'; }
     if (this.off <= 0) {
       this.place(this.car, this.s, this.air ? this.cy - this.atS(P.y, this.s) : 0);
       for (const w of this.wheels) w.rotation.x += this.v * dt / 0.035;
       this.c.sound.roll(this.air ? 0 : Math.min(300, this.v * 60));
+      // the slot car's electric whine, higher the faster it goes; a hard brake at speed into a bend skids (EEEERT)
+      const q = Math.min(1, this.v / VTOP);
+      this.c.sound.loop('carloop', Math.min(1, this.v / 1.5) * (0.3 + 0.35 * q), 0.8 + 0.5 * q);
+      if (this.vWas > 2.4 && (this.vWas - this.v) / Math.max(dt, 1e-3) > 4 && this.kAt(this.s + this.v * 0.3)) this.c.sound.fx('skid', { gain: 0.5, gap: 5 });
     }
+    this.vWas = this.off > 0 ? 0 : this.v;
     // the HUD: lap, clock, and how you stand against Sandy
     const gs = this.ghostS(this.rt), gap = (gs - this.s) / Math.max(1.5, this.v);
+    // Captain Sandy's ghost going past you (or you past him): NYYEEOOOWW
+    const lead = gs > this.s + 0.05 ? 1 : gs < this.s - 0.05 ? -1 : this.ahead;
+    if (this.ahead && lead !== this.ahead && this.rt > 1.5 && this.rt < this.sandyTime) this.c.sound.fx('zoom', { gain: 0.5, gap: 4 });
+    this.ahead = lead;
     this.hud = `Lap ${Math.min(laps, this.lap + 1)}/${laps} · ${this.rt.toFixed(1)}<small>${Math.abs(gap) < 0.1 ? 'side by side with Captain Sandy' : gap > 0 ? `Captain Sandy ${gap.toFixed(1)} s ahead` : `you're ${(-gap).toFixed(1)} s ahead of Captain Sandy`}</small>`;
     this.focusOn();
     return 'running';
@@ -906,7 +925,9 @@ export class RaceToy implements Toy, TrackKit {
     this.offP.copy(this.car.position);
     this.offV.set(fx * this.v * 0.7 + rx * out * this.v * 0.5, 1.2 + this.v * 0.2, fz * this.v * 0.7 + rz * out * this.v * 0.5);
     this.v = 0;
-    this.c.sound.hit(0.04); this.c.fx.dust(this.offP.x, this.offP.y, this.offP.z, 8, 0.8);
+    // (KRRR-RUNCH, at most every 6 s: flying off again and again is just the thump and the click back into the slot)
+    this.c.sound.hit(0.04); if (this.rt - this.crashAt >= 6) { this.c.sound.fx('crash', { gain: 0.6 }); this.crashAt = this.rt; }
+    this.c.fx.dust(this.offP.x, this.offP.y, this.offP.z, 8, 0.8);
     const first = this.crashes === 1;
     this.note = why === 'bend'
       ? [`OFF THE TRACK!${first ? '<small>Too fast for that bend. Brake (S) before it, or bank it up with sand under its outside edge</small>' : ''}`, first ? 2.4 : 1]
@@ -925,7 +946,7 @@ export class RaceToy implements Toy, TrackKit {
     if (this.off <= 0) {
       // back in the slot, a little way back, from a standstill
       this.s = Math.max(this.lap * this.P!.len, this.offAt - 0.2); this.v = 0;
-      this.place(this.car, this.s, 0);
+      this.place(this.car, this.s, 0); this.c.sound.fx('click');   // tk! back in its slot
     }
   }
 

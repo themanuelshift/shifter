@@ -86,6 +86,8 @@ export class TideToy implements Toy {
   /** how much sea is in the garden (volume), and the garden's cells */
   private inVol = 0;
   private cells: number[] | null = null;
+  /** sound: the next bit of chatter while you build (and whose turn), and the tea table going over (once a run) */
+  private chatT = 5; private chatN = 0; private tipped = false;
 
   constructor(private d: TideDef, private c: ToyCtx) {
     this.goal = d.text?.goal ?? '🌊 Keep the high tide out of the dollhouse garden';
@@ -187,10 +189,12 @@ export class TideToy implements Toy {
       m.tail.rotation.z = 0.4 + Math.sin(k * 3) * 0.3;
     }
     if (this.duck && this.d.duck) {
-      // bobbing about, and bumped along by any machine that comes too close
+      // bobbing about, and bumped along by any machine that comes too close (driving into it: quack! at most every
+      // 3 s; one just parked beside it, or the duck drifting up to one, doesn't)
       for (const mc of this.c.machines?.() ?? []) {
         const dx = this.duckP.x - mc.x, dz = this.duckP.y - mc.z, dl = Math.hypot(dx, dz);
         if (dl < 0.75 && dl > 1e-3) this.duckP.addScaledVector(new THREE.Vector2(dx, dz), (0.75 - dl) / dl * Math.min(1, dt * 6));
+        if (dl < 0.68) this.c.sound.fx('quack', { gap: 3 });
       }
       const x = this.duckP.x + Math.sin(k * 0.4) * 0.15, z = this.duckP.y;
       this.duck.position.set(x, Math.max(this.surf(x, z), level - 0.01) - 0.035 + Math.sin(k * 2.2) * 0.012, z);
@@ -208,6 +212,8 @@ export class TideToy implements Toy {
     if (this.monster) { this.monster.rear = 0; this.monster.sink = 0; this.monster.smile(1); }
     this.animSea(dt, this.low);
     const r = this.d.garden; this.focus.set((r.x0 + r.x1) / 2, 0.5, (r.z0 + r.z1) / 2);
+    // now and then the monster burbles happily, or the dolls chat over their tea (chatter: the machines cut it)
+    if ((this.chatT -= dt) <= 0) { this.chatT = 7 + (this.chatN % 3); this.c.sound.say(this.chatN++ % 2 ? 'teaparty' : 'burble', { prio: 1, wait: 1.5 }); }
   }
 
   /** how high the wall is across the gap: the lowest of its tops (and where), sticks and all */
@@ -239,8 +245,10 @@ export class TideToy implements Toy {
     this.meter = new FloodMeter([this.d.garden], this.d.tolerance ?? 0.1);
     this.crest(); this.start0 = this.profile;
     this.focus.copy(this.weak);
-    this.c.sound.go();
-    this.c.sound.say('tide');
+    // the sea monster rears up with a gargly roar (and splashes down), then "here comes the tide!" once it's done
+    this.c.sound.say('seamonster');
+    this.c.sound.say('tide', { prio: 4.9, wait: 4 });
+    this.tipped = false;
     if (this.monster) { this.monster.rear = 0; this.monster.sink = 0; this.monster.smile(1); }
   }
 
@@ -252,6 +260,9 @@ export class TideToy implements Toy {
     w.step(dt);
     const lvl = this.level();
     this.animSea(dt, lvl);
+    // the sea: a sleepy wash that swells as the tide comes in, and settles down once your wall's held
+    const rise = Math.min(1, (lvl - this.low) / Math.max(0.01, this.d.max - this.low));
+    this.c.sound.loop('sea', this.phase === 'party' ? Math.max(0, 0.5 - this.pt * 0.15) : 0.3 + 0.5 * rise);
     if (this.phase === 'run') this.running(dt);
     // a doll standing in water goes over (and once the sea's in, it's all over)
     this.d.dolls.forEach(([x, z], i) => {
@@ -265,7 +276,7 @@ export class TideToy implements Toy {
       this.phase = 'float'; this.pt = 0; this.afloat = -1;
       // it's through! the sea surges in after it, so the garden really floods
       if (this.sea) this.sea.max = this.d.band + 0.02;
-      this.c.sound.say('eep'); this.c.shake(0.06);
+      this.c.sound.fx('fwoosh'); this.c.shake(0.06);   // (and a beat later, eep!)
       this.failMsg = this.why();
     }
     if (this.phase === 'float') { w.step(dt); return this.floating(dt); }
@@ -284,7 +295,7 @@ export class TideToy implements Toy {
         for (let z = this.gap[2] - 1.4; z <= this.gap[2] + 0.8; z += 0.1) { const y = floorAt(t, this.c.wallTop, x, z); if (y > top) { top = y; tz = z; } }
         return new THREE.Vector3(x, top, tz);
       });
-      this.c.sound.say('wooo');
+      this.c.sound.say('woohoo');
     }
     return 'running';
   }
@@ -315,6 +326,7 @@ export class TideToy implements Toy {
     if (this.duck && this.d.duck) {
       const p = this.duckP;
       if (w.depthAt(p.x, p.y + 0.25) > 0.03 && p.y < gz - 0.9) p.y += dt * 0.12;
+      if (this.t >= 8.5 && this.t - dt < 8.5) this.c.sound.say('quack', { prio: 3, wait: 1 });   // (after "here comes the tide!"; anything that matters cuts it)
     }
     // waves lap at the front, mostly round the gap
     if (this.g) for (let k = 0; k < 3; k++) {
@@ -336,11 +348,15 @@ export class TideToy implements Toy {
   private floating(dt: number): ToyStatus {
     const p = this.pt += dt, w = this.c.water, h = this.d.house, hs = this.house;
     const cx = (h.x0 + h.x1) / 2, cz = (h.z0 + h.z1) / 2;
+    if (p >= 0.3 && p - dt < 0.3) this.c.sound.say('eep', { wait: 0.5 });   // (just after the sea's fwoosh through the wall)
     this.figs.forEach((f, i) => {
       if (this.afloat < 0.3 && this.down[i]) f.root.rotation.x = Math.min(Math.PI / 2, f.root.rotation.x + dt * 6);
       f.update(dt);
     });
-    if (this.party && this.d.table && w.depthAt(...this.d.table) > WET) this.party.rotation.z = Math.min(1.4, this.party.rotation.z + dt * 3);
+    if (this.party && this.d.table && w.depthAt(...this.d.table) > WET) {
+      if (!this.tipped) { this.tipped = true; this.c.sound.fx('clatter'); }   // the tea things go over
+      this.party.rotation.z = Math.min(1.4, this.party.rotation.z + dt * 3);
+    }
     // the flood gets to the house (or near enough): off it goes
     if (this.afloat < 0 && (w.depthAt(cx, h.z0 - 0.15) > 0.008 || p > 4)) {
       this.afloat = 0; this.hp.set(cx, cz); this.gone = 0; this.wet = 0; this.spin = 0;
@@ -379,6 +395,9 @@ export class TideToy implements Toy {
     hs.g.position.set(hx, y, hz);
     hs.g.rotation.set(Math.sin(ft * 2.3) * 0.07 * this.wet, Math.PI + this.spin, Math.sin(ft * 1.9) * 0.08 * this.wet + 0.03 * lift * (1 - this.wet));
     hs.door.rotation.y = Math.min(1.3, ft * 2);
+    if (ft >= 0.15 && ft - dt < 0.15) this.c.sound.fx('creak');   // the door swings open (just after the KER-SPLOOSH)
+    // bloop as it bobs, once it's really afloat (each time it dips)
+    if (this.wet > 0.5 && Math.floor(ft * 3.2 / Math.PI) > Math.floor((ft - dt) * 3.2 / Math.PI)) this.c.sound.fx('bloop');
     // spray off the front as it goes, and all round once it's bobbing
     if (Math.random() < 0.7) {
       const a = Math.random() * Math.PI * 2, f = Math.random() < 0.6 ? 1 : 0;
@@ -391,6 +410,7 @@ export class TideToy implements Toy {
       const ry = hs.g.rotation.y, ridge = 0.98;
       this.figs.forEach((f, i) => {
         const lz = (i - (this.figs.length - 1) / 2) * 0.34, u = Math.min(1, (ft - 0.3 - i * 0.12) / 0.45);
+        if (u >= 0 && u - dt / 0.45 < 0) this.c.sound.fx('hup', { gap: 0.08 });
         if (u < 0) return;
         const to = new THREE.Vector3(hx + Math.sin(ry) * lz, y + ridge, hz + Math.cos(ry) * lz), fr = this.from[i];
         f.root.position.lerpVectors(fr, to, u); f.root.position.y += Math.sin(u * Math.PI) * 0.45;
@@ -409,15 +429,20 @@ export class TideToy implements Toy {
     if (this.monster) { this.monster.smile(-1); this.monster.sink = Math.min(0.9, Math.max(0, p - 0.3) * 0.5); }
     if (this.rainbow) { this.rainbow.visible = true; this.bow.forEach(m => { m.opacity = Math.min(0.75, p * 0.5); }); this.rainbow.position.y = this.crestMin + 0.05; }
     this.figs.forEach((f, i) => {
+      const s = 0.2 + i * 0.18; if (p >= s && p - dt < s) this.c.sound.fx('hup');   // each doll hops up onto your wall
       const u = Math.min(1, Math.max(0, (p - 0.2 - i * 0.18) / 0.8)), r = f.root, fr = this.from[i], to = this.to[i];
       r.position.lerpVectors(fr, to, u); r.position.y += Math.sin(u * Math.PI) * 0.5;
       r.rotation.set(0, Math.atan2(to.x - fr.x, to.z - fr.z) * (1 - u) + 0.6 * u, 0);
       if (u >= 1 && r.userData.waved !== true) { r.userData.waved = true; f.play(i === 1 ? 'cheer' : 'wave'); }
       f.update(dt);
     });
+    // the monster sinks off with a sad trombone (the short take, after the dolls' woo-hoo), then confetti: the
+    // dolls on your wall cheer (quietly, under it) and beep beep
+    if (p >= 1.2 && p - dt < 1.2) this.c.sound.say('wahwah', { take: 1, wait: 0.4 });
     if (p >= 1.4 && p - dt < 1.4) {
       const [x0, x1, gz] = this.gap;
       this.c.fx.confetti((x0 + x1) / 2, this.crestMin + 0.6, gz, 140); this.c.sound.go();
+      this.c.sound.fx('yay', { gain: 0.6 });
     }
     const mid = this.to[1] ?? this.weak;
     this.focus.lerp(new THREE.Vector3(mid.x, mid.y + 0.2, mid.z + 0.6), Math.min(1, dt * 2));
@@ -433,7 +458,7 @@ export class TideToy implements Toy {
   stop() {
     this.moor(true);
     this.c.water.reset(null);
-    this.phase = 'run'; this.pt = 0; this.fillT = 0; this.afloat = -1;
+    this.phase = 'run'; this.pt = 0; this.fillT = 0; this.afloat = -1; this.chatT = 6;
     this.figs.forEach(f => { f.root.rotation.set(0, 0, 0); f.root.userData.waved = false; f.pose(); });
     if (this.d.duck) this.duckP.set(...this.d.duck);
     this.pose();

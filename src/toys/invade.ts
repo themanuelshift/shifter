@@ -75,6 +75,8 @@ export class InvadeToy implements Toy {
   /** the machines parked where they walk, as they were at G (they hop up and over them) */
   private parked: { x: number; z: number; y: number; h?: number }[] = [];
   private beat = new Set<string>();
+  private chatT = 5;    // the next mumble (or quack) while you build
+  private hum = 0;      // how loud the parked saucer hums this run (0: it's flown off)
   private ship = new THREE.Group();             // the saucer's spot (aliens)
   private shipFrom = new THREE.Vector3();
   private shipTo = new THREE.Vector3();
@@ -258,6 +260,15 @@ export class InvadeToy implements Toy {
     if (this.saucer) this.saucer.pilot.rotation.y = Math.sin(this.T * 1.3) * 0.6;
     for (const m of this.greens) m.rotation.y = Math.sin(this.T * 0.7 + m.position.x) * 0.25;
     this.focus.set(this.d.goal[0], 0.5, this.d.goal[1]);
+    // the saucer hums on its pad, and now and then its pilot mumbles (or the duck quacks): chatter, so it never
+    // talks over the machines
+    if (this.d.who === 'aliens') this.c.sound.loop('ufohum', 0.15);
+    if ((this.chatT -= dt) <= 0) {
+      const alien = this.d.who === 'aliens';
+      this.chatT = alien ? 9 + Math.random() * 5 : 12 + Math.random() * 6;
+      if (alien) this.c.sound.say('bleep', { prio: 1, gain: 0.7 });
+      else if (this.d.pond) this.c.sound.say('quack', { prio: 1 });
+    }
   }
 
   private lights(speed: number) {
@@ -319,8 +330,9 @@ export class InvadeToy implements Toy {
     });
     this.spot.copy(p.best);
     this.focus.copy(this.ws[0].root.position);
-    this.c.sound.go();
-    this.c.sound.say(d.who === 'aliens' ? 'wooo' : 'bugle');
+    // psssh... k-CHUNK: the ramp drops (under the kid's "Let's see!"; the wooo or the bugle follows it, in update)
+    this.hum = d.who === 'aliens' ? 0.2 : 0;
+    if (d.who === 'aliens') this.c.sound.fx('hatch');
   }
 
   /** a walk from a point to (x, z) along dry level ground, or null if there's a bump, a hole or water in the way */
@@ -339,6 +351,11 @@ export class InvadeToy implements Toy {
     const d = this.d, lead = this.ws[0], p = this.path!;
     this.duckBob();
     this.lights(this.phase === 'open' ? 3 : 1.5);
+    // once "Let's see!" is said: the saucer's wooo, or the army's bugle
+    if (this.T >= 1.3 && this.T - dt < 1.3) this.c.sound.say(d.who === 'aliens' ? 'wooo' : 'bugle');
+    // the saucer hums where it's parked (louder flying over to fetch them); hup-two-three-four while anyone marches
+    if (this.hum > 0) this.c.sound.loop('ufohum', this.hum, this.hum > 0.3 ? 1.12 : 1);
+    if (d.who === 'army' && this.phase !== 'open' && this.ws.some(w => !w.done)) this.c.sound.loop('march', 0.5);
     // a safety net: whatever happens, it's decided inside a minute
     if (this.T > 55) return this.verdict(!p.reached);
     if (this.phase === 'open') {
@@ -379,7 +396,7 @@ export class InvadeToy implements Toy {
     // a machine parked in the way: up and over it they go (it doesn't stop them, it's just a toy in the way)
     const up = this.overMachine(w.root.position.x, w.root.position.z);
     w.root.position.y += up;
-    if (up > 0.08 && !w.over) { w.over = true; w.boing = 1; this.c.sound.say(this.d.who === 'aliens' ? 'boing' : 'eep'); }
+    if (up > 0.08 && !w.over) { w.over = true; w.boing = 1; this.c.sound.fx(this.d.who === 'aliens' ? 'boing' : 'hup'); }
     else if (up < 0.02) w.over = false;
     // stretch going up, squash on landing
     const st = 1 + Math.min(0.25, w.lift * 1.6) - (w.hop.landed ? 0.18 : 0);
@@ -388,7 +405,7 @@ export class InvadeToy implements Toy {
       w.boing = 1; w.stride = -w.stride;
       const q = w.root.position;
       this.c.fx.dust(q.x, q.y + 0.01, q.z, 1, 0.15, undefined, 0.035);
-      if (leapt && this.d.who === 'aliens') this.c.sound.say('boing');
+      if (leapt && this.d.who === 'aliens') this.c.sound.fx('boing');   // (off the ramp)
       this.showPrints();
     }
     if (this.d.who === 'army') w.body.rotation.x = 0.12 * Math.min(1, w.lift * 12);   // leaning into the march
@@ -436,7 +453,7 @@ export class InvadeToy implements Toy {
     // knock, knock, knock
     if (k < 0.9 && lead.arms) lead.arms[1].rotation.set(-1.6 - Math.max(0, Math.sin(k * 22)) * 0.5, 0, 0.3);
     for (const t of [0.15, 0.4, 0.65]) if (this.once('knock' + t, t)) { this.c.sound.hit(0.02); lead.boing = 0.6; }
-    if (this.once('open', 0.9)) { this.c.sound.say('beepboop'); this.c.shake(0.04); }
+    if (this.once('open', 0.9)) { this.c.sound.say('bleep'); this.c.sound.fx('creak', { gain: 0.7 }); this.c.shake(0.04); }
     if (this.house && k > 0.9) this.house.door.rotation.y = Math.min(1.4, (k - 0.9) * 5);
     // in they go, one after another: a hop up the step and through the door
     let last = IN;
@@ -447,7 +464,7 @@ export class InvadeToy implements Toy {
         last = Math.max(last, k + HOP_IN + GAP);
         return;
       }
-      if (w.up === 0) { w.up = 1e-3; w.t0 = k; w.home.copy(w.root.position); w.body.position.y = 0; if (i % 2 === 0) this.c.sound.say('eep'); }
+      if (w.up === 0) { w.up = 1e-3; w.t0 = k; w.home.copy(w.root.position); w.body.position.y = 0; if (i % 2 === 0) this.c.sound.fx('eep'); }
       const u = Math.min(1, (k - w.t0) / HOP_IN);
       w.up = Math.max(1e-3, u);
       w.root.position.lerpVectors(w.home, inside, u); w.root.position.y += Math.sin(u * Math.PI) * 0.12;
@@ -460,7 +477,8 @@ export class InvadeToy implements Toy {
     if (k > IN + HOP_IN) {
       if (this.glass) { this.glass.emissive.setHex(0x44ff6e); this.glass.emissiveIntensity = 1.0 + 0.9 * Math.abs(Math.sin(k * 10)); }
       this.dolls.forEach((dl, i) => dollPose(dl, (k - IN - HOP_IN - i * 0.12) * 4, k));
-      if (this.once('inside', IN + HOP_IN)) this.c.sound.say('beepboop');
+      // the dolls' "oh no" (take 0 is the doll's), once the aliens' bleep is done
+      if (this.once('inside', IN + HOP_IN)) this.c.sound.say('ohno', { take: 0, wait: 1.2 });
     }
     this.focus.lerp(new THREE.Vector3(dx, inside.y, dz), Math.min(1, dt * 3));
     if (k > last + 0.9) return this.verdict(false);
@@ -470,7 +488,8 @@ export class InvadeToy implements Toy {
   /** the tan army plants its flag on your castle, and the green army men facepalm */
   private capture(dt: number): ToyStatus {
     const k = this.pT, c = this.d.castle;
-    if (this.once('flag', 0.2)) { this.c.sound.hit(0.02); this.c.shake(0.06); this.c.sound.say('bugle'); }
+    // (HOO-RAH, not the bugle: it's 4 s long and the verdict comes at 2 s; take 0 is the gloating one)
+    if (this.once('flag', 0.2)) { this.c.sound.hit(0.02); this.c.shake(0.06); this.c.sound.say('hoorah', { take: 0 }); }
     if (this.flag && k > 0.2) { this.flag.visible = true; this.flag.scale.setScalar(1.4 * Math.min(1, (k - 0.2) * 5)); this.flag.rotation.z = Math.sin(k * 6) * 0.08; }
     this.ws.forEach((w, i) => {
       if (k > 0.3) { w.body.position.y = Math.abs(Math.sin(k * 8 + i * 1.3)) * 0.07; if (w.arms) { w.arms[0].rotation.set(-2.9, 0, 0); w.arms[1].rotation.set(-2.9, 0, 0); } }
@@ -489,7 +508,7 @@ export class InvadeToy implements Toy {
     const lead = this.ws[0], g = this.d.goal, k = this.pT;
     // the leader has two goes at scrambling up it, and slides back down
     if (this.slips < 2) {
-      if (lead.hop.slip(dt, { x: g[0], z: g[1] }, this.c)) { this.slips++; this.c.sound.say(this.slips === 1 ? 'boing' : 'eep'); lead.boing = 1; }
+      if (lead.hop.slip(dt, { x: g[0], z: g[1] }, this.c)) { this.slips++; this.c.sound.fx(this.slips === 1 ? 'boing' : 'eep'); lead.boing = 1; }
       if (this.slips === 0 && this.once('bonk', 0.45)) { this.c.sound.hit(0.012); lead.boing = 1; }
       for (const w of this.ws) this.pose(w, dt);
       this.focus.lerp(lead.root.position, Math.min(1, dt * 3));
@@ -510,10 +529,12 @@ export class InvadeToy implements Toy {
       } else if (!puzzled) w.body.rotation.z = 0;
     });
     if (this.puzzle) { const q = lead.root.position; this.puzzle.visible = k > 0.1 && k < 2.3; this.puzzle.position.set(q.x, q.y + 0.42 + Math.sin(k * 5) * 0.02, q.z); this.puzzle.scale.setScalar(0.28 * Math.min(1, k * 6)); }
-    if (this.once('shrug', 1.6)) this.c.sound.say('hmm');
-    // the saucer lifts off and flies over to pick them up
+    if (this.once('huh', 0.3)) this.c.sound.say('hmm', { take: 1 });   // scratching their heads (take 1: the squeaky alien "hmm?")
+    // the saucer lifts off and flies over to pick them up (humming louder), and zips off home
     const P0 = 1.8, P1 = 3.0, B0 = 3.1, B1 = B0 + 0.35 * this.ws.length + 0.6, Z = B1 + 1.0;
-    if (this.once('lift', P0)) { this.shipFrom.copy(this.ship.position); this.shipTo.set(this.spot.x, this.spot.y + 1.05, this.spot.z); this.c.sound.say('beepboop'); }
+    this.hum = k > B1 ? 0 : k > P0 ? 0.5 : 0.2;
+    if (this.once('lift', P0)) { this.shipFrom.copy(this.ship.position); this.shipTo.set(this.spot.x, this.spot.y + 1.05, this.spot.z); this.c.sound.say('bleep'); }
+    if (this.once('beam', B0)) this.c.sound.fx('beam');
     if (k > P0 && this.saucer) {
       const u = Math.min(1, (k - P0) / (P1 - P0)), e = u * u * (3 - 2 * u);
       this.ship.position.lerpVectors(this.shipFrom, this.shipTo, e); this.ship.position.y += Math.sin(u * Math.PI) * 0.6;
@@ -527,7 +548,7 @@ export class InvadeToy implements Toy {
     this.ws.forEach((w, i) => {
       const u = (k - B0 - i * 0.35) / 0.6;
       if (u <= 0) return;
-      if (w.up === 0) { w.up = 1e-3; w.home.copy(w.root.position); if (i === 0) this.c.sound.say('wooo'); }
+      if (w.up === 0) { w.up = 1e-3; w.home.copy(w.root.position); this.c.sound.fx('fwip', { rate: 0.95 + i * 0.06 }); if (i === 0) this.c.sound.say('wooo'); }
       w.up = Math.min(1, u);
       const e = w.up * w.up;
       w.root.position.lerpVectors(w.home, this.local(0, 0.2, 0), e);
@@ -537,7 +558,8 @@ export class InvadeToy implements Toy {
     if (this.saucer && k > B1) {
       // and zip! off home: whee-ooo
       this.saucer.beam.visible = false;
-      if (this.once('zip', B1)) { this.c.sound.say('byee'); this.shipFrom.copy(this.ship.position); }
+      // (byee waits a blink for the wooo, said 2 s before)
+      if (this.once('zip', B1)) { this.c.sound.say('byee', { wait: 0.6 }); this.c.sound.fx('zoom'); this.shipFrom.copy(this.ship.position); }
       const u = k - B1;
       this.ship.position.set(this.shipFrom.x - u * u * 9, this.shipFrom.y + u * u * 7, this.shipFrom.z - u * u * 7);
       this.ship.rotation.z = -0.3;
@@ -564,16 +586,18 @@ export class InvadeToy implements Toy {
       if (k > 2.0) this.pose(w, dt);
     });
     if (this.puzzle) { const q = this.ws[0].root.position; this.puzzle.visible = k > 0.2 && k < 2.0; this.puzzle.position.set(q.x, q.y + 0.45, q.z); }
-    if (this.once('huh', 1.0)) this.c.sound.say('hmm');
+    // the sergeant at the water's edge: "Aww, NUTS! We can't swim!" (its words are in its first 1.5 s)
+    if (this.once('nuts', 0.25)) this.c.sound.say('cantswim');
     if (this.once('back', 2.0)) {
-      // about turn, quick march, home
+      // about turn, quick march, home ("About... FACE!" cuts in over the tail of "can't swim")
       for (const [o, e] of this.rest) if (!this.greens.some(m => m === o.parent || m === o.parent?.parent)) o.rotation.copy(e);
       this.ws.forEach(w => {
         w.body.rotation.set(0, 0, 0); w.hop.back(); w.hop.hopT = HOP.army * 0.9; w.done = false;
       });
-      this.c.sound.go();
+      this.c.sound.say('retreat', { prio: 5.5 });
       if (c) this.c.fx.confetti((c.x0 + c.x1) / 2, c.top + 0.5, (c.z0 + c.z1) / 2, 120);
     }
+    if (this.once('yay', 3.2)) this.c.sound.fx('yay', { gain: 0.7 });   // your green army men (under the order's tail)
     // the green army men on your castle jump for joy
     if (k > 2.0) this.greens.forEach((m, i) => { m.position.y = m.userData.y + Math.abs(Math.sin(k * 8 + i)) * 0.08; armsUp(m); });
     this.focus.lerp(k < 2.4 || !c ? this.spot : new THREE.Vector3((this.spot.x + (c.x0 + c.x1) / 2) / 2, this.spot.y, (this.spot.z + c.z1) / 2), Math.min(1, dt * 2));
@@ -597,7 +621,7 @@ export class InvadeToy implements Toy {
   }
 
   stop() {
-    this.phase = 'open'; this.pT = 0;
+    this.phase = 'open'; this.pT = 0; this.chatT = 6;
     // (picked up partway: no half a trail left on the sand. After a result the trail stays, to show the way in)
     if (!this.over) this.prints?.clear();
     this.home();

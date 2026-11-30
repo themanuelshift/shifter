@@ -17,7 +17,7 @@ for (const w of L.walls) {
 }
 for (let i = 0; i < 400; i++) if (t.relax() < 1e-3) break;
 const noop = () => {};
-const toy = makeToy(L.toy!, { terrain: t, wallTop, water: new Water(t, wallTop), fx: new Proxy({}, { get: () => noop }) as never, sound: { hit: noop, roll: noop, splash: noop, go: noop, say: noop }, shake: noop, machines: () => [] }) as any;
+const toy = makeToy(L.toy!, { terrain: t, wallTop, water: new Water(t, wallTop), fx: new Proxy({}, { get: () => noop }) as never, sound: { hit: noop, roll: noop, splash: noop, go: noop, say: noop, fx: noop, loop: noop }, shake: noop, machines: () => [] }) as any;
 toy.setup();
 const stakes: string = (L.toy as any).stakes ?? '';
 for (const k of stakes) if (!toy.track.lay(k)) console.log('piece', k, 'would not go:', toy.track.says);

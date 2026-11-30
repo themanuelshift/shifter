@@ -297,7 +297,7 @@ export class CannonToy implements Toy {
     const [cx, cz] = this.castleMid();
     this.look.set(-1, 0.5, 0);
     this.focus.set(cx, 0.5, cz);
-    this.c.sound.go();
+    this.c.sound.say('bugle');   // "Da-da-da-DAAA!": the tan army's charge
   }
 
   private fire(i: number) {
@@ -309,7 +309,7 @@ export class CannonToy implements Toy {
     b.v.set(ux * this.d.speed, 0, uz * this.d.speed);
     b.mesh.position.copy(b.p);
     this.fired[i] = true; this.kick[s.gun] = 1;
-    this.c.sound.say('pchoo'); this.c.sound.hit(0.03); this.c.shake(0.04);
+    this.c.sound.fx('pchoo'); this.c.sound.hit(0.03); this.c.shake(0.04);
     this.c.fx.smoke(mx + ux * 0.1, b.p.y + 0.12, mz + uz * 0.1, 0.1, 4);
     this.c.fx.dust(mx, b.ground(mx, mz), mz, 6, 0.6);
   }
@@ -317,13 +317,16 @@ export class CannonToy implements Toy {
   /** a ball's over the line: that's a BONK coming */
   private crossed(i: number) {
     this.hitBy[i] = true; this.crossT[i] = this.t;
-    if (!this.first) { this.first = 'line'; this.over = this.minV[i] < 1.3; this.failAt = this.t + ROOF_AFTER + FAIL_AFTER; }
+    if (!this.first) {
+      this.first = 'line'; this.over = this.minV[i] < 1.3; this.failAt = this.t + ROOF_AFTER + FAIL_AFTER;
+      this.c.sound.say('ohno', { take: 2, prio: 5.5 });   // the princess: "Oh no, my castle!"
+    }
     this.hits++;
   }
 
   /** BONK: the turret roof nearest the ball pops off */
   private bonk(b: Marble) {
-    this.c.sound.say('boing'); this.c.sound.hit(0.05); this.c.shake(0.15);
+    this.c.sound.fx('boing'); this.c.sound.hit(0.05); this.c.shake(0.15);
     const tw = this.towers.filter(t => !t.off).sort((a, q) => a.home.distanceToSquared(b.p) - q.home.distanceToSquared(b.p))[0];
     if (tw) {
       tw.off = true; tw.v.set((tw.home.x - this.castleMid()[0]) * 2 + 0.4, 2.6, (tw.home.z - this.castleMid()[1]) * 2.5); tw.spin = 7;
@@ -341,20 +344,23 @@ export class CannonToy implements Toy {
     if (vn < -0.3) this.c.sound.hit(Math.min(0.04, -vn * 0.02));
     if (this.first || !attacking) return;
     this.first = 'clang'; this.failAt = this.t + FAIL_AFTER;
-    this.c.sound.say('boing'); this.c.sound.hit(0.05); this.c.shake(0.12);
+    this.c.sound.say('clang', { prio: 5.5 }); this.c.sound.hit(0.05); this.c.shake(0.12);
     this.c.fx.dust(b.p.x, b.p.y, b.p.z, 10, 0.8, 0x9aa0a8);
   }
 
   update(dt: number): ToyStatus {
     this.t += dt;
     const d = this.d;
-    // the cannons swivel onto their next shot, then fire on the beat
+    // the cannons swivel onto their next shot (a ratchety "rrk-rrk" while one's turning), then fire on the beat
+    let turning = false;
     d.cannons.forEach(([x, z], gi) => {
       const next = d.shots.findIndex((s, i) => s.gun === gi && !this.fired[i]);
       const want = next >= 0 ? this.aimYaw(x, z, d.shots[next].at) : this.yaw[gi];
+      if (Math.abs(want - this.yaw[gi]) > 0.006) turning = true;
       this.yaw[gi] += (want - this.yaw[gi]) * Math.min(1, dt * 5);
       this.kick[gi] = Math.max(0, this.kick[gi] - dt * 2.5);
     });
+    if (turning) this.c.sound.loop('swivel', 0.45);
     d.shots.forEach((s, i) => { if (!this.fired[i] && this.t >= s.t && this.failAt < 0) this.fire(i); });
     // the balls roll
     let fast = 0;
@@ -382,7 +388,8 @@ export class CannonToy implements Toy {
       // over the line: its roof comes off when it gets to the castle (or in a moment, if it's going round)
       if (this.hitBy[i] && !this.roofed[i] && (this.castleDist(b.p.x, b.p.z) < d.near || this.t >= this.crossT[i] + ROOF_AFTER)) { this.roofed[i] = true; this.bonk(b); }
     });
-    this.c.sound.roll(Math.min(400, fast * 140));
+    // the balls rumbling over the sand ("rrrrrr"), louder and higher the faster the fastest one goes
+    if (fast > 0.08) this.c.sound.loop('ballroll', Math.min(1, fast * 0.38), 0.8 + Math.min(0.35, fast * 0.12));
     this.animate(dt);
     // where to look: the balls still rolling, or the castle once it's been hit
     const live = this.balls.filter((b, i) => this.fired[i] && b.outcome === 'rolling' && !this.safe[i] && b.p.x < d.castle.x1);
@@ -407,6 +414,10 @@ export class CannonToy implements Toy {
     const done = this.fired.every(Boolean) && this.balls.every(gone);
     if (done && this.wonAt < 0) this.party();
     if (this.wonAt >= 0 && this.t - dt < this.wonAt - PARTY + FLAGS && this.t >= this.wonAt - PARTY + FLAGS) this.cheer();
+    // (they wave "Byeee!" just after the sad trombone; the guards' "Yaaay!" comes in under the castle's "Woo-HOO!")
+    const since = (a: number) => this.wonAt >= 0 && this.t - dt < this.wonAt - PARTY + a && this.t >= this.wonAt - PARTY + a;
+    if (since(0.4)) this.c.sound.say('byee');
+    if (since(FLAGS + 0.45)) this.c.sound.fx('yay', { gain: 0.7 });
     if (this.wonAt >= 0 && this.t >= this.wonAt) { this.winMsg = 'The castle is safe! The tan army gives up.'; return 'win'; }
     if (this.t > 58) { this.failMsg = 'UH OH!<small>The cannonballs are still rolling about. Build the hill higher</small>'; return 'fail'; }
     return 'running';
@@ -417,7 +428,7 @@ export class CannonToy implements Toy {
     this.wonAt = this.t + PARTY;
     const cs = this.d.cannons, gx = cs.reduce((a, q) => a + q[0], 0) / cs.length, gz = cs.reduce((a, q) => a + q[1], 0) / cs.length;
     this.look.set(gx + 1.2, 0.5, gz);
-    this.c.sound.say('byee');
+    this.c.sound.fx('wahwah', { take: 1 });   // the barrels droop: the short sad trombone
     for (const g of this.guns) { g.flag.visible = true; g.flag.scale.setScalar(0.01); }
   }
 
@@ -426,7 +437,7 @@ export class CannonToy implements Toy {
     const [cx, cz] = this.castleMid();
     this.look.set(cx - 1.2, 0.8, cz);
     this.c.fx.confetti(cx + 0.05, 1.9, cz, 160);
-    this.c.sound.say('wooo');
+    this.c.sound.say('woohoo');
   }
 
   /** the toys acting it out (only with visuals) */

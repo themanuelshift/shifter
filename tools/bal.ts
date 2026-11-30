@@ -48,7 +48,7 @@ const sticks = new Sticks(t, wallTop); sticks.reset(L.sticks ?? 0);
 const noop = () => {};
 const crew: Tracked[] = [];   // (up here so the toy's machines() can see it)
 const toyWater = L.toy ? new Water(t, wallTop) : null;
-const toy = L.toy ? makeToy(L.toy, { terrain: t, wallTop, water: toyWater!, fx: new Proxy({}, { get: () => noop }) as never, sound: { hit: noop, roll: noop, splash: noop, go: noop, say: noop }, shake: noop,
+const toy = L.toy ? makeToy(L.toy, { terrain: t, wallTop, water: toyWater!, fx: new Proxy({}, { get: () => noop }) as never, sound: { hit: noop, roll: noop, splash: noop, go: noop, say: noop, fx: noop, loop: noop }, shake: noop,
   machines: () => crew.map(c => ({ x: c.pos.x, z: c.pos.y, heading: c.heading })) }) : null;
 toy?.setup();
 

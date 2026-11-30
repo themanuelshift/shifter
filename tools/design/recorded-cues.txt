@@ -1,0 +1,7 @@
+Recorded kid cues (public/audio/kid/<name>.m4a, takes <name>_2...):
+ahoy arf arrr arrrno aww backtowork ballroll barrelroll beam beepboop bigsplash bleep bloop boing boom bugle burble byee bzzt cantswim carloop chatter chomp clang clatter click clunk countdown crack crackle crash creak ding dizzy dogshake eep engine firesout fwip fwoosh hatch heehee help hiyah hmm homesweet hoorah horn hothot hup huzzah incoming jetengine kaboom kaching lap lava letssee loopdeloop march neeow newtoy nice nomnom nope ohno oof ooh pchoo piano pins place quack readygo retreat reverse rexystuck righted roar rumble sea seamonster shh shift sizzle skid slideoff snore snort soggy splash splat spoolup squawk stall stomp strike struggle swivel tada teaparty thwack tide tiktik timber tip tipping totoybox truckloop ufohum wahwah wheee whistle whoa win woohoo wooo yay zoom
+
+NOT recorded (do not hook these up; they would be silent):
+vroom bite scoop dump lift swing full swap windup crank bump pickup pop glug flump hose bwip slip buried swamped halfway rainbow allgone
+
+Ordered takes: ding (low, mid, high), countdown (three, two, one, go), lap (lap two, last lap).

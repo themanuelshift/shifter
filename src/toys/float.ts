@@ -72,6 +72,7 @@ export class FloatToy implements Toy {
   private hull: number[] = []; private hullOn = false; private keep = new Float32Array(0); private drawWait = false;
   private gap: [number, number] | null = null; private hintT = 0;
   private dashes: THREE.Mesh[] = [];
+  private splashT = -9;   // (the last splash the tide front made: one now and then, not a patter)
 
   constructor(private d: FloatDef, private c: ToyCtx) { this.home(); }
 
@@ -290,6 +291,10 @@ export class FloatToy implements Toy {
 
   idle(dt: number) {
     this.idleT += dt; this.hintT = Math.max(0, this.hintT - dt);
+    // low tide: the waves washing on the beach while you dig, and every third scuttle the crab's "tk-tk-tk"
+    if (dt > 0) this.c.sound.loop('sea', 0.22);   // (not the game's idle(0) at the level build, under the briefing)
+    const k = (w: number) => Math.floor((w * 0.9 - Math.PI / 2) / Math.PI);
+    if (k(this.idleT) !== k(this.idleT - dt) && k(this.idleT) % 3 === 0) this.c.sound.fx('tiktik', { gain: 0.5 });
     if (this.drawWait && dt > 0) { this.drawWait = false; this.solidHull(true); }
     // low tide, drawn live 4 times a second: you can see the sea seep into your channel as you dig
     this.refill -= dt;
@@ -305,7 +310,7 @@ export class FloatToy implements Toy {
     // she's not solid during the run: the tide comes in under her, and she sails off
     this.solidHull(false);
     this.fill(this.d.low);
-    this.c.sound.say('tide'); this.c.sound.go();
+    this.c.sound.say('tide');
     this.fig?.play('point');
     for (const c of this.coins) c.m.visible = false;
   }
@@ -314,6 +319,9 @@ export class FloatToy implements Toy {
     const d = this.d, c = this.c;
     if (this.phase === 'wait') this.start();
     this.t += dt;
+    // the sea swells as the tide comes in (and stays up once it's in)
+    c.sound.loop('sea', this.phase === 'tide' ? 0.3 + 0.55 * smooth(this.t / d.rise) : 0.85);
+    if (this.t >= 0.6 && this.t - dt < 0.6) c.sound.fx('tiktik');   // the crab runs from the tide
     if (this.phase === 'tide') {
       // the tide comes in, and water finds its level: up the beach and, if it can, up your channel
       this.fill(d.low + (d.high - d.low) * smooth(this.t / d.rise));
@@ -330,7 +338,9 @@ export class FloatToy implements Toy {
       // look at the dry gap, between where the sea gave up and the ship (or at her, if it got right to her)
       const g = this.gap;
       if (g) this.focus.set((g[0] + this.sx) / 2, 0.45, (g[1] + this.sz) / 2); else this.focus.set(this.sx, this.y + 0.3, this.sz);
-      if (this.pt > 0.25 && this.pt - dt <= 0.25) { this.fig?.play('facepalm'); c.sound.say('eep'); }
+      // the captain facepalms: "Arrr, NO! Me ship!" (it holds the mouth till it's done; the "Awww" follows)
+      if (this.pt > 0.25 && this.pt - dt <= 0.25) { this.fig?.play('facepalm'); c.sound.say('arrrno', { prio: 5.5 }); }
+      if (g && this.pt >= 0.3 && this.pt - dt < 0.3) c.sound.fx('tiktik');   // the red treasure-map line draws itself
       // and a few splashes where it stopped, to catch your eye
       if (g && [0.25, 0.8, 1.35].some(a => this.pt >= a && this.pt - dt < a)) { c.fx.splash(g[0], this.level, g[1], 12, 0, 0, 0.7, 0.02); c.sound.splash(0.2); }
       return this.pt > 1.8 ? 'fail' : 'running';
@@ -349,7 +359,7 @@ export class FloatToy implements Toy {
       const x = t.wx(k % t.n), z = t.wz((k / t.n) | 0);
       this.c.fx.splash(x, this.level, z, 2, 0.6, 0, 0.6, 0.018); shown++;
     }
-    if (shown && Math.random() < 0.08) this.c.sound.splash(0.25);
+    if (shown && Math.random() < 0.08 && this.t - this.splashT > 0.7) { this.splashT = this.t; this.c.sound.splash(0.25); }
   }
 
   private judge() {
@@ -361,6 +371,7 @@ export class FloatToy implements Toy {
       return;
     }
     this.phase = 'stuck'; this.pt = 0;
+    this.c.sound.fx('squawk', { gain: 0.6 });   // the parrot flaps in alarm
     const near = this.closest(), wet = this.wetNear(0.7);
     this.gap = wet || near.d > 50 ? null : [near.x, near.z]; this.hintT = this.gap ? HINT : 0;
     this.failMsg = wet
@@ -375,10 +386,12 @@ export class FloatToy implements Toy {
     const c = this.c, pt = this.pt, s = this.ship;
     const at = (x: number) => pt >= x && pt - dt < x;
     if (at(dt)) { c.shake(0.05); c.fx.splash(this.sx, this.level, this.sz, 24, 0, 0, 1.2, 0.03); c.sound.splash(0.7); }
+    if (at(0.12)) c.sound.fx('creak', { gain: 0.6 });   // she rights herself
     if (at(0.3)) { c.sound.say('arrr'); this.fig?.play('cheer'); }
+    if (at(3.0)) c.sound.say('squawk');   // the parrot, flapping on the yardarm as she sails off
     if (pt > 0.5) this.flagUp = Math.min(1, this.flagUp + dt / 0.8);
     if (at(2.0)) {
-      this.lidOpen = true;
+      this.lidOpen = true; c.sound.fx('kaching');
       const p = this.world(0, (s?.deckY ?? 0.14) + 0.1, 0.3);
       c.fx.confetti(p.x, p.y, p.z, 60);
       for (let k = 0; k < 40; k++) c.fx.spawn({ x: p.x, y: p.y, z: p.z, vx: (Math.random() - 0.5) * 1.2, vy: 1.6 + Math.random() * 1.6, vz: (Math.random() - 0.5) * 1.2,
@@ -397,7 +410,7 @@ export class FloatToy implements Toy {
       });
       for (let k = 0; k < 8; k++) c.fx.spawn({ x: m.x, y: m.y, z: m.z, vx: (o.x - m.x) * 4 + (Math.random() - 0.5), vy: 0.4 + Math.random() * 0.6, vz: (o.z - m.z) * 4 + (Math.random() - 0.5),
         size: 0.03, life: 0.35, gravity: 0, drag: 3, grow: 0, color: k % 2 ? 0xffd04a : 0xff7a1a });
-      c.shake(0.12); c.sound.hit(1); if (!i) c.sound.say('kaboom');
+      c.shake(0.12); c.sound.hit(1); c.sound.fx(i ? 'pchoo' : 'kaboom');   // the salute: KA-BOOM, then a PCHOO
     }
   }
   /** a point on the ship in the world (ship-local x, y, z), headless too */
@@ -411,6 +424,7 @@ export class FloatToy implements Toy {
   /** sail along the route, turning to face the way she's going */
   private sail(dt: number) {
     const r = this.route; if (r.length < 2) { this.along = 1; return; }
+    if (this.speed === 0) this.c.sound.fx('fwoosh');   // the sail catches the wind
     this.speed = Math.min(1, this.speed + dt * 0.8);
     this.along += this.speed * 0.95 * dt;
     let s = this.along, k = 1;
