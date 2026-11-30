@@ -260,9 +260,11 @@ export class TideToy implements Toy {
     w.step(dt);
     const lvl = this.level();
     this.animSea(dt, lvl);
-    // the sea: a sleepy wash that swells as the tide comes in, and settles down once your wall's held
+    // the sea: one wave swell while the tide comes in (rises and falls with it), then quiet. A constant wash just
+    // read as noise; the wave-lap splashes against your wall carry the rest
     const rise = Math.min(1, (lvl - this.low) / Math.max(0.01, this.d.max - this.low));
-    this.c.sound.loop('sea', this.phase === 'party' ? Math.max(0, 0.5 - this.pt * 0.15) : 0.3 + 0.5 * rise);
+    const swell = this.phase === 'run' ? Math.sin(Math.PI * rise) : 0;
+    if (swell > 0.02) this.c.sound.loop('sea', 0.6 * swell);
     if (this.phase === 'run') this.running(dt);
     // a doll standing in water goes over (and once the sea's in, it's all over)
     this.d.dolls.forEach(([x, z], i) => {
