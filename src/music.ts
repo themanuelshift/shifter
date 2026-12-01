@@ -1,4 +1,5 @@
-// Background music: three sequenced, synthesized loops that follow the tier.
+// Background music: sequenced, synthesized loops. The toy box plays the record you picked off the Toy Shelf (RECORDS:
+// the toy box tune to start with, the rest won by clearing scenes); the grown-up jobs follow the tier.
 //   Sandbox  → kid      : glockenspiel tune, toy-piano oom-pah, bouncy bass, woodblock; kazoo hums along when working hard
 //   Backyard → teenage  : pop — pumping bass, synth pad/stabs, plucky verse, saw-lead chorus hook, four-on-the-floor
 //   Job Site → adult    : metal — palm-muted chugs, power chords, gallops, double kick, lead guitar
@@ -13,7 +14,8 @@ type Group = 'core' | 'drums' | 'hype';
 interface Ev { beat: number; dur: number; midi: number[]; vel: number; mute: boolean }
 type Play = (t: number, ev: Ev, spb: number) => void;
 type Inst = (c: BaseAudioContext, out: AudioNode, kit: Kit) => Play;
-interface Kit { noise: AudioBuffer; delay: AudioNode }
+/** what a track's instruments share: noise, the echo's input, and the sources that run the whole track (stopped when it's dropped) */
+interface Kit { noise: AudioBuffer; delay: AudioNode; lfos: AudioScheduledSourceNode[] }
 interface Part { inst: Inst; group: Group; div: number; notes: string; vol?: number; tr?: number }
 interface TrackDef { name: string; level: number; bpm: number; bars: number; swing?: number; delay?: number; parts: Part[] }
 
@@ -258,9 +260,9 @@ const wahGtr = (lvl: number): Inst => (c, out) => {
   };
 };
 /** drawbar organ with a leslie-ish wobble */
-const organ: Inst = (c, out) => {
+const organ: Inst = (c, out, kit) => {
   const trem = gain(c, out, 0.75);
-  osc(c, 'sine', 5.8, c.currentTime, c.currentTime + 3600, gain(c, trem.gain, 0.25));
+  kit.lfos.push(osc(c, 'sine', 5.8, c.currentTime, c.currentTime + 3600, gain(c, trem.gain, 0.25)));
   return (t, ev, spb) => {
     const g = gain(c, filt(c, 'lowpass', 3500, 0.7, trem));
     const end = ar(g, t, 0.12 * ev.vel, 0.02, t + ev.dur * spb * 0.97, 0.1);
@@ -277,6 +279,59 @@ const metalBass: Inst = (c, out) => {
       osc(c, 'sawtooth', f, t, end, g); osc(c, 'sine', f, t, end, gain(c, g, 0.8));
     }
   };
+};
+// 80s action-movie rock (AFTERBURNER)
+/** gated reverb: every hit sets off a burst of dense room that is chopped off dead after `gate` seconds */
+const gated = (inst: Inst, room: number, gate: number): Inst => (c, out, kit) => {
+  const n = Math.round(c.sampleRate * gate), ir = c.createBuffer(1, n, c.sampleRate), d = ir.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-0.5 * i / n) * Math.min(1, (n - i) / (n * 0.06));
+  const cv = c.createConvolver(); cv.buffer = ir;
+  cv.connect(filt(c, 'highpass', 300, 0.7, filt(c, 'lowpass', 6000, 0.7, gain(c, out, room))));
+  const send = gain(c, out, 1); send.connect(cv);
+  return inst(c, send, kit);
+};
+/** rack and floor toms, tuned by the note */
+const tom = (lvl: number): Inst => (c, out, kit) => (t, ev) => {
+  for (const m of ev.midi) {
+    const f = hz(m), g = gain(c, out), end = ad(g, t, lvl * ev.vel, 0.002, 0.4);
+    for (const [type, a] of [['sine', 1], ['triangle', 0.3]] as const) {
+      const o = osc(c, type, f * 1.5, t, end, gain(c, g, a)); o.frequency.setValueAtTime(f * 1.5, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.08);
+    }
+    const ng = gain(c, filt(c, 'bandpass', f * 5, 1, out)); noise(c, kit, t, ad(ng, t, 0.5 * lvl * ev.vel, 0.001, 0.06), ng);
+  }
+};
+/** analog synth brass: three detuned saws scooping up into pitch, a filter that blooms open then settles; long notes swell */
+const synthBrass = (lvl: number): Inst => (c, out) => (t, ev, spb) => {
+  const len = ev.dur * spb, swell = len > 0.9, g = gain(c, out);
+  const end = ar(g, t, lvl * ev.vel / ev.midi.length ** 0.5, swell ? 0.12 : 0.012, t + len * 0.9, 0.1);
+  const lp = filt(c, 'lowpass', 700, 1.4, g);
+  lp.frequency.setValueAtTime(700, t); lp.frequency.exponentialRampToValueAtTime(5200, t + (swell ? 0.25 : 0.04)); lp.frequency.exponentialRampToValueAtTime(2200, t + (swell ? 0.9 : 0.3));
+  for (const m of ev.midi) for (const ct of [-10, 0, 10]) {
+    const f = hz(m), o = osc(c, 'sawtooth', f, t, end, lp, ct);
+    o.frequency.setValueAtTime(f * 0.98, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.05);
+  }
+};
+/** the soaring lead: detuned saws and a pulse, a scoop up into each note, vibrato that blooms on held notes; echoes */
+const jetLead = (lvl: number): Inst => (c, out, kit) => (t, ev, spb) => {
+  for (const m of ev.midi) {
+    const f = hz(m), len = ev.dur * spb, g = gain(c, out); g.connect(kit.delay);
+    const end = ar(g, t, lvl * ev.vel, 0.015, t + len * 0.92, 0.15);
+    const cut = Math.min(6000, Math.max(2400, f * 4)), lp = filt(c, 'lowpass', cut, 1.2, g); // the filter follows the note so high notes stay bright
+    lp.frequency.setValueAtTime(cut * 1.8, t); lp.frequency.exponentialRampToValueAtTime(cut, t + 0.2);
+    const oscs = [osc(c, 'sawtooth', f, t, end, lp, -7), osc(c, 'sawtooth', f, t, end, lp, 7), osc(c, 'square', f, t, end, gain(c, lp, 0.5))];
+    for (const o of oscs) { o.frequency.setValueAtTime(f * 0.97, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.05); }
+    if (len > 0.35) {
+      const vg = c.createGain(); vg.gain.value = 0; vg.gain.setValueAtTime(0, t + 0.2); vg.gain.linearRampToValueAtTime(18, t + 0.5);
+      osc(c, 'sine', 5.8, t, end, vg); for (const o of oscs) vg.connect(o.detune);
+    }
+  }
+};
+/** a jet whoosh: noise swelling and sweeping up over the note's length, cut dead just after the next downbeat */
+const riser = (lvl: number): Inst => (c, out, kit) => (t, ev, spb) => {
+  const len = ev.dur * spb, bp = filt(c, 'bandpass', 300, 1.2, out), g = gain(c, bp);
+  bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(7000, t + len);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(lvl * ev.vel, t + len); g.gain.linearRampToValueAtTime(0, t + len + 0.03);
+  const s = c.createBufferSource(); s.buffer = kit.noise; s.loop = true; s.connect(g); s.start(t); s.stop(t + len + 0.05);
 };
 
 // ---------- the tracks ----------
@@ -469,29 +524,110 @@ const MET: TrackDef = {
   ],
 };
 
+// AFTERBURNER, the Jet Runway reward: 80s fighter-jet action-movie rock in D minor, 150 bpm, 24 bars —
+//   brass riff (4) | verse, lead low and brass answering (8) | pre-chorus climb (4) | chorus, up in F major (8).
+// The riff's repeated-note leap comes back in the major as the chorus hook. Driving 8th synth bass, power chords,
+// gated-reverb drums, and a tom fill that throws it back to the top. Working hard: a low 16th synth pulse, 16th hats,
+// and the guitar doubles the verse's lead as well as the chorus's.
+const JET_BARS = 'Dm C Bb A Dm Dm Bb C Dm Dm Gm A Bb Gm C C F Am Bb C F Am Bb C'.split(' ');
+const JET_ROOT: Record<string, string> = { Dm: 'D2', C: 'C2', Bb: 'Bb1', A: 'A1', Gm: 'G1', F: 'F1', Am: 'A1' }; // bass
+const JET_PWR: Record<string, string> = { Dm: 'D3', C: 'C3', Bb: 'Bb2', A: 'A2', Gm: 'G2', F: 'F2', Am: 'A2' }; // power-chord roots
+const JET_TRI: Record<string, string> = { Dm: 'F4+A4+D5', C: 'E4+G4+C5', Bb: 'F4+Bb4+D5', A: 'E4+A4+C#5', Gm: 'G4+Bb4+D5', F: 'F4+A4+C5', Am: 'E4+A4+C5' };
+/** one bar per chord: f(chord, bar index) gives that bar's steps */
+const jetBars = (f: (ch: string, i: number) => string) => JET_BARS.map(f).join(' | ');
+const up8 = (n: string) => n.replace(/\d$/, d => String(+d + 1));
+const JET_BASS = jetBars((ch, i) => {
+  const r = JET_ROOT[ch], u = up8(r);
+  return i >= 16 ? `${r} ${r} ${u} ${r} ${r} ${r} ${u} ${r}` : i === 15 ? `${r} ${r} ${r} ${r} ${u} ${u} ${u} ${u}` : `${r} ${r} ${r} ${r} ${r} ${r} ${u} ${r}`;
+});
+const JET_GTR = jetBars((ch, i) => {
+  const r = JET_PWR[ch];
+  if (i < 4) return i % 2 ? `${r} - - - - - ${r}! ${r}!` : `${r} - ${r} ${r} - - ${r} ${r}`; // hits with the riff
+  if (i < 12) return `${r} - ${r}! ${r}! ${r}! ${r}! ${r}! ${r}!`; // verse chugs
+  if (i < 14) return `${r} - - - - - ${r} -`;
+  if (i < 16) return `${r} ${r} ${r} ${r} ${r} ${r} ${r} ${r}`;
+  return i === 23 ? `${r} - - - ${r} - ${r} -` : `${r} - - - - - ${r} -`;
+});
+const JET_RIFF = ['D4+D5 - D4+D5 A4+A5 - - G4+G5 F4+F5', 'E4+E5 - - - - - D4+D5 E4+E5', 'F4+F5 - F4+F5 D5+D6 - - C5+C6 Bb4+Bb5', 'E4+A4+C#5+A5 - - - - - . .'];
+const JET_C7 = 'E4+G4+Bb4+C5';
+const JET_STABS = jetBars((ch, i) => {
+  const T = JET_TRI[ch];
+  if (i < 4) return '. . . . . . . .';
+  if (i < 12) return i % 2 ? `. . . . . . ${T} ${T}` : `${T} . . . . . . .`; // answers the verse lead
+  if (i < 14) return `${T} - - - - - - -`; // pre-chorus swells, then out of the way of the climb
+  if (i === 14) return '. . . . . . . .';
+  if (i === 15) return `${JET_C7} . . ${JET_C7} . . ${JET_C7} .`;
+  return `${T} - - ${T} - - ${T} -`;
+});
+const JET_LEAD = silent(4, 2) + ' | ' + [
+  '. . A4 A4 D5 - C5 D5', 'F5 - E5 D5 - - . .', '. . D5 D5 F5 - G5 F5', 'E5 - - - C5 - . .',
+  '. . A4 A4 D5 - C5 D5', 'F5 - G5 A5 - - . .', '. . Bb5 A5 G5 - F5 G5', 'A5 - - - E5 - C#5 -',
+  'D5 - - F5 - - Bb5 -', 'D6 - - Bb5 - - G5 -', 'E5 - - G5 - - C6 -', 'Bb5 - - - G5 - E5 -',
+  'F5 - F5 C6 - - Bb5 A5', 'C6 - - - - - A5 -', 'F5 - F5 D6 - - C6 Bb5', 'C6 - - - - - . .',
+  'F5 - F5 C6 - - Bb5 A5', 'C6 - - - - - E6 D6', '- - - - - - C6 D6', 'E6 - - - - - - -',
+].join(' | ');
+const JET_ARP = jetBars(ch => { const [a, b, d] = JET_TRI[ch].split('+'), e = up8(a); return `${a} ${b} ${d} ${e} ${d} ${b} ${a} ${b} ${d} ${e} ${d} ${b} ${a} ${b} ${d} ${e}`; });
+const JET_SN = '. . . . X . . . . . . . X . . .';
+const JET: TrackDef = {
+  name: 'jet', level: 0.225, bpm: 150, bars: 24, delay: 0.75, parts: [
+    { inst: synthBass, group: 'core', div: 2, notes: JET_BASS, vol: 2.2 },
+    { inst: guitar(true, 0.07, 14), group: 'core', div: 2, notes: JET_GTR },
+    { inst: synthBrass(0.23), group: 'core', div: 2, notes: JET_RIFF.join(' | ') + ' | ' + silent(20, 2), vol: 1.35 }, // the riff, in octaves
+    { inst: synthBrass(0.23), group: 'core', div: 2, notes: JET_STABS },
+    { inst: jetLead(0.31), group: 'core', div: 2, notes: JET_LEAD },
+    { inst: guitar(false, 0.09, 6), group: 'core', div: 2, notes: silent(16, 2) + ' | ' + JET_LEAD.split(' | ').slice(16).join(' | '), tr: -12 }, // chorus: a guitar doubles the lead, an octave down
+    { inst: guitar(false, 0.09, 6), group: 'hype', div: 2, notes: JET_LEAD.split(' | ').slice(0, 16).join(' | ') + ' | ' + silent(8, 2), tr: -12 }, // working hard: it doubles the verse too
+    { inst: pluck(0.45, 0.12, false), group: 'hype', div: 4, notes: JET_ARP, tr: -12 }, // working hard: a 16th synth pulse, low under the lead
+    { inst: gated(kick({ f0: 150, f1: 48, d: 0.22, lvl: 1.45, click: 0.3 }), 0.3, 0.12), group: 'drums', div: 4,
+      notes: rep('X . . . . . . . X . X . . . . .', 14) + ' | X . . . X . . . X . . . X . . . | X . X . X . X . X . X . X . X . | ' + rep('X . . . . . . x X . X . . . . .', 7) + ' | X . . . . . . . . . . . . . . .' },
+    // huge snare on 2 and 4; a pickup into the verse, a roll into the chorus, toms back to the top
+    { inst: gated(snare(2, 0.2), 5, 0.26), group: 'drums', div: 4,
+      notes: rep(JET_SN, 3) + ' | . . . . X . . . . . . . X . X X | ' + rep(JET_SN, 11) + ' | . . . . X . . . X . X . X X X X | ' + rep(JET_SN, 7) + ' | . . . . X . . . . . . . . . . .' },
+    { inst: gated(tom(0.65), 0.8, 0.3), group: 'drums', div: 4,
+      notes: silent(11, 4) + ' | . . . . . . . . . . . . . D3 A2 F2 | ' + silent(11, 4) + ' | . . . . . . . . D3 D3 A2 A2 F2 F2 D2 D2' },
+    { inst: hit({ type: 'highpass', f: 8000, q: 0.7, d: 0.04, lvl: 0.4 }), group: 'drums', div: 4, notes: rep('x . x . x . x . x . x . x . x .', 16) + ' | ' + silent(8, 4) },
+    { inst: hit({ type: 'highpass', f: 6000, q: 0.6, d: 0.3, lvl: 0.35 }), group: 'drums', div: 2, notes: silent(16, 2) + ' | ' + rep('x x x x x x x x', 7) + ' | x x x x . . . .' },
+    { inst: hit({ type: 'highpass', f: 4500, q: 0.5, d: 1.5, lvl: 0.32 }), group: 'drums', div: 1,
+      notes: Array.from({ length: 24 }, (_, i) => [0, 4, 12, 16, 20].includes(i) ? 'X . . .' : '. . . .').join(' | ') },
+    { inst: riser(1.2), group: 'drums', div: 1, notes: silent(15, 1) + ' | x - - - | ' + silent(7, 1) + ' | x - - -' }, // whoosh into the chorus and back to the top
+    { inst: hit({ type: 'highpass', f: 7000, q: 0.7, d: 0.06, lvl: 0.45 }), group: 'hype', div: 4, notes: rep('o o x o o o x o o o x o o o x o', 24) },
+  ],
+};
+
 /** for offline balance checks: render only part #solo of each track */
 export const musicDebug = { solo: -1, teen: 'alt' as 'alt' | 'punk' | '80s' };
 
 /** Backyard: 90s alt-rock by default; the pop-punk (PUNK) and 80s synth-pop (POP) takes are kept as alternatives */
-const trackFor = (id: TierId) => id === 'Sandbox' ? KID : id === 'Backyard' ? { alt: ALT, punk: PUNK, '80s': POP }[musicDebug.teen] : MET;
+const tierTrack = (id: TierId) => id === 'Sandbox' ? KID : id === 'Backyard' ? { alt: ALT, punk: PUNK, '80s': POP }[musicDebug.teen] : MET;
+
+// The toy box's records (the 🎵 row on the Toy Shelf; ids as in shelf.ts): the track each one plays, and a trim so
+// they all sit about as loud as the toy box tune (a loop at the game mix, drums on: KID -33.2 LUFS, JET -32.9).
+// The grown-up jobs still play their tier's track at its own level.
+const RECORDS: Record<string, [TrackDef, number]> = {
+  shuffle: [KID, 1], afterburner: [JET, 1], lavametal: [MET, 0.72], mechsmash: [PUNK, 0.73], dragonnap: [ALT, 0.64], boxgold: [POP, 1],
+};
+/** where the music is: a grown-up job's tier, or the toy box (its scenes, Free Play and its menu), which plays your record */
+export type MusicSlot = TierId | 'box';
+let record = 'shuffle';
+const trackFor = (id: MusicSlot) => id === 'box' ? RECORDS[record][0] : tierTrack(id);
 
 // ---------- engine ----------
 const LOOKAHEAD = 0.3, FADE = 1.5;
 /** overall music volume (tracks are levelled to ~0.025 RMS here, about 10 dB under a working diesel) */
 const BASE_VOL = 0.25;
-interface Running { def: TrackDef; spb: number; loop: number; evs: { ev: Ev; play: Play }[]; gain: GainNode; groups: Record<Group, GainNode>; start: number; until: number; stopAt: number }
+interface Running { def: TrackDef; rec: string; level: number; spb: number; loop: number; evs: { ev: Ev; play: Play; group: Group }[]; gain: GainNode; groups: Record<Group, GainNode>; lfos: AudioScheduledSourceNode[]; start: number; until: number; stopAt: number }
 
 let c: BaseAudioContext | null = null;
 let bus: GainNode, out: GainNode, kitNoise: AudioBuffer;
 let playing: Running[] = [];
-let tier: TierId = 'Sandbox';
+let tier: MusicSlot = 'Sandbox';
 let mode: MusicMode = 'menu';
 let work = 0;
 let on = (() => { try { return localStorage.getItem('shifter.music') !== '0'; } catch { return true; } })();
 const lastTarget = new Map<AudioParam, number>();
 
 function attach(cx: BaseAudioContext) {
-  c = cx; playing = []; lastTarget.clear();
+  c = cx; playing = []; lastTarget.clear(); meter = null;
   out = cx.createGain(); out.gain.value = on ? BASE_VOL : 0; out.connect(cx.destination);
   const comp = cx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.15;
   comp.connect(out);
@@ -501,28 +637,31 @@ function attach(cx: BaseAudioContext) {
   startTrack(tier, 0.02);
 }
 
-function startTrack(id: TierId, fadeIn: number) {
-  const cx = c!, def = trackFor(id), spb = 60 / def.bpm;
+/** a track's level where it's playing: a record gets its trim */
+const levelOf = (id: MusicSlot, def: TrackDef) => def.level * (id === 'box' ? RECORDS[record][1] : 1);
+
+function startTrack(id: MusicSlot, fadeIn: number) {
+  const cx = c!, def = trackFor(id), spb = 60 / def.bpm, level = levelOf(id, def);
   const g = cx.createGain(); g.connect(bus);
   const now = cx.currentTime;
-  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(def.level, now + fadeIn);
+  fade(g.gain, level, fadeIn, 0);
   const groups = { core: gain(cx, g, 1), drums: gain(cx, g, mode === 'menu' ? 0 : 1), hype: gain(cx, g, 0) } as Record<Group, GainNode>;
   // per-track echo (pop lead, plucks)
   const dIn = cx.createGain(); dIn.gain.value = def.delay ? 0.28 : 0;
   const dl = cx.createDelay(2); dl.delayTime.value = (def.delay ?? 0.5) * spb;
   const fb = gain(cx, dl, 0.32); const dlp = filt(cx, 'lowpass', 3000, 0.7, fb);
   dIn.connect(dl); dl.connect(dlp); dlp.connect(g);
-  const kit: Kit = { noise: kitNoise, delay: dIn };
+  const kit: Kit = { noise: kitNoise, delay: dIn, lfos: [] };
   const evs: Running['evs'] = [];
   for (const [i, p] of def.parts.entries()) {
     if (musicDebug.solo >= 0 && i !== musicDebug.solo) continue;
     const vol = gain(cx, groups[p.group], p.vol ?? 1);
     const play = p.inst(cx, vol, kit);
-    for (const ev of parse(p, def.bars)) evs.push({ ev, play });
+    for (const ev of parse(p, def.bars)) evs.push({ ev, play, group: p.group });
   }
   evs.sort((a, b) => a.ev.beat - b.ev.beat);
   const start = now + 0.05;
-  playing.push({ def, spb, loop: def.bars * 4, evs, gain: g, groups, start, until: 0, stopAt: Infinity });
+  playing.push({ def, rec: id === 'box' ? record : '', level, spb, loop: def.bars * 4, evs, gain: g, groups, lfos: kit.lfos, start, until: 0, stopAt: Infinity });
 }
 
 function schedule(r: Running, now: number) {
@@ -531,10 +670,14 @@ function schedule(r: Running, now: number) {
   if (r.until < nowBeat - 0.25) r.until = Math.max(0, nowBeat); // we were starved (hidden tab); skip rather than burst
   const to = (horizon - r.start) / r.spb;
   if (to <= r.until) return;
+  // a layer that's faded right out (the drums in a menu, the working-hard layer while you're idle) isn't played at
+  // all, which saves a lot of CPU; it comes back in from the next note when it's wanted again
+  const faded = (g: Group) => (lastTarget.get(r.groups[g].gain) ?? 1) < 0.01 && r.groups[g].gain.value < 0.01;
+  const skip: Record<Group, boolean> = { core: false, drums: faded('drums'), hype: faded('hype') };
   for (let k = Math.floor(r.until / r.loop); k <= Math.floor(to / r.loop); k++) {
-    for (const { ev, play } of r.evs) {
+    for (const { ev, play, group } of r.evs) {
       const b = k * r.loop + ev.beat;
-      if (b < r.until || b >= to) continue;
+      if (b < r.until || b >= to || skip[group]) continue;
       const swung = r.def.swing && Math.abs((ev.beat % 1) - 0.5) < 1e-6 ? r.def.swing : 0;
       const t = r.start + (b + swung) * r.spb;
       if (t < now - 0.02) continue;
@@ -549,17 +692,62 @@ function target(p: AudioParam, v: number, tau: number) {
   lastTarget.set(p, v); p.setTargetAtTime(v, c!.currentTime, tau);
 }
 
-/** tier change: crossfade to that tier's track */
-export function musicTier(id: TierId) {
-  if (id === tier && (!c || playing.some(r => r.stopAt === Infinity))) return;
-  tier = id;
-  if (!c) return;
-  const now = c.currentTime;
-  for (const r of playing) if (r.stopAt === Infinity) {
-    r.gain.gain.cancelScheduledValues(now); r.gain.gain.setValueAtTime(r.gain.gain.value, now); r.gain.gain.linearRampToValueAtTime(0, now + FADE);
-    r.stopAt = now + FADE;
+/** the track that's on (not fading out) */
+const live = () => playing.find(r => r.stopAt === Infinity);
+
+/** an equal-power fade (a quarter sine in 8 straight steps) of a gain from `from` (where it is now) to `to`, so a
+ *  crossfade doesn't dip in the middle */
+function fade(p: AudioParam, to: number, secs: number, from = p.value) {
+  const now = c!.currentTime;
+  p.cancelScheduledValues(now); p.setValueAtTime(from, now);
+  for (let k = 1; k <= 8; k++) {
+    const x = k / 8 * Math.PI / 2;
+    p.linearRampToValueAtTime(from + (to - from) * (to > from ? Math.sin(x) : 1 - Math.cos(x)), now + k / 8 * secs);
   }
-  startTrack(id, FADE);
+}
+
+/** tier change, or into / out of the toy box ('box'): crossfade to its track */
+export function musicTier(id: MusicSlot) {
+  if (id === tier && (!c || live())) return;
+  tier = id;
+  if (c) crossfade();
+}
+/** the record the toy box plays (a Toy Shelf id; anything else is Sandbox Shuffle). In the toy box it crossfades now */
+export function musicRecord(id: string) {
+  if (!RECORDS[id]) id = 'shuffle';
+  if (id === record) return;
+  record = id;
+  if (c && tier === 'box') crossfade();
+}
+function crossfade() {
+  const now = c!.currentTime, def = trackFor(tier), cur = live();
+  // the same tune (the toy box tune going between a grown-up sandbox job and the toy box, or a record that's also a
+  // grown-up tier's track): it carries on, just eased to its level here
+  if (cur && cur.def === def) {
+    const level = levelOf(tier, def);
+    if (level !== cur.level) fade(cur.gain.gain, level, FADE);
+    cur.level = level; cur.rec = tier === 'box' ? record : ''; return;
+  }
+  for (const r of playing) if (r.stopAt === Infinity) { fade(r.gain.gain, 0, FADE); r.stopAt = now + FADE; }
+  startTrack(tier, FADE);
+}
+
+// a level meter on the music bus, for checks (made on the first musicNow)
+let meter: AnalyserNode | null = null, meterBuf: Float32Array<ArrayBuffer> | null = null, mPeak = 0, mSum = 0, mN = 0;
+/** for checks: what's playing (the track's name and, in the toy box, the record), its level, and the music bus's
+ *  peak and RMS since the last call (they're 0 with the music off) */
+export function musicNow() {
+  if (c && !meter) { meter = c.createAnalyser(); meter.fftSize = 2048; meterBuf = new Float32Array(meter.fftSize); out.connect(meter); }
+  const r = live(), res = { track: r?.def.name ?? '', record: r?.rec ?? '', slot: tier, level: +(r?.level ?? 0).toFixed(3),
+    peak: +mPeak.toFixed(4), rms: +Math.sqrt(mSum / Math.max(1, mN)).toFixed(5) };
+  mPeak = 0; mSum = 0; mN = 0;
+  return res;
+}
+function readMeter() {
+  if (!meter || !meterBuf) return;
+  meter.getFloatTimeDomainData(meterBuf);
+  for (const v of meterBuf) { mPeak = Math.max(mPeak, Math.abs(v)); mSum += v * v; }
+  mN += meterBuf.length;
 }
 
 export function musicOn() { return on; }
@@ -587,8 +775,9 @@ export function musicUpdate(m: MusicMode, w = 0, dt = 1 / 60) {
   }
   playing = playing.filter(r => {
     if (now < r.stopAt + 0.5) return true;
-    r.gain.disconnect(); return false;
+    r.gain.disconnect(); for (const o of r.lfos) o.stop(); return false;
   });
+  readMeter();
   showIndicator(false);
 }
 

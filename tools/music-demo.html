@@ -3,37 +3,53 @@
 import * as A from '/src/audio.ts';
 import * as M from '/src/music.ts';
 const TIER = { kid: 'Sandbox', teenage: 'Backyard', teenage80: 'Backyard', teenagepunk: 'Backyard', adult: 'Job Site' };
-// stage: kid | teenage | adult | switch. play from 0, machine works hard from `hypeAt`; 'switch' walks kid→teenage→adult
+// Any track by its TrackDef name (KID, MET, JET, ...), even one no tier plays yet: a patched copy of music.ts whose
+// trackFor returns globalThis.__track. Imports are made absolute so it shares the one audio.ts with this page.
+let MX;
+async function anyTrack() {
+  if (MX) return MX;
+  let src = await (await fetch('/src/music.ts')).text();
+  const names = [...src.matchAll(/\bconst ([A-Z][A-Z0-9_]*) = \{\s*name:/g)].map(m => m[1]);
+  src = src.replace(/(from\s*["'])\//g, `$1${location.origin}/`).replace(/\bconst trackFor = /, 'const trackFor0 = ')
+    .replace('i !== musicDebug.solo) continue;', 'i !== musicDebug.solo || globalThis.__mute?.includes(i)) continue;') +
+    `\nexport const __T = { ${names.join(', ')} };\nconst trackFor = (id) => __T[globalThis.__track] ?? trackFor0(id);\n`;
+  return MX = await import(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+}
+// stage: kid | teenage | adult | switch | a TrackDef name. play from 0, machine works hard from `hypeAt`; 'switch' walks kid→teenage→adult
+// opts.mute: [part indices] to leave out (by-name tracks); opts.from: keep only the audio from there on (loop-seam checks); opts.f32: also return the raw float samples
 window.renderTrack = async (stage, opts = {}) => {
   const SR = 44100, LEN = opts.len ?? 20, hypeAt = opts.hypeAt ?? 10;
-  M.musicDebug.solo = opts.solo ?? -1; M.musicDebug.teen = stage === 'teenage80' ? '80s' : stage === 'teenagepunk' ? 'punk' : 'alt';
-  const oc = new OfflineAudioContext(1, SR * LEN, SR);
+  const byName = /^[A-Z]/.test(stage), Mu = byName ? await anyTrack() : M;
+  globalThis.__track = byName ? stage : undefined; globalThis.__mute = opts.mute;
+  Mu.musicDebug.solo = opts.solo ?? -1; Mu.musicDebug.teen = stage === 'teenage80' ? '80s' : stage === 'teenagepunk' ? 'punk' : 'alt';
+  const oc = new OfflineAudioContext(1, Math.round(SR * LEN), SR);
   A.attachContext(oc);
-  M.musicTier(stage === 'switch' ? 'Sandbox' : TIER[stage]);
+  Mu.musicTier(stage === 'switch' || byName ? 'Sandbox' : TIER[stage]);
   for (let i = 0; i < LEN * 30; i++) {
     const t = i / 30;
     oc.suspend(t).then(() => {
-      if (stage === 'switch') { if (Math.abs(t - LEN / 3) < 0.01) M.musicTier('Backyard'); if (Math.abs(t - 2 * LEN / 3) < 0.01) M.musicTier('Job Site'); }
+      if (stage === 'switch') { if (Math.abs(t - LEN / 3) < 0.01) Mu.musicTier('Backyard'); if (Math.abs(t - 2 * LEN / 3) < 0.01) Mu.musicTier('Job Site'); }
       const menu = opts.menuUntil && t < opts.menuUntil;
-      M.musicUpdate(menu ? 'menu' : 'play', t >= hypeAt ? 1 : 0, 1 / 30);
+      Mu.musicUpdate(menu ? 'menu' : 'play', t >= hypeAt ? 1 : 0, 1 / 30);
       oc.resume();
     });
   }
   const buf = await oc.startRendering();
-  const d = buf.getChannelData(0);
+  const d = buf.getChannelData(0).subarray(Math.round(SR * (opts.from ?? 0)));
   let peak = 0, ss = 0; for (const v of d) { peak = Math.max(peak, Math.abs(v)); ss += v * v; }
   const rms = Math.sqrt(ss / d.length);
-  if (opts.statsOnly) return { peak, rms };
-  const gain = opts.raw ? 1 : peak > 0 ? 0.9 / peak : 1;
+  const b64 = (u8) => { let bin = ''; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(bin); };
+  const f32 = opts.f32 ? b64(new Uint8Array(d.slice().buffer)) : undefined;
+  if (opts.statsOnly) return { peak, rms, f32 };
+  const gain = opts.gain ?? (opts.raw ? 1 : peak > 0 ? 0.9 / peak : 1);
   const out = new DataView(new ArrayBuffer(44 + d.length * 2));
   const w = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
   w(0, 'RIFF'); out.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
   out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true); out.setUint32(24, SR, true);
   out.setUint32(28, SR * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); w(36, 'data'); out.setUint32(40, d.length * 2, true);
   for (let i = 0; i < d.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i] * gain)) * 32767, true);
-  let bin = ''; const bytes = new Uint8Array(out.buffer);
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return { peak, rms, b64: bin && btoa(bin) };
+  return { peak, rms, b64: d.length ? b64(new Uint8Array(out.buffer)) : '', f32 };
 };
+window.anyTrack = anyTrack; // (await anyTrack()).__T: every TrackDef, for checking note data
 window.ready = true;
 </script>

@@ -26,10 +26,10 @@ import { LEVELS, Level, GRID, CELL, Wall, Rect, GRADE_LIFT, firstNeedFor } from 
 import { load, store, award, PATCHES } from './progress';
 import { ensureAudio, engine, sfx, setPack, setVehicle, sand, rockHit, grind, waterSound, splash, say, fx as kidFx, loop, soundTick, hush, quiet, duckVoice,
   cueReady, cueInfo, recorded, soundLog, soundStats, audioLoadStats, outputMeter, type SayOpts } from './audio';
-import { musicTier, musicUpdate, musicOn } from './music';
+import { musicTier, musicUpdate, musicOn, musicRecord, musicNow } from './music';
 import { initLook } from './look';
 import { RuleBook, Broken, ruleIcon } from './rules';
-import { SHELF, has, owned, myCar, ShelfDisplay, type ShelfToy } from './shelf';
+import { SHELF, has, owned, myCar, myRecord, ShelfDisplay, type ShelfToy } from './shelf';
 import { Placer, loadSandbox, storeSandbox, clearSandbox, packHeights, unpackHeights } from './freeplay';
 
 // ---------- renderer / scene ----------
@@ -310,7 +310,6 @@ function applyTheme(t: Theme) {
   fx.dustColor = t.dust; fx.clodColor = t.clod;
   sticks.setStyle(t.wallStyle);
   setPack(t.id === 'Sandbox' ? 'kid' : t.id === 'Backyard' ? 'small' : 'big');
-  musicTier(t.id);
   scene.remove(decor); decor = buildDecor(t.id); decor.add(buildScaleProps(t.id)); scene.add(decor);
   $('scaleLabel').textContent = SCALE[t.id].label;
   $('scaleBar').title = SCALE[t.id].who;
@@ -534,7 +533,7 @@ function startLevel(l: Level, brief = false) {
   if (level?.free && !skipFreeSave) saveFree();
   skipFreeSave = false;
   level = l;
-  pilot = null; pilotRun = false; botBanner();
+  pilot = null; pilotRun = false; botCounts = false; botBanner();
   terrain.h.fill(0); terrain.solid.fill(0); terrain.block.fill(0);
   l.build(terrain);
   wallTop.fill(0);
@@ -572,6 +571,7 @@ function startLevel(l: Level, brief = false) {
   });
   rules.start(l.rules, terrain, l.goals, l.tier);
   applyTheme(THEMES[l.tier]);
+  musicTier(l.toy ? 'box' : l.tier);   // the toy box plays your record; a grown-up job, its tier's track
   buildLevelVisuals(l);
   shelfShow.show(save, !!l.toy);
   const spec = l.crew ?? [{ kind: l.machine ?? 'dozer', ...l.spawn }];
@@ -703,22 +703,33 @@ function guideTick(dt: number, inp: Frame) {
 }
 
 /** what a shelf toy does in the game, for its card */
-function shelfUse(t: ShelfToy) { return t.kind === 'car' ? "It drives round your track in Free Play." :t.kind === 'figure' ? 'It comes and watches you play.' : 'It goes up next to the sandbox.'; }
+function shelfUse(t: ShelfToy) {
+  return { car: 'It drives round your track in Free Play.', figure: 'It comes and watches you play.', build: 'It goes up next to the sandbox.',
+    record: 'You can swap records on the Toy Shelf any time.' }[t.kind];
+}
+/** put a record on: the toy box plays it from now on (and it crossfades in right away if you're in the toy box) */
+function pickRecord(id: string) { save.record = id; store(save); musicRecord(myRecord(save)); }
 
-/** the Toy Shelf in the menu: three shelves (cars, figures, buildings), the toys you've got and gaps for the rest */
+/** the Toy Shelf in the menu: four shelves (cars, figures, buildings, records), the toys you've got and gaps for the
+ *  rest. Cars and records are for picking: click one */
 function shelfHtml() {
-  const car = myCar(save), got = owned(save).length;
+  const got = owned(save).length;
+  // the shelves you pick from: [its data- attribute, your pick, your pick's tag, the others' tag]
+  const pick: Partial<Record<ShelfToy['kind'], string[]>> = { car: ['car', myCar(save), '🏁 driving', 'pick'], record: ['rec', myRecord(save), '🔊 now playing', '▶ play'] };
   const shelf = (kind: ShelfToy['kind'], head: string, note: string) => `<div class="shelfrow"><div class="shelfhead"><b>${head}</b> ${note}</div><div class="shelfitems">${
-    SHELF.filter(t => t.kind === kind).map(t => has(save, t.id)
-      ? `<${kind === 'car' ? `button data-car="${t.id}"` : 'div'} class="stoy ${kind === 'car' && t.id === car ? 'picked' : ''}" title="${t.desc}">
-          <span class="ic">${t.icon}</span><span class="nm">${t.name}</span>${kind === 'car' ? `<span class="tag">${t.id === car ? '🏁 driving' : 'pick'}</span>` : ''}</${kind === 'car' ? 'button' : 'div'}>`
-      : `<div class="stoy locked" title="${t.how}"><span class="ic">❔</span><span class="nm">${t.how}</span></div>`).join('')}</div></div>`;
+    SHELF.filter(t => t.kind === kind).map(t => {
+      const p = pick[kind], face = `<span class="ic">${t.icon}</span><span class="nm">${t.name}</span>`;
+      if (!has(save, t.id)) return `<div class="stoy locked" title="${t.how}"><span class="ic">❔</span><span class="nm">${t.how}</span></div>`;
+      return p ? `<button data-${p[0]}="${t.id}" class="stoy ${t.id === p[1] ? 'picked' : ''}" title="${t.desc}">${face}<span class="tag">${t.id === p[1] ? p[2] : p[3]}</span></button>`
+        : `<div class="stoy" title="${t.desc}">${face}</div>`;
+    }).join('')}</div></div>`;
   return `<h3>🧸 Toy Shelf <span style="font:800 13px Nunito,sans-serif;opacity:.65">${got} of ${SHELF.length} toys</span></h3>
     <p style="margin:0 0 8px;font-size:13px">Every scene you clear puts a toy on the shelf, and stars win a few more.</p>
     <div class="shelf">
       ${shelf('car', '🏎️ Cars', "they drive round Free Play's track: click to pick one")}
       ${shelf('figure', '🧍 Figures', 'they come and watch from the edge of the sandbox, and you can set them out in Free Play')}
       ${shelf('build', '🏰 Buildings', 'they go up round the sandbox, and you can set them out in Free Play')}
+      ${shelf('record', '🎵 Records', 'the toy box music: click one to play it in every scene, in Free Play and here')}
     </div>`;
 }
 
@@ -984,15 +995,16 @@ function toyTick(dt: number) {
 // ---------- watch the bot ----------
 // The balance-test bot can play any job it has a plan for, driving the real machines, so you can see how it
 // got its time. A bot run earns nothing; touching the controls takes over.
-let pilot: Autopilot | null = null, pilotRun = false;
-async function watchBot(l: Level) {
+let pilot: Autopilot | null = null, pilotRun = false, botCounts = false;
+/** `counts`: for automated checks, the bot's clear counts as yours (stars, shelf toys, the result card's news) */
+async function watchBot(l: Level, counts = false) {
   const plan = await loadPlan(l.id);
   if (!plan) return;
   $('brief').classList.remove('show');
   (document.activeElement as HTMLElement | null)?.blur?.();
   ensureAudio();
   startLevel(l);
-  pilotRun = true;
+  pilotRun = true; botCounts = counts;
   pilot = new Autopilot(plan, {
     level: l,
     machine: kind => crew.find(c => c.kind === kind),
@@ -1056,7 +1068,7 @@ function win() {
   rumble(0.3, 0.6, 300);
   // a boss is rated on how dry you kept things, not on the clock
   const st = level.boss ? (worstWet < 0.2 ? 3 : worstWet < 0.6 ? 2 : 1) : level.toy ? 1 + (time <= level.par ? 1 : 0) + ((toy?.starBonus ?? toy?.bonus ?? tests <= 2) ? 1 : 0) : stars(level, time);
-  if (pilotRun) { botResult(st); return; }
+  if (pilotRun && !botCounts) { botResult(st); return; }
   const stage = level.stage ? stageOf(level.stage) : null;
   const earned = level.stage ? payFor(level.stage, level.pay ?? 0, st) : 0;
   if (earned) save.cash = (save.cash ?? 0) + earned;
@@ -1096,7 +1108,8 @@ function win() {
     ${level.toy ? '' : `<p><span class="xp">+${xp} VETERANCY</span> &nbsp; total ${save.xp}</p>`}
     ${earned && stage?.money ? `<p><span class="xp" style="background:#2f7d32;color:#fff">+${fmtMoney(earned)} ${stage.money.toUpperCase()}</span> &nbsp; bank ${fmtMoney(save.cash ?? 0)}</p>` : ''}
     ${got.map(id => `<div class="patch" style="display:inline-block;margin:3px">${PATCHES[id].icon} ${PATCHES[id].name}</div>`).join('')}
-    ${newToys.map(t => `<div class="newtoy"><span>${t.icon}</span><div><b>New on the Toy Shelf: ${t.name}</b><br>${t.desc} ${shelfUse(t)}</div></div>`).join('')}
+    ${newToys.map(t => `<div class="newtoy"><span>${t.icon}</span><div><b>New on the Toy Shelf: ${t.name}</b><br>${t.desc} ${shelfUse(t)}${
+      t.kind === 'record' ? `<br><button class="btn" data-playrec="${t.id}" style="font-size:13px;padding:4px 10px;margin-top:6px">▶ Play it</button>` : ''}</div></div>`).join('')}
     ${opened.map(ch => `<div class="newtoy"><span>${ch.icon}</span><div><b>Chapter ${ch.n} is open: ${ch.title}</b></div></div>`).join('')}
     <p style="margin-top:18px">
       ${nextOpen ? `<button class="btn" id="bNext">Next job ▶</button>` : ''}
@@ -1109,6 +1122,12 @@ function win() {
   $('bRetry').onclick = () => startLevel(level!);
   $('bMenu').onclick = openMenu;
   if (nextOpen) $('bNext').onclick = () => startLevel(next, true);
+  // a new record's "Play it" (two can turn up at once: only the one you clicked says it's playing)
+  const recBtns = document.querySelectorAll<HTMLButtonElement>('#resultPanel [data-playrec]');
+  recBtns.forEach(b => b.onclick = () => {
+    pickRecord(b.dataset.playrec!);
+    recBtns.forEach(o => o.textContent = o === b ? '🔊 Now playing' : '▶ Play it');
+  });
 }
 
 function lose() {
@@ -1252,6 +1271,9 @@ function openMenu() {
   $('result').classList.remove('show');
   $('brief').classList.remove('show');
   $('pause').classList.remove('show');
+  // the toy box menu plays your record (back on Sandbox Shuffle if it's been locked again); the grown-up menu leaves the music be
+  musicRecord(myRecord(save));
+  if (menuMode === 'play') musicTier('box');
   const card = (l: Level, i: number) => {
     const locked = !save.unlockAll && save.xp < l.needXp;
     const s = save.levels[l.id]?.stars ?? 0;
@@ -1322,8 +1344,11 @@ function openMenu() {
   document.getElementById('bPlaytime')?.addEventListener('click', () => { menuMode = 'play'; openMenu(); $('menuPanel').scrollTop = 0; });
   document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); openMenu(); sayOr('tada', { prio: 6 }, sfx.place); });
   document.getElementById('relockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = false; store(save); openMenu(); });
-  document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-car]').forEach(b => {
-    b.onclick = () => { save.car = b.dataset.car; store(save); const y = $('menuPanel').scrollTop; openMenu(); $('menuPanel').scrollTop = y; };
+  document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-car], #menuPanel [data-rec]').forEach(b => {
+    b.onclick = () => {
+      if (b.dataset.rec) pickRecord(b.dataset.rec); else { save.car = b.dataset.car; store(save); }
+      const y = $('menuPanel').scrollTop; openMenu(); $('menuPanel').scrollTop = y;
+    };
   });
   document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-go]').forEach(b => {
     b.onclick = () => { ensureAudio(); startLevel(LEVELS[+b.dataset.go!], true); };
@@ -1931,6 +1956,6 @@ addEventListener('resize', () => {
 
 // debug hook for automated play-testing
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
-  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), levelIndex: (id: string) => LEVELS.findIndex(l => l.id === id), toy: () => toy, placer: () => placer, test: () => startTest(), watch: (i: number) => watchBot(LEVELS[i]), openMenu, save, goals: () => goalProgress,
+  bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), levelIndex: (id: string) => LEVELS.findIndex(l => l.id === id), toy: () => toy, placer: () => placer, test: () => startTest(), watch: (i: number, counts = false) => watchBot(LEVELS[i], counts), musicNow, openMenu, save, goals: () => goalProgress,
   state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob,
   soundLog, soundStats, audioLoadStats, sfx: { ...sfx, say, fx: kidFx, loop, splash, hit: rockHit, ready: cueReady, recorded, cues: cueInfo, stats: audioLoadStats, meter: outputMeter } };

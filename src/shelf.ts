@@ -5,10 +5,10 @@ import { Figure, type Look } from './people';
 
 // The Toy Shelf: the toys you collect by clearing the toy box. Every scene you clear puts one more on the shelf,
 // and a few more turn up for stars. Cars drive round the track you lay in Free Play; figures come and watch from
-// the edge of the sandbox; buildings go up round it. (Ids are what's in your save: a toy can be renamed, but
-// keep its id.)
+// the edge of the sandbox; buildings go up round it; records are the toy box's music (music.ts plays them by id).
+// (Ids are what's in your save: a toy can be renamed, but keep its id.)
 
-export type ShelfKind = 'car' | 'figure' | 'build';
+export type ShelfKind = 'car' | 'figure' | 'build' | 'record';
 export interface ShelfToy {
   id: string; kind: ShelfKind; name: string; icon: string; desc: string;
   /** how you get it, for the shelf's empty spaces */
@@ -20,6 +20,8 @@ const title = (id: string) => LEVELS.find(l => l.id === id)?.title ?? id;
 const start = { how: 'In the box from the start', got: () => true };
 const clear = (id: string) => ({ how: `Clear ${title(id)}`, got: (s: Save) => !!s.levels[id] });
 const three = (id: string) => ({ how: `⭐⭐⭐ on ${title(id)}`, got: (s: Save) => (s.levels[id]?.stars ?? 0) >= 3 });
+// every scene you can clear (Free Play has no goal, so it never counts as cleared)
+const everyScene = { how: 'Clear every scene in the toy box', got: (s: Save) => LEVELS.filter(l => l.toy && !l.free).every(l => !!s.levels[l.id]) };
 const chapterStars = (n: number) => ({
   how: `⭐⭐⭐ on every chapter ${n} scene`,
   got: (s: Save) => LEVELS.filter(l => l.toy && (l.chapter ?? 1) === n).every(l => (s.levels[l.id]?.stars ?? 0) >= 3),
@@ -50,14 +52,22 @@ export const SHELF: ShelfToy[] = [
   { id: 'station', kind: 'build', icon: '🗼', name: 'Control Tower', desc: 'Clear for take-off on runway one!', ...three('jet') },
   { id: 'windmill', kind: 'build', icon: '🌬️', name: 'Windmill', desc: 'Turns when the wind blows over the sandbox.', ...chapterStars(2) },
   { id: 'stand', kind: 'build', icon: '🏟️', name: 'Grandstand', desc: 'Seats for everyone who came to watch the air show.', ...clear('jet') },
-  { id: 'rocket', kind: 'build', icon: '🚀', name: 'Toy Rocket', desc: 'For clearing the whole toy box. To the moon!', how: 'Clear every scene in the toy box',
-    got: s => LEVELS.filter(l => l.toy).every(l => !!s.levels[l.id]) },
+  { id: 'rocket', kind: 'build', icon: '🚀', name: 'Toy Rocket', desc: 'For clearing the whole toy box. To the moon!', ...everyScene },
+  // records: the toy box's music. Pick one and it plays in every scene, in Free Play and in the menu
+  { id: 'shuffle', kind: 'record', icon: '🎵', name: 'Sandbox Shuffle', desc: 'The toy box tune: glockenspiel, toy piano and a kazoo when you dig hard.', ...start },
+  { id: 'afterburner', kind: 'record', icon: '📼', name: 'Afterburner', desc: 'Jet-plane rock with great big drums, for flying really fast. Neeeoww!', ...clear('jet') },
+  { id: 'lavametal', kind: 'record', icon: '💿', name: 'Lava Metal', desc: 'Loud, hot, crunchy guitars, straight out of the volcano.', ...clear('volcano') },
+  { id: 'mechsmash', kind: 'record', icon: '📀', name: 'Mech Smash', desc: 'Fast, bouncy and very noisy, for stomping about.', ...clear('mechdrop') },
+  { id: 'dragonnap', kind: 'record', icon: '🎸', name: 'Dragon Nap', desc: 'Grungy guitar rock. Will it wake the dragon? Shhh.', ...clear('truckjump') },
+  { id: 'boxgold', kind: 'record', icon: '🎹', name: 'Toy Box Gold', desc: 'Shiny keyboards and a big pop beat, for clearing the whole toy box.', ...everyScene },
 ];
 
 export const has = (s: Save, id: string) => !!s.unlockAll || !!SHELF.find(t => t.id === id)?.got(s);
 export const owned = (s: Save) => SHELF.filter(t => has(s, t.id));
 /** the car you race with: your pick, if it's yours */
 export const myCar = (s: Save) => s.car && has(s, s.car) ? s.car : 'racer';
+/** the record the toy box plays: your pick, if it's yours */
+export const myRecord = (s: Save) => s.record && has(s, s.record) ? s.record : 'shuffle';
 
 // ---------- the models (slot-car scale: a car is 0.3 long, a figure 0.4 tall) ----------
 const mat = (color: number, rough = 0.45, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });

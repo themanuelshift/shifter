@@ -37,11 +37,11 @@ export class Placer {
 
   constructor(private terrain: Terrain) {}
 
-  /** the toys you can set out: everything on your shelf */
+  /** the toys you can set out: everything on your shelf (but the records: they're music) */
   reset(s: Save) {
     for (const p of this.placed) this.group.remove(p.obj);
     this.placed = []; this.spin = []; this.active = false;
-    this.choices = owned(s);
+    this.choices = owned(s).filter(t => t.kind !== 'record');
     this.pick = Math.min(this.pick, this.choices.length - 1);
     this.setGhost();
   }

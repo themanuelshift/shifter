@@ -14,6 +14,8 @@ export interface Save {
   upgrades?: string[];
   /** the Toy Shelf car you race with (shelf.ts) */
   car?: string;
+  /** the Toy Shelf record the toy box plays (shelf.ts, music.ts) */
+  record?: string;
 }
 
 export const PATCHES: Record<string, { name: string; desc: string; icon: string }> = {
