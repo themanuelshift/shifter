@@ -15,6 +15,8 @@ const level: Level = {
   spawn: { x: -2.0, z: 1.6, heading: Math.PI / 2 },
   crew: [{ kind: 'dozer', x: -2.0, z: 1.6, heading: Math.PI / 2 }, { kind: 'excavator', x: -2.8, z: 2.8, heading: Math.PI / 2 }],
   walls: frame(), goals: [],
+  // the briefing camera looks at the dinosaurs' nest
+  see: [[1.9, 0]],
   toy: { kind: 'pool', look: 'volcano', pool: [1.9, 0], poolR: 0.5, depth: 0, hose: [CONE.x, CONE.z], source: [CONE.x, CONE.z], rate: 0.07, seconds: 12,
     picnic: { x0: 1.2, z0: -0.7, x1: 2.6, z1: 0.7 }, dolls: [], jump: false, drain: { x0: 5.0, z0: 3.4, x1: 6.1, z1: 5.0 },
     text: { goal: '🌋 Keep the lava out of the dinosaur nest',

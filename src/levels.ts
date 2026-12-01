@@ -87,6 +87,9 @@ export interface Level {
   props?: { kind: 'dino'; x: number; z: number; heading: number }[];
   /** puzzle rules: keep-off zones, borrow pits, park-here spots (see rules.ts) */
   rules?: Rule[];
+  /** what's worth a look in a toy scene, world [x, z]: the briefing's camera visits them in order after your
+   *  machine (and its first view takes in the first one too) */
+  see?: [number, number][];
 }
 
 // The toy box: every build-then-test scene is its own file in src/scenes, and chapters.ts lists each chapter's

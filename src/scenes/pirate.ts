@@ -15,6 +15,8 @@ const level: Level = {
   spawn: { x: -2.9, z: 1.9, heading: -Math.PI / 2 },
   crew: [{ kind: 'excavator', x: -2.9, z: 1.9, heading: -Math.PI / 2 }],
   walls: frame(), goals: [],
+  // the briefing camera looks at the ship
+  see: [[-1.2, 0.4]],
   toy: { kind: 'float', ship: SHIP, heading: -0.93, side: 'w', low: 0.34, high: 0.42, rise: 5, need: 0.08, post: [-5.25, 1.3], crab: [-3.75, -0.5] },
   build: t => t.shape((x, z) => {
     // the sea bed, then a beach rising out of it, then the dunes inland

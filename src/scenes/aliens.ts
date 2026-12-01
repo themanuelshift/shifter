@@ -13,6 +13,8 @@ const level: Level = {
   tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 75,
   spawn: { x: 1.6, z: 0, heading: -Math.PI / 2 },
   walls: frame(), goals: [],
+  // the briefing camera looks at the dollhouse, then the gap in the blocks
+  see: [[-4.9, 0], [-2.2, 0]],
   toy: { kind: 'invade', who: 'aliens', from: [4.2, -2.6], goal: [-4.05, 0], near: 0.25, count: 4,
     // gentle slopes only, and nothing more than 0.2 above the sand (it stands at 0.45)
     rules: { maxSlope: 0.4, maxStep: 0.08, maxDrop: 0.7 }, tall: 0.65,

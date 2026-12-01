@@ -300,7 +300,7 @@ export class RaceToy implements Toy, TrackKit {
     const staked = this.nextStaked, off = this.plan.length && !staked && !this.closed && this.onStakes() < this.laid;
     const hand = this.building ? ` · laying a <b>${PIECE_NAME[this.piece]}</b>${staked && staked === this.piece ? ' (on the stakes)' : off ? ' · <span style="opacity:.7">off the stakes: Shift takes pieces back</span>' : ''}` : '';
     // (Free Play: all the track you want)
-    if (this.d.kit.straight >= 99) return `🏁 Track: ${this.laid} pieces down${hand}${joined}`;
+    if (this.d.kit.straight >= 99) return `🏁 Track: ${this.laid} piece${this.laid === 1 ? "" : "s"} down${hand}${joined}`;
     const bits = [`straight ${l.S}`, `bends ${l.C}`]; if (this.d.kit.half) bits.push(`half ${l.H}`); if (this.d.kit.bridge) bits.push(`bridge ${l.B}`);
     return `🏁 Track: ${bits.join(' · ')}${hand}${joined}`;
   }

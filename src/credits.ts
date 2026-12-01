@@ -782,10 +782,11 @@ export class Credits {
     this.sand((x, z) => BASE + noise(x, z) + mound(x, z, 0, -0.5, 1.7, 0.32) + mound(x, z, -3.4, -3.2, 1.8, 0.22) + mound(x, z, 3.6, -3.0, 1.6, 0.2));
     const ks = this.knights;
     this.only(this.dozer, this.rex.g, this.truck, this.duckG, this.ace.root, this.crowd[0].root, this.jet.g, this.trail, ...this.dolls.map(f => f.root), ks[0].f.root, ks[2].f.root, ks[3].f.root);
-    // the dozer parked on top of the heap, blade up and turned three-quarters on, with a knight riding on the roof
+    // the dozer parked on top of the heap, blade up and turned three-quarters on, with a knight riding on the hood
+    // (not the cab roof: up there his helmet poked into the end card's "GitHub Game Off 2026" line)
     this.blade.position.y = 0.16;
     this.dozer.position.set(0, this.T.heightAt(0, -0.5), -0.5); this.dozer.rotation.set(0, 0.9, 0); this.dozer.visible = true; this.dozer.updateMatrixWorld(true);
-    const roof = this.dozer.localToWorld(T1.set(0, 0.715, -0.2));
+    const roof = this.dozer.localToWorld(T1.set(-0.06, 0.48, 0.17));
     const kr = ks[2]; kr.st = 'stand'; kr.f.root.visible = true; kr.f.root.position.copy(roof); kr.f.root.rotation.set(0, 0.2, 0); kr.f.pose();
     if (ks[1].helm.parent !== ks[1].f.root) { ks[1].helm.position.set(0, 0.855 * 0.44, 0); ks[1].helm.rotation.set(0, 0, 0); ks[1].f.root.add(ks[1].helm); }
     this.rexPose(V(-2.3, this.T.heightAt(-2.3, -0.6), -0.6), 0.5, { jaw: 0.1 });
@@ -825,7 +826,7 @@ export class Credits {
     // the camera: a slow swing round the heap, low, with the logo above
     const u = ss(st / 14.4), a = mix(0.42, -0.12, u), R = 4.6;
     this.pos.set(Math.sin(a) * R, 1.15 + 0.1 * u, -0.2 + Math.cos(a) * R);
-    this.look.set(0, 1.25, -0.4);
+    this.look.set(0, 1.31, -0.4);   // (a touch high, so the knight on the dozer sits clear of the card's last line)
     this.fov = 44;
   }
 }

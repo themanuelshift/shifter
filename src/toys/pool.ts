@@ -99,10 +99,25 @@ export class PoolToy implements Toy {
     // a tiny teapot and cups on the blanket
     const pot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), toyMat(0xf4f4f0, 0.3)); pot.userData.picnic = [0, 0]; g.add(pot);
     for (const [ox, oz] of [[0.18, 0.12], [-0.16, 0.14], [0.1, -0.16]]) { const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 0.04, 8), toyMat(0x47c4ff, 0.4)); cup.userData.picnic = [ox, oz]; g.add(cup); }
-    // the hose, lying on the sand with its nozzle over the pool
-    const green = toyMat(0x2e9a3c, 0.5);
-    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 6, 20), green); coil.rotation.x = Math.PI / 2; coil.position.set(-0.35, 0.04, 0); this.hoseMesh.add(coil);
-    const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.16, 8), toyMat(0xf2b417, 0.4)); noz.rotation.z = Math.PI / 2; noz.position.set(-0.08, 0.05, 0); this.hoseMesh.add(noz);
+    // the garden hose: wound on a toy hose reel standing on the sand (upright, so it can't be taken for the digger's
+    // flat aim ring), the end wriggling across the sand to the nozzle over the pool. +x is toward the pool
+    const green = toyMat(0x2e9a3c, 0.5), reelM = toyMat(0xf2b417, 0.4), frameM = toyMat(0xd8342c, 0.45), R = -0.5, Y = 0.2;
+    const part = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rx = 0) => {
+      const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = true; this.hoseMesh.add(o); return o;
+    };
+    part(new THREE.CylinderGeometry(0.115, 0.115, 0.17, 16), green, R, Y, 0, Math.PI / 2);   // the wound-up hose
+    for (const z of [-0.055, 0, 0.055]) part(new THREE.TorusGeometry(0.118, 0.026, 6, 18), green, R, Y, z);   // its turns
+    for (const z of [-0.1, 0.1]) {
+      part(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 20), reelM, R, Y, z, Math.PI / 2);   // the reel's sides
+      part(new THREE.BoxGeometry(0.03, Y + 0.02, 0.03), frameM, R, (Y - 0.02) / 2, z * 1.3);  // the stand
+      part(new THREE.BoxGeometry(0.32, 0.025, 0.035), frameM, R, 0.0, z * 1.3);               // its feet
+    }
+    part(new THREE.CylinderGeometry(0.014, 0.014, 0.34, 8), frameM, R, Y, 0, Math.PI / 2);   // the axle
+    part(new THREE.BoxGeometry(0.025, 0.11, 0.02), frameM, R, Y + 0.05, 0.17);                // the crank
+    part(new THREE.CylinderGeometry(0.016, 0.016, 0.06, 8), reelM, R, Y + 0.1, 0.2, Math.PI / 2);
+    const run = new THREE.CatmullRomCurve3([[R + 0.1, Y - 0.06, 0], [R + 0.17, 0.03, 0.05], [-0.25, 0.025, -0.04], [-0.16, 0.05, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    part(new THREE.TubeGeometry(run, 16, 0.024, 6), green, 0, 0, 0);
+    const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.16, 8), reelM); noz.rotation.z = Math.PI / 2; noz.position.set(-0.08, 0.05, 0); this.hoseMesh.add(noz);
     const [hx, hz] = this.d.hose;
     this.hoseMesh.position.set(hx, t.heightAt(hx, hz), hz);
     this.hoseMesh.rotation.y = Math.atan2(-(this.d.pool[1] - hz), this.d.pool[0] - hx);
@@ -142,6 +157,11 @@ export class PoolToy implements Toy {
     }
     const t = this.c.terrain, p = this.d.picnic, mx = (p.x0 + p.x1) / 2, mz = (p.z0 + p.z1) / 2;
     this.blanket?.position.set(mx, t.heightAt(mx, mz) + 0.012, mz);
+    // the hose reel stays on top of the sand (the digger dumps right by it)
+    if (this.hoseMesh.children.length) {
+      const [hx, hz] = this.d.hose, a = this.hoseMesh.rotation.y;
+      this.hoseMesh.position.y = Math.max(t.heightAt(hx, hz), t.heightAt(hx - 0.5 * Math.cos(a), hz + 0.5 * Math.sin(a)));
+    }
     this.blanket?.parent?.children.forEach(o => { const q = o.userData.picnic as [number, number] | undefined; if (q) o.position.set(mx + q[0], t.heightAt(mx + q[0], mz + q[1]) + 0.05, mz + q[1]); });
     this.d.dolls.forEach(([x, z], i) => {
       const r = this.figs[i].root; r.visible = true;
@@ -203,7 +223,7 @@ export class PoolToy implements Toy {
         if (this.d.jump === false) return 'win';
         this.jump = 0; return 'running';
       }
-      if (this.d.text) { this.failMsg = `${this.d.text.shallow}<small>Only ${Math.round(deep / this.d.depth * 100)}% of the water it needs got there</small>`; return 'fail'; }
+      if (this.d.text) { this.failMsg = `${this.d.text.shallow}<small>Only ${Math.round(deep / this.d.depth * 100)}% deep enough.${this.d.text.hint ? ' ' + this.d.text.hint : ''}</small>`; return 'fail'; }
       this.failMsg = `TOO SHALLOW!<small>Only ${Math.round(deep / this.d.depth * 100)}% deep enough. Is the water all running away?</small>`;
       return 'fail';
     }

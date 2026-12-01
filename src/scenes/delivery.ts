@@ -8,9 +8,11 @@ const level: Level = {
   icon: '🏠',
   title: 'Dollhouse Moving Day',
   blurb: "The dolls are moving house! Their whole dollhouse is on the back of the toy truck, and the new plot is up on the wooden platform, past a great big dune. The truck can't climb steep bits, and if the road leans sideways the house slides right off. Cut a road through the dune, push a gentle ramp up to the platform, then press G: it drives itself.",
-  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 230,
+  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 310,
   spawn: { x: -1.0, z: 2.8, heading: Math.PI },
   walls: frame(), goals: [],
+  // the briefing camera looks at the new plot up on the platform
+  see: [[3.6, -3.8]],
   toy: {
     kind: 'delivery', look: 'house', start: [-4.4, 4.3], site: { x0: 2.6, z0: -4.8, x1: 4.6, z1: -2.8, top: 0.88 }, maxGrade: 0.3, maxTilt: 0.25, maxStep: 0.08,
     text: {

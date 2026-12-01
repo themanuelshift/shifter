@@ -12,6 +12,8 @@ const level: Level = {
   tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 240,
   spawn: { x: -3.6, z: 0.4, heading: Math.PI / 2 },
   walls: frame(), goals: [],
+  // the briefing camera looks at the runway, between the hump and the hole
+  see: [[-0.9, -1.0]],
   toy: {
     kind: 'jet', from: [-5.0, -1.0], to: [3.6, -1.0], apron: { x0: -5.6, z0: -1.3, x1: -4.6, z1: -0.7, top: 0.47 },
     judged: 6.4, maxGrade: 0.2, maxKink: 0.35, accel: 1.0, loop: { x: 3.0, y: 2.55, r: 1.3 },

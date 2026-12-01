@@ -13,6 +13,8 @@
   canvas { display: block; }
   .hud { position: fixed; pointer-events: none; }
   #hudTop { top: 14px; left: 14px; background: rgba(255,246,227,.92); border: 3px solid var(--ink); border-radius: 10px; padding: 10px 14px; min-width: 240px; box-shadow: 4px 4px 0 var(--ink); }
+  /* with the machine chips up at the top middle, the goals panel stops short of them */
+  #hudTop.crewed { max-width: calc(50% - 200px); }
   #hudTop h2 { margin: 0 0 6px; font-family: 'Bungee', sans-serif; font-size: 18px; }
   .goal { font-size: 14px; font-weight: 800; margin-top: 4px; }
   .bar { height: 10px; border: 2px solid var(--ink); border-radius: 6px; background: #fff; overflow: hidden; margin-top: 2px; }
@@ -85,8 +87,29 @@
   .brief .rules li.on { color: var(--ink); }
   .brief .kit { font-size: 13px; font-weight: 800; margin-top: 10px; }
   .brief .keys { font-size: 12px; font-weight: 800; opacity: .7; margin-top: 8px; line-height: 1.6; }
-  .brief .btns { margin-top: 14px; }
+  /* the buttons stay in one row, and stay on screen at the bottom of the card if it has to scroll */
+  .brief .btns { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; position: sticky; bottom: -22px; background: var(--paper); padding: 4px 0 2px; }
+  .brief .btns .btn { font-size: 15px; padding: 8px 12px; margin: 0; white-space: nowrap; }
   .btn.ghost { background: #fff; }
+  /* a short window (itch's 1280x720 frame and smaller): a tighter card, so it fits without scrolling */
+  @media (max-height: 760px) {
+    #briefPanel, #pausePanel { padding: 16px 22px; }
+    #briefPanel .tag, #pausePanel .tag { font-size: 11px; }
+    .brief h2 { font-size: 24px; margin: 0 0 6px; }
+    .brief .blurb { font-size: 14px; line-height: 1.35; margin-bottom: 6px; }
+    .brief h4 { margin-top: 8px; }
+    .brief li { font-size: 13px; padding: 2px 8px; }
+    .brief .kit { margin-top: 6px; }
+    .brief .keys { margin-top: 5px; line-height: 1.45; }
+    .brief .btns { bottom: -16px; }
+  }
+  @media (max-height: 640px) and (min-width: 761px) {
+    #briefPanel { max-width: 500px; }
+    .brief h2 { font-size: 21px; }
+    .brief .blurb { font-size: 13px; line-height: 1.3; }
+    .brief li { font-size: 12px; padding: 1px 8px; }
+    .brief .keys { font-size: 11px; line-height: 1.35; }
+  }
   #result { align-items: flex-end; padding-bottom: 24px; background: rgba(35,28,18,.15); backdrop-filter: none; }
   .panel { background: var(--paper); border: 4px solid var(--ink); border-radius: 16px; box-shadow: 8px 8px 0 var(--ink); padding: 22px 26px; max-width: 920px; width: calc(100% - 40px); max-height: calc(100% - 40px); overflow: auto; }
   .logo { font-family: 'Bungee'; font-size: 64px; margin: 0; letter-spacing: 2px; color: var(--hv); text-shadow: 4px 4px 0 var(--ink); line-height: 1; }
@@ -107,13 +130,18 @@
   .chip:hover, .chip:focus-visible { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); outline: none; }
   .chip b { font-family: 'Bungee'; font-size: 13px; font-weight: normal; display: block; }
   .chip span { font-size: 11px; opacity: .65; }
-  .card { border: 3px solid var(--ink); border-radius: 12px; padding: 12px; background: #fff; cursor: pointer; transition: transform .1s; text-align: left; font: inherit; color: inherit; }
+  .card { border: 3px solid var(--ink); border-radius: 12px; padding: 12px; background: #fff; cursor: pointer; transition: transform .1s; text-align: left; font: inherit; color: inherit;
+    display: flex; flex-direction: column; justify-content: flex-start; }
   .card:hover:not(.locked), .card:focus-visible:not(.locked) { transform: translate(-2px, -2px); box-shadow: 4px 4px 0 var(--ink); outline: none; }
   .card.locked { opacity: .5; cursor: not-allowed; }
   .card .tier { font-size: 11px; font-weight: 800; text-transform: uppercase; opacity: .6; }
   .card .t { font-family: 'Bungee'; font-size: 16px; }
   .card .d { font-size: 13px; margin-top: 4px; }
-  .card .s { margin-top: 6px; font-size: 16px; }
+  .card .s { margin-top: auto; padding-top: 6px; font-size: 16px; }
+  /* a toy-box card's icons: the toy, then the machines it takes */
+  .card .ticons { display: flex; align-items: center; gap: 6px; height: 30px; font-size: 24px; line-height: 1; white-space: nowrap; }
+  .card .ticons .crew { font-size: 17px; }
+  .card .ticons .here { font-size: 12px; color: #c47f00; }
   /* the Toy Shelf: toys standing on wooden planks */
   .shelf { border: 3px solid var(--ink); border-radius: 12px; background: #f3dfb8; padding: 6px 12px 0; }
   .shelfrow { padding-top: 6px; }
@@ -132,6 +160,14 @@
   .stoy.locked .nm { font-weight: 600; opacity: .6; }
   .newtoy { display: flex; align-items: center; gap: 10px; text-align: left; margin: 8px auto 0; max-width: 460px; padding: 8px 12px; border: 3px solid var(--ink); border-radius: 12px; background: #fff7d6; font-size: 13px; }
   .newtoy span { font-size: 38px; }
+  /* lots of new toys at once (the finale): little tiles in a row */
+  .newtoys { margin: 10px auto 0; max-width: 470px; padding: 8px 10px 10px; border: 3px solid var(--ink); border-radius: 12px; background: #fff7d6; font-size: 13px; }
+  .ntiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
+  .ntile { width: 84px; display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+  .ntile .ic { font-size: 28px; line-height: 1.15; }
+  .ntile .nm { font-size: 11px; font-weight: 800; }
+  /* the result card's buttons stay on screen at the bottom of the card if it has to scroll */
+  .rbtns { position: sticky; bottom: -22px; background: var(--paper); margin: 0 -8px; padding: 18px 8px 2px; }
   .patches { display: flex; flex-wrap: wrap; gap: 8px; }
   .patch { border: 2px solid var(--ink); border-radius: 20px; padding: 4px 10px; font-size: 13px; font-weight: 800; background: #fff; }
   .patch.off { opacity: .35; filter: grayscale(1); }
@@ -190,7 +226,7 @@
   <div id="toast" class="hud"></div>
   <div id="coach" class="hud"></div>
 
-  <div id="menu" class="overlay show"><div class="panel" id="menuPanel"></div></div>
+  <div id="menu" class="overlay show"><div class="panel" id="menuPanel"><h1 class="logo">SHIFTER</h1><div class="by">opening the toy box…</div></div></div>
   <div id="result" class="overlay"><div class="panel" id="resultPanel" style="max-width:520px;text-align:center"></div></div>
   <div id="brief" class="overlay"><div class="panel brief" id="briefPanel"></div></div>
   <div id="pause" class="overlay"><div class="panel brief" id="pausePanel"></div></div>

@@ -8,9 +8,11 @@ const level: Level = {
   icon: '🏴‍☠️',
   title: 'Board the Pirate Ship!',
   blurb: "Pirate Pete's ship is stuck on the beach, and he says nobody can get on it. Captain Sandy wants to plant our flag on the back deck! He can only climb gentle slopes, and sand piles up too steep by itself. Push him a long, gentle ramp up to the ship, then press G.",
-  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150,
+  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 200,
   spawn: { x: -1.2, z: 0.4, heading: Math.PI / 2 },
   walls: frame(), goals: [],
+  // the briefing camera looks at the ship (its back deck)
+  see: [[2.3, 1.1]],
   toy: {
     kind: 'climb', look: 'ship', start: [-3.6, 3.6], tower: { x0: 1.6, z0: 0.6, x1: 2.6, z1: 1.6, top: 0.88 }, bow: { x1: 3.9, top: 0.8 }, maxSlope: 0.45, maxStep: 0.12,
     text: {

@@ -20,6 +20,8 @@ const level: Level = {
   spawn: { x: -1.0, z: 0, heading: Math.PI / 2 },
   walls: [...frame(), { x0: 3.6, z0: -0.8, x1: 4.8, z1: 0.8, h: 1.0, kind: 'castle' }],
   goals: [],
+  // the briefing camera looks at the princess's castle, then the north cannon (it fires first)
+  see: [[4.2, 0], [-5.2, -3.5]],
   toy: { kind: 'cannon', cannons: [[-5.2, -3.5], [-5.2, 3.5]], speed: 2.8, castle: { x0: 3.6, z0: -0.8, x1: 4.8, z1: 0.8 }, near: 0.2, lawn: 2.6,
     shots: [0, 1, 2, 3, 4, 5].map(i => ({ gun: i % 2, t: 0.8 + i, at: [4.0, (i % 2 ? AIM_S : AIM_N)[i >> 1]] as [number, number] })) },
   build: t => t.shape((x, z) => 0.3 - 0.02 * x + noise(x, z) * 0.3 + mound(x, z, 0.4, -2.9, 1.1, 0.45) + mound(x, z, 0.4, 2.9, 1.1, 0.45)),

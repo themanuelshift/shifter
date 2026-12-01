@@ -20,7 +20,7 @@ const level: Level = {
   id: 'armymoat',
   title: "Army Men Can't Swim",
   blurb: "The tan army is marching on your sandcastle! They're tough: they can climb over ANY sand. But army men can't swim, and two ponds stretch right across the sandbox. There's just one dry gap in the middle. Dig a trench across it, from water to water, and the ponds pour in to cut them off.",
-  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 90, icon: '🪖',
+  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 120, icon: '🪖',
   machine: 'excavator',
   // parked on the castle side, beside the gap and facing it: from the camera behind it you see the whole chalk line
   // (in front of the gap its arm hid the dig, and the men lined up there), and it reaches both ends of the trench

@@ -56,7 +56,9 @@ export class LavaToy implements Toy {
   private lidT = -1;
   private puffT = 0;
   private idleT = 0;
-  private points = 0;   // Captain Sandy's points at the toy box while you build (every other one, he shouts)
+  private points = 0;   // how many times Captain Sandy's shouted "To the toy box!" while you build
+  /** while you build: the next shout, the next point at the toy box, and when he puts his arm down again */
+  private sayT = 7; private pointT = 7; private poseT = 0;
   // the sounds: when the next hup, bloop and hi-yah may come (they're sparse), and the pals' one cheer and one head-shake
   private hupT = 0;
   private bloopT = 0;
@@ -176,11 +178,12 @@ export class LavaToy implements Toy {
     if (this.lid) this.lid.rotation.z = 0;
     const [gx, gz] = this.d.goal;
     for (const k of this.kids) this.home(k, gx, gz);
-    // Captain Sandy points at the toy box now and then ("To the toy box!" every other time: chatter, so the
-    // machines' noises come first)
-    const s = this.kids[0], ph = this.idleT % 7;
-    if (ph < dt) { s.fig.play('point'); if (this.points++ % 2 === 0) this.c.sound.say('totoybox', { prio: 1 }); }
-    else if (ph >= 2.6 && ph - dt < 2.6) s.fig.pose();
+    // Captain Sandy points at the toy box every 7 s, and shouts "To the toy box!" less and less often as you build
+    // (8 s after the first, then 16, 24…: chatter, so the machines' noises come first). He points as he shouts
+    const s = this.kids[0];
+    if ((this.sayT -= dt) <= 0) { this.sayT = 8 * Math.min(5, ++this.points); this.pointT = 0; this.c.sound.say('totoybox', { prio: 1 }); }
+    if ((this.pointT -= dt) <= 0) { this.pointT = 7; this.poseT = 2.6; s.fig.play('point'); }
+    else if (this.poseT > 0 && (this.poseT -= dt) <= 0) s.fig.pose();
     for (const k of this.kids) k.fig.update(dt);
     this.focus.set(this.d.start[0] + 1.5, 0.5, this.d.start[1]);
   }
@@ -407,7 +410,7 @@ export class LavaToy implements Toy {
     if (this.lid) this.lid.rotation.z = 0;
     for (const b of this.bubbles) { b.life = 0; b.m.visible = false; }
     for (const c of this.squishy) { c.s = 0; c.o.scale.y = 1; }
-    this.idleT = 0; this.points = 0;
+    this.idleT = 0; this.points = 0; this.sayT = 7; this.pointT = 7; this.poseT = 0;
   }
 
   /** (for tools/bal.ts: it prints report() and trace() after the run) */

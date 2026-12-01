@@ -14,7 +14,7 @@ import { Rain } from './rain';
 import { makeToy, type Toy, type ToyCtx } from './toys';
 import { CHAPTERS, TOY_BOX, chapterOpen, toOpen } from './chapters';
 import { COACH, type CoachStep, type CoachCtx } from './coach';
-import { PAGES, pageOf, type PageId } from './guidebook';
+import { PAGES, GROWN_PAGES, pageOf, type PageId } from './guidebook';
 import { Autopilot, hasPlan, loadPlan } from './autopilot';
 import { stageOf, payFor, fmtMoney, STAGES, UPGRADES, applyUpgrades, extraSticks } from './career';
 import { peopleUpdate, peopleEvent } from './people';
@@ -120,6 +120,7 @@ const IDLE = { moveX: 0, moveY: 0, tank: true, throttle: 0, turn: 0, build: fals
   mouse: { x: 0, y: 0, moved: false }, aimX: 0, aimY: 0, look: { dx: 0, dy: 0, held: false, side: 0 }, test: false };
 const byKind = { dozer, excavator, truck, wagon, skid } as const;
 function crewHud() {
+  $('hudTop').classList.toggle('crewed', crew.length > 1);   // (keeps clear of the machine chips: index.html)
   $('crew').innerHTML = crew.length > 1
     ? crew.map(c => `<span class="chip ${c === m ? 'on' : ''}">${c.icon} ${c.baseName}</span>`).join('') + `<span class="chip key">Tab / View ⇄</span>`
     : '';
@@ -598,7 +599,8 @@ function startLevel(l: Level, brief = false) {
   $('lvlName').textContent = l.title;
   const goalRows = () => l.goals.map((g, i) => `<div class="goal">${g.type === 'fill' ? '⬆' : g.type === 'rocks' ? '🪨' : '⬇'} ${g.label} <span id="gp${i}"></span><div class="bar"><i id="gb${i}"></i></div></div>`).join('');
   // a toy scene can have goal zones too (the first scene's ditch): they tint and fill a bar, but the toy decides
-  if (toy) $('goals').innerHTML = `<div class="goal">${toy.goal} <span id="mtries" style="opacity:.7"></span></div>${goalRows()}
+  // (Free Play's line is short: the machine chips sit just right of this panel at the top)
+  if (toy) $('goals').innerHTML = `<div class="goal">${l.free ? '🌟 Build anything you like!' : toy.goal} <span id="mtries" style="opacity:.7"></span></div>${goalRows()}
     <div class="goal"><button class="btn" id="bLetsSee" style="font-size:14px;padding:6px 12px;margin-top:4px;pointer-events:auto">Let's see! <kbd>G</kbd></button></div>`;
   else if (l.boss) $('goals').innerHTML = `<div class="goal" id="bossClock"></div>` + l.boss.protect.map((p, i) =>
     `<div class="goal">🏠 ${p.label} <span id="bp${i}" style="font-weight:800;color:#2a7fd0"></span><div class="bar"><i id="bb${i}" style="background:#47c4ff"></i></div></div>`).join('');
@@ -610,7 +612,7 @@ function startLevel(l: Level, brief = false) {
   $('result').classList.remove('show');
   $('pause').classList.remove('show');
   tour = brief ? buildTour(l) : [];
-  briefT = 0; tourAt = -1;
+  briefT = 0; tourAt = -1; tourSnap = brief;   // (the briefing opens on its first view, not a pan to it)
   coachStart(l);
   if (brief) showBrief(l);
   else { $('brief').classList.remove('show'); state = 'play'; }
@@ -737,12 +739,14 @@ function shelfHtml() {
 
 /** the guidebook in the menu: the pages you've found, and blanks for the rest */
 function guideHtml() {
-  const got = save.guide ?? [];
+  // (the toy box can't turn up the grown-up jobs' pages: they're only in the book with ?grown)
+  const pages = PAGES.filter(p => GROWN || !GROWN_PAGES.includes(p.id));
+  const got = (save.guide ?? []).filter(id => pages.some(p => p.id === id));
   const page = (id: PageId) => { const p = pageOf(id); return `<div class="card" style="cursor:default"><div class="t">${p.icon} ${p.title}</div>
     <div class="d"><b>${p.tip}</b></div><div class="d">${p.why}</div><div class="d" style="opacity:.7">${p.how}</div></div>`; };
-  return `<h3>📖 Dozer Guidebook <span style="font:800 13px Nunito,sans-serif;opacity:.65">${got.length} of ${PAGES.length} pages found${save.unlockAll ? ' (all shown: everything is unlocked)' : ''}</span></h3>
+  return `<h3>📖 Dozer Guidebook <span style="font:800 13px Nunito,sans-serif;opacity:.65">${got.length} of ${pages.length} pages found${save.unlockAll ? ' (all shown: everything is unlocked)' : ''}</span></h3>
     <p style="margin:0 0 8px;font-size:13px">Grandpa's old operator's manual. Real dozing tricks, and they work here too: each page turns up when you need it.</p>
-    <div class="cards">${PAGES.map(p => got.includes(p.id) || save.unlockAll ? page(p.id)
+    <div class="cards">${pages.map(p => got.includes(p.id) || save.unlockAll ? page(p.id)
       : '<div class="card locked" style="cursor:default"><div class="t">❔ A page still to find</div><div class="d">Keep dozing.</div></div>').join('')}</div>`;
 }
 
@@ -765,7 +769,7 @@ const CREW_ICON = { dozer: '🚜', excavator: '🦾', truck: '🚚', wagon: '�
 const GOAL_ICON = { fill: '⬆', clear: '⬇', rocks: '🪨' } as const;
 /** a stop on the briefing's camera tour, and the card lines it lights up */
 interface Stop { x: number; z: number; lines: string[] }
-let tour: Stop[] = [], briefT = 0, tourAt = -1;
+let tour: Stop[] = [], briefT = 0, tourAt = -1, tourSnap = false;
 const TOUR_HOLD = 2.6;   // seconds the camera rests on each stop
 
 /** what the briefing camera visits: the water's way in and out and what it threatens on a boss, the goals and
@@ -796,8 +800,19 @@ function buildTour(l: Level): Stop[] {
     if (near) near.lines.push(s.line); else if (out.length < 6) out.push({ x: s.x, z: s.z, lines: [s.line] });
   }
   out.push({ x: crew[0].pos.x, z: crew[0].pos.y, lines: ['kit'] });
+  // a toy scene's sights (the dollhouse, the dragon, the volcano: levels.ts `see`) come after, in order, with the
+  // toy's first line lit; the machine's view takes in the first one too, if it's not too far off
+  const see = (l.see ?? []).map(([x, z]) => ({ x: clampBox(x), z: clampBox(z) }));
+  const mc = out[out.length - 1];
+  if (see.length && Math.hypot(see[0].x - mc.x, see[0].z - mc.z) < 6) { mc.x = (mc.x + see[0].x) / 2; mc.z = (mc.z + see[0].z) / 2; }
+  for (const p of see) {
+    const prev = out[out.length - 1];
+    if (Math.hypot(prev.x - p.x, prev.z - p.z) < 0.6) prev.lines.push('g0'); else out.push({ x: p.x, z: p.z, lines: ['g0'] });
+  }
   return out;
 }
+/** keep a camera's aim on the sandbox (±4.8: a toy that's gone off the table is followed only to the edge) */
+const clampBox = (v: number) => Math.max(-4.8, Math.min(4.8, v));
 
 function jobTag(l: Level) {
   if (l.toy) {
@@ -813,7 +828,9 @@ function jobTag(l: Level) {
 /** the job, the rules, the kit: shared by the briefing and the pause screen (`live` adds progress) */
 function jobLists(l: Level, live: boolean) {
   const pct = (i: number) => live ? `<span class="pct">${$('gp' + i)?.textContent ?? ''}</span>` : '';
-  const job = l.toy ? [...(toy && level === l ? toy.brief : []).map((b, i) => `<li data-line="g${i}">${b}</li>`), ...(l.free ? [] : [`<li>Shape the sand, then press <kbd>G</kbd>: <b>Let's see!</b> As many tries as you like.</li>`])]
+  // (a scene whose own lines already say when to press G doesn't need the general one)
+  const toyLines = toy && level === l ? toy.brief : [], saysG = toyLines.some(b => /press G\b|<kbd>G<\/kbd>/.test(b));
+  const job = l.toy ? [...toyLines.map((b, i) => `<li data-line="g${i}">${b}</li>`), ...(l.free || saysG ? [] : [`<li>Shape the sand, then press <kbd>G</kbd>: <b>Let's see!</b> As many tries as you like.</li>`])]
     : l.boss
     ? [`<li data-line="src">${live ? $('bossClock')?.innerHTML ?? '' : `💧 Water in <b>${fmt(l.boss.warning)}</b>, then hold it back for <b>${fmt(l.boss.hold)}</b>`}</li>`,
        ...l.boss.protect.map((p, i) => `<li data-line="p${i}">🏠 ${p.label}</li>`),
@@ -821,12 +838,12 @@ function jobLists(l: Level, live: boolean) {
     : l.goals.map((g, i) => `<li data-line="g${i}">${GOAL_ICON[g.type]} ${g.label}${pct(i)}</li>`);
   const rules = (l.rules ?? []).map((r, i) => `<li data-line="r${i}">${ruleIcon(r)} ${r.label}</li>`);
   const walls = l.exactSticks ? l.sticks ?? 0 : extraSticks(save.upgrades ?? [], l.sticks ?? 0);
-  const names = THEMES[l.tier].names;
+  const names = THEMES[l.tier].names, wallName = walls === 1 ? THEMES[l.tier].wallName.replace(/s$/, '') : THEMES[l.tier].wallName;
   const kit = (l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => `${CREW_ICON[c.kind]} ${names[c.kind]}`).join(' · ')
-    + (l.free ? ` · 🏁 all the track you want · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} · 🧸 your shelf toys (<kbd>F</kbd>)`
-      : walls ? ` · ${THEMES[l.tier].wallIcon} ${walls} ${THEMES[l.tier].wallName} (<kbd>F</kbd>)` : '');
+    + (l.free ? ` · 🏁 all the track you want · ${THEMES[l.tier].wallIcon} ${walls} ${wallName} · 🧸 your shelf toys (<kbd>F</kbd>)`
+      : walls ? ` · ${THEMES[l.tier].wallIcon} ${walls} ${wallName} (<kbd>F</kbd>)` : '');
   const rate = l.free ? 'No stars here: it\'s yours to play with. <kbd>R</kbd> twice clears the sandbox' : l.boss ? 'Rated on how dry you keep it' : l.toy?.kind === 'race' ? `⭐ beat Captain Sandy · ⭐ by ${fmt(l.par)} · ⭐ beat him by a mile` : l.toy ? `⭐ it works · ⭐ by ${fmt(l.par)} · ⭐ in two tries or fewer` : `⭐⭐⭐ under ${fmt(l.par * 0.6)} · ⭐⭐ under ${fmt(l.par)}`;
-  return `<h4>${l.boss ? 'The water' : l.free ? 'The sandbox' : 'The job'}</h4><ul>${job.join('')}</ul>
+  return `<h4>${l.boss ? 'The water' : l.free ? 'The sandbox' : l.toy ? 'Your mission' : 'The job'}</h4><ul>${job.join('')}</ul>
     ${rules.length ? `<h4>House rules</h4><ul class="rules">${rules.join('')}</ul>` : ''}
     <ul class="kit"><li data-line="kit">${kit}</li></ul>
     <div class="keys">${rate}</div>`;
@@ -840,10 +857,9 @@ function showBrief(l: Level) {
     <h2>${l.title}</h2>
     <p class="blurb">${l.blurb}</p>
     ${jobLists(l, false)}
-    <div class="keys">${controlsHint(crew[0], pad)}${crew.length > 1 ? ` · ${pad ? 'View' : 'Tab'} switch machine` : ''}</div>
-    <div class="btns"><button class="btn" id="bStart">Start ▶</button>${hasPlan(l.id) ? '<button class="btn ghost" id="bWatch">🤖 Watch the bot</button>' : ''}<button class="btn ghost" id="bBriefMenu">Menu</button></div>
     ${coach ? '<div class="keys" style="opacity:1">💡 Tips at the bottom of the screen walk you through it, one step at a time.</div>' : ''}
-    <div class="keys">${pad ? 'Ⓐ or Start to begin' : '<kbd>Space</kbd> / <kbd>Enter</kbd> to begin · <kbd>Esc</kbd> back to the menu'}</div>`;
+    <div class="keys">${controlsHint(crew[0], pad)}${crew.length > 1 ? ` · ${pad ? 'View' : 'Tab'} switch machine` : ''}<br>${pad ? '<b>Ⓐ or Start to begin</b>' : '<kbd>Space</kbd> / <kbd>Enter</kbd> to begin · <kbd>Esc</kbd> back to the menu'}</div>
+    <div class="btns"><button class="btn" id="bStart">Start ▶</button>${hasPlan(l.id) ? '<button class="btn ghost" id="bWatch">🤖 Watch the bot</button>' : ''}<button class="btn ghost" id="bBriefMenu">Menu</button></div>`;
   $('brief').classList.add('show');
   $('bStart').onclick = beginJob;
   $('bBriefMenu').onclick = openMenu;
@@ -885,6 +901,14 @@ function resumeJob() {
   (document.activeElement as HTMLElement | null)?.blur?.();
   state = 'play';
   uiClick();
+}
+
+/** a machine's own tip ("Running empty? Shift up…") keeps quiet while a coaching step is up, and the shift-up one
+ *  keeps quiet in the toy box's first scenes, until the monster truck's ramp has taught the gears */
+function quietHint(h: string) {
+  if (coach && coach.i < coach.steps.length && !pilot) return true;
+  return /^(Running empty|Long drive)/.test(h) && !!level?.toy && !(save.guide ?? []).includes('gears')
+    && TOY_BOX.indexOf(level.id) >= 0 && TOY_BOX.indexOf(level.id) < TOY_BOX.indexOf('truckjump');
 }
 
 /** the control line for a machine (bottom right in play, and on the briefing) */
@@ -932,7 +956,7 @@ function showMsg(html: string, dur = 0) {
   m.style.opacity = html ? '1' : '0';
   msgTimer = dur;
 }
-let toastQ: [string, number][] = [], toastT = 0;
+let toastQ: [string, number][] = [], toastT = 0, toastHold = 0;   // (toasts wait out a toy run and its fail message)
 function toast(s: string, dur = 2.5) { toastQ.push([s, dur]); }
 
 function stars(l: Level, t: number) { return t <= l.par * 0.6 ? 3 : t <= l.par ? 2 : 1; }
@@ -950,7 +974,7 @@ function startTest() {
   toy.start();
   say('letssee', { prio: 4.5 });
   sticksHud();
-  $('mtries').textContent = `· try ${tests}`;
+  if (!level?.free) $('mtries').textContent = `· try ${tests}`;   // (no tries to count in Free Play)
   if (!toy.driven) showMsg("LET'S SEE!<small>G again or drive to stop it</small>", 1.2);
   letsSeeLabel();
 }
@@ -987,8 +1011,8 @@ function toyTick(dt: number) {
   else if (r === 'win') { testing = false; letsSeeLabel(); win(); }
   else if (r === 'fail') {
     // (long enough to read the hint about what to build differently; it stays up while you get back to work)
-    const f = toy.failMsg || 'UH OH!';
-    showMsg(f, Math.min(5, 2.2 + f.replace(/<[^>]+>/g, '').length / 40));
+    const f = toy.failMsg || 'UH OH!', dur = Math.min(5, 2.2 + f.replace(/<[^>]+>/g, '').length / 40);
+    showMsg(f, dur); toastHold = dur;
     sayOr('aww', { prio: 5, wait: 2.2 }, sfx.stall); peopleEvent('stall');   // (waits out a toy line's 2 s hold)
     testEnd = 1.8;
   }
@@ -1052,8 +1076,8 @@ function botResult(st: number) {
     <div class="logo" style="font-size:40px">🤖 THE BOT DID IT</div>
     <div style="font-size:42px;margin:8px 0">${starSlots()}</div>
     <div>${l.boss ? (worstWet < 0.2 ? 'Bone dry.' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held.') : l.toy ? `${toy?.winMsg ?? ''} · built in <b>${fmt(time)}</b>, try ${tests}` : `<b>${fmt(time)}</b> · par ${fmt(l.par)} · ⭐⭐⭐ under ${fmt(l.par * 0.6)}`}</div>
-    <p style="opacity:.75">Watching doesn't earn veterancy or money. Your turn!</p>
-    <p><button class="btn" id="bPlayIt">Play it ▶</button><button class="btn" id="bWatchAgain">Watch again</button><button class="btn" id="bMenu">Menu</button></p>`;
+    <p style="opacity:.75">${l.toy ? "That was the bot's go. Watching doesn't win stars or toys. Your turn!" : "Watching doesn't earn veterancy or money. Your turn!"}</p>
+    <div class="rbtns"><button class="btn" id="bPlayIt">Play it ▶</button><button class="btn" id="bWatchAgain">Watch again</button><button class="btn" id="bMenu">Menu</button></div>`;
   $('result').classList.add('show');
   revealStars(st);
   $('bPlayIt').onclick = () => startLevel(l, true);
@@ -1108,26 +1132,36 @@ function win() {
   const wholeBox = !!level.toy && TOY_BOX.every(id => id === 'freeplay' || save.levels[id]);
   const autoCredits = wholeBox && !creditsSeen(), offerCredits = autoCredits || (level.id === 'jet' && !creditsSeen());
   const rollBtn = offerCredits ? `<button class="btn" id="bRoll">🎬 Roll the credits ▶</button>` : '';
+  // (the Hi-Vis patches are the grown-up jobs' thing: the toy box still earns them, it just doesn't show them)
+  const patchesShown = level.toy ? [] : got;
+  const playRec = (t: ShelfToy, small = false) => t.kind === 'record'
+    ? `<button class="btn" data-playrec="${t.id}" style="font-size:${small ? 11 : 13}px;padding:${small ? '2px 7px' : '4px 10px'};margin:${small ? '4px 0 0' : '6px 0 0'}">▶ Play it</button>` : '';
+  // one or two new toys get a card each; more (the finale can bring seven) are a row of little tiles, so the buttons
+  // still fit on the screen
+  const toysHtml = newToys.length > 2
+    ? `<div class="newtoys"><b>New on the Toy Shelf!</b><div class="ntiles">${newToys.map(t =>
+        `<div class="ntile" title="${t.desc} ${shelfUse(t)}"><span class="ic">${t.icon}</span><span class="nm">${t.name}</span>${playRec(t, true)}</div>`).join('')}</div></div>`
+    : newToys.map(t => `<div class="newtoy"><span>${t.icon}</span><div><b>New on the Toy Shelf: ${t.name}</b><br>${t.desc} ${shelfUse(t)}${
+        t.kind === 'record' ? `<br>${playRec(t)}` : ''}</div></div>`).join('');
   $('resultPanel').innerHTML = `
-    <div class="logo" style="font-size:44px">JOB DONE!</div>
+    <div class="logo" style="font-size:44px">${level.toy ? 'HOORAY!' : 'JOB DONE!'}</div>
     <div style="font-size:42px;margin:8px 0">${starSlots()}</div>
     <div>${level.boss ? (worstWet < 0.2 ? 'Bone dry!' : worstWet < 0.6 ? 'A bit soggy, but it held.' : 'Only just held!') : level.toy ? `${toy?.winMsg ?? ''} Try ${tests} · <b>${fmt(time)}</b>` : `<b>${fmt(time)}</b> · par ${fmt(level.par)}`}</div>
     ${level.toy ? '' : `<p><span class="xp">+${xp} VETERANCY</span> &nbsp; total ${save.xp}</p>`}
     ${earned && stage?.money ? `<p><span class="xp" style="background:#2f7d32;color:#fff">+${fmtMoney(earned)} ${stage.money.toUpperCase()}</span> &nbsp; bank ${fmtMoney(save.cash ?? 0)}</p>` : ''}
-    ${got.map(id => `<div class="patch" style="display:inline-block;margin:3px">${PATCHES[id].icon} ${PATCHES[id].name}</div>`).join('')}
-    ${newToys.map(t => `<div class="newtoy"><span>${t.icon}</span><div><b>New on the Toy Shelf: ${t.name}</b><br>${t.desc} ${shelfUse(t)}${
-      t.kind === 'record' ? `<br><button class="btn" data-playrec="${t.id}" style="font-size:13px;padding:4px 10px;margin-top:6px">▶ Play it</button>` : ''}</div></div>`).join('')}
+    ${patchesShown.map(id => `<div class="patch" style="display:inline-block;margin:3px">${PATCHES[id].icon} ${PATCHES[id].name}</div>`).join('')}
+    ${toysHtml}
     ${opened.map(ch => `<div class="newtoy"><span>${ch.icon}</span><div><b>Chapter ${ch.n} is open: ${ch.title}</b></div></div>`).join('')}
-    ${offerCredits ? `<p style="margin:18px 0 0"><b>${autoCredits ? "That's the whole toy box!" : "That's the big finale!"}</b></p>` : ''}
-    <p style="margin-top:${offerCredits ? 8 : 18}px">
-      ${autoCredits ? rollBtn : ''}
-      ${nextOpen ? `<button class="btn" id="bNext">Next job ▶</button>` : ''}
-      ${autoCredits ? '' : rollBtn}
+    ${offerCredits ? `<p style="margin:${newToys.length > 2 ? 12 : 18}px 0 0"><b>${autoCredits ? "That's the whole toy box!" : "That's the big finale!"}</b></p>` : ''}
+    <div class="rbtns" style="padding-top:${offerCredits ? 8 : 18}px">
+      ${rollBtn ? `<div style="margin-bottom:8px">${rollBtn}</div>` : ''}
+      ${nextOpen ? `<button class="btn" id="bNext">${level.toy ? 'Next scene ▶' : 'Next job ▶'}</button>` : ''}
       <button class="btn" id="bRetry">Retry</button>
       <button class="btn" id="bMenu">Menu</button>
-    </p>`;
+    </div>`;
   $('result').classList.add('show');
-  const news = [newToys.length ? 'newtoy' : '', opened.length ? 'tada' : '', got.length ? 'ooh' : ''].filter(Boolean);
+  $('resultPanel').scrollTop = 0;
+  const news = [newToys.length ? 'newtoy' : '', opened.length ? 'tada' : '', patchesShown.length ? 'ooh' : ''].filter(Boolean);
   later(revealStars(st), () => news.forEach((n, i) => say(n, { prio: 6, wait: 6 + i * 2 })));
   $('bRetry').onclick = () => startLevel(level!);
   $('bMenu').onclick = openMenu;
@@ -1217,7 +1251,7 @@ function lose() {
   if (!level) return;
   state = 'result';
   sfx.clunk();
-  if (award(save, 'swamped')) { store(save); toast(`${PATCHES.swamped.icon} Patch: ${PATCHES.swamped.name}`); say('ooh', { prio: 6, wait: 2 }); }
+  if (award(save, 'swamped')) { store(save); if (!level.toy) { toast(`${PATCHES.swamped.icon} Patch: ${PATCHES.swamped.name}`); say('ooh', { prio: 6, wait: 2 }); } }
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">SWAMPED!</div>
     <p>The sand came down on top of you. Don't park under a steep pile${m.kind === 'excavator' ? ' or dump on your own tracks' : ''} — back out when the BURIED meter climbs.</p>
@@ -1287,14 +1321,20 @@ const MACHINES = [
 /** top of the menu: jam judges (or anyone short on time) can open everything, then jump straight to the highlights */
 const HIGHLIGHTS: [string, string][] = [['dino', 'first excavator'], ['hose', 'first water boss'], ['garden', 'the backyard'],
   ['clearing', 'real iron'], ['livewires', 'a site puzzle'], ['dambreak', 'the finale']];
+/** the toy box's highlights, for the chips under "Every chapter is open" (the developer's picks) */
+const TOY_HIGHLIGHTS: [string, string][] = [['lava', 'hop the lava'], ['trexpit', 'the toy digger'], ['volcano', 'both toys at once'], ['jet', 'the big finale']];
+/** quick-jump chips to some levels: [level id, a few words about it] */
+function jumpChips(list: [string, string][]) {
+  return list.map(([id, what]) => {
+    const i = LEVELS.findIndex(l => l.id === id);
+    return i < 0 ? '' : `<button class="chip" data-go="${i}"><b>${LEVELS[i].title}</b><span>${what}</span></button>`;
+  }).join('');
+}
 function judgeBar() {
   if (!save.unlockAll) return `<div class="judgebar">
       <div><b>Jam judge, or short on time?</b> The career opens up job by job. Skip the climb and open every job, machine and gear upgrade now.</div>
       <button class="btn" id="unlockAll">🔓 Unlock everything</button></div>`;
-  const chips = HIGHLIGHTS.map(([id, what]) => {
-    const i = LEVELS.findIndex(l => l.id === id);
-    return i < 0 ? '' : `<button class="chip" data-go="${i}"><b>${LEVELS[i].title}</b><span>${what}</span></button>`;
-  }).join('');
+  const chips = jumpChips(HIGHLIGHTS);
   return `<div class="judgebar open">
       <div><b>Everything's unlocked.</b> Jump to the highlights, or play any job below. <a href="#" id="relockAll">Lock it again</a></div>
       <div class="chips">${chips}</div></div>`;
@@ -1318,7 +1358,7 @@ function playMenu() {
       // the very first scene (the coached one) says so until you've cleared it
       const startHere = i === 0 && !save.levels[l.id];
       return `<button class="card ${open ? '' : 'locked'}" data-i="${i}" ${open ? '' : 'disabled'}${startHere ? ' style="border-color:var(--hv);box-shadow:4px 4px 0 var(--hv)"' : ''}>
-        <div class="tier">${l.icon ?? TOY_ICON[l.toy!.kind]} ${(l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => CREW_ICON[c.kind]).join('')}${startHere ? ' · <b style="color:#c47f00">👉 Start here</b>' : ''}</div>
+        <div class="ticons"><span>${l.icon ?? TOY_ICON[l.toy!.kind]}</span><span class="crew">${(l.crew ?? [{ kind: l.machine ?? 'dozer' }]).map(c => CREW_ICON[c.kind]).join('')}</span>${startHere ? '<b class="here">👉 Start here</b>' : ''}</div>
         <div class="t">${open ? '' : '🔒 '}${l.title}</div>
         <div class="d">${l.blurb}</div>
         <div class="s">${l.free ? '🌟 no goal, no clock' : '⭐'.repeat(st) + '☆'.repeat(3 - st)}</div></button>`;
@@ -1332,7 +1372,8 @@ function playMenu() {
       <button class="btn ghost" id="bCredits" style="font-size:14px;padding:6px 12px;margin:6px 0 0">🎬 Credits</button>
     </div>
     <p style="margin:6px 0 0">Shape the sandbox with your toy machines, then press <kbd>G</kbd>: <b>Let's see!</b> Your toys play it out, and the sand has to work.</p>
-    ${save.unlockAll ? `<div class="judgebar open" style="margin-top:12px"><div><b>Every chapter is open.</b> <a href="#" id="relockAll">Lock them again</a></div></div>`
+    ${save.unlockAll ? `<div class="judgebar open" style="margin-top:12px"><div><b>Every chapter is open.</b> Jump to the developer's picks, or play any scene below. <a href="#" id="relockAll">Lock them again</a></div>
+      <div class="chips">${jumpChips(TOY_HIGHLIGHTS)}</div></div>`
       : `<div class="judgebar" style="margin-top:12px"><div><b>Jam judge, or short on time?</b> Chapters open as you clear the one before. Skip ahead and open them all now.</div>
       <button class="btn" id="unlockAll">🔓 Open every chapter</button></div>`}
     ${chapters}
@@ -1824,7 +1865,7 @@ function frame(now: number) {
 
       const br = Math.max(...crew.map(c => c.buriedRatio));
       if (br > 0.5) halfBuried = true;
-      if (halfBuried && br < 0.05 && award(save, 'dug_out')) { store(save); toast(`${PATCHES.dug_out.icon} Patch: ${PATCHES.dug_out.name}`); say('ooh', { prio: 6, wait: 2 }); }
+      if (halfBuried && br < 0.05 && award(save, 'dug_out')) { store(save); if (!level.toy) { toast(`${PATCHES.dug_out.icon} Patch: ${PATCHES.dug_out.name}`); say('ooh', { prio: 6, wait: 2 }); } }
       if (broke) ruleBroken(broke);
       else if (br >= 1) { swamped = true; lose(); }
       else if (level.toy) { /* judged by the toy */ }
@@ -1847,7 +1888,14 @@ function frame(now: number) {
   } else {
     // keep sand alive in the background
     terrain.relax();
-    if (state === 'result' && inp.confirm) (document.querySelector('#resultPanel .btn') as HTMLElement | null)?.click();
+    // the result card: Enter / Ⓐ is Next (or Retry: never a new record's "Play it"), Esc / Start the menu, R / Y retry
+    if (state === 'result') {
+      const btn = (id: string) => document.getElementById(id);
+      // (a pad's Start goes on, like it starts a job from its briefing)
+      const press = inp.confirm || (inp.pause && usingPad) ? btn('bNext') ?? btn('bRetry') ?? document.querySelector<HTMLElement>('#resultPanel .rbtns .btn, #resultPanel .btn')
+        : inp.pause ? btn('bMenu') : inp.reset ? btn('bRetry') : null;
+      press?.click();
+    }
   }
 
   // HUD
@@ -1899,14 +1947,15 @@ function frame(now: number) {
     else if (m.rolled) showMsg(theme.id === 'Sandbox' ? 'OOPS!<small>It tipped over</small>' : 'ROLLED!', 0.2);
     else if (m.tipRisk > 0.85 || m.tipLean > 0.1) showMsg('<small>⚠ Tipping! Ease off the slope / lower the load</small>', 0.2);
     else if (m.buriedRatio > 0.45) showMsg('<small>Sand is coming down on you — move!</small>', 0.2);
-    else if (m.hint && msgTimer <= 0.25) showMsg(`<small>${m.hint}</small>`, 0.2);   // (a tip waits for a longer message to finish)
+    else if (m.hint && msgTimer <= 0.25 && !quietHint(m.hint)) showMsg(`<small>${m.hint}</small>`, 0.2);   // (a tip waits for a longer message to finish)
   }
   // a toy machine leaning too far: "whoa-whoa-whoaaa!", once a lean and not more than every 4 s
   const leaning = state === 'play' && !testing && theme.id === 'Sandbox' && !m.rolled && (m.tipRisk > 0.85 || m.tipLean > 0.1);
   if (leaning && !wasLeaning && now > tipSayAt) { say('tipping', { prio: 6 }); tipSayAt = now + 4000; }
   wasLeaning = leaning;
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) showMsg(''); }
-  if (toastQ.length && toastT <= 0) { const t = $('toast'), [txt, dur] = toastQ.shift()!; t.textContent = txt; t.style.opacity = '1'; toastT = dur; }
+  if (toastHold > 0) toastHold -= dt;
+  if (toastQ.length && toastT <= 0 && !testing && toastHold <= 0) { const t = $('toast'), [txt, dur] = toastQ.shift()!; t.textContent = txt; t.style.opacity = '1'; toastT = dur; }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = '0'; }
   sand(state === 'play' ? sandRate : 0, state === 'play' && focused);
   grind(state === 'play' ? rocks.scrape : 0, state === 'play' && focused);
@@ -1919,18 +1968,33 @@ function frame(now: number) {
   soundTick();
 
   // camera
-  zoom = Math.min(1.8, Math.max(0.55, zoom + inp.zoom * 0.08));
+  // (only on the job: off it, the pad's d-pad up is the music switch)
+  if (state === 'play') zoom = Math.min(1.8, Math.max(0.55, zoom + inp.zoom * 0.08));
   const fpv = state === 'play' && camMode === 'fpv';
   // play: follow the machine. result: slow victory orbit around the job site. menu: wide orbit.
   const atWork = state !== 'menu' && level;
   const focus = atWork ? (testing && toy ? toy.focus.clone() : new THREE.Vector3(m.pos.x, m.groundY, m.pos.y)) : new THREE.Vector3(0, 0, 0);
-  if (state === 'result' && level) {
+  const toyResult = state === 'result' && !!level?.toy && !!toy;
+  if (toyResult) {
+    // a toy scene: the payoff is wherever the toy got to (kept on the sandbox: the bowling ball can roll off the table)
+    const tf = toy!.focus, x = clampBox(tf.x), z = clampBox(tf.z), gy = terrain.heightAt(x, z);
+    focus.set(x, Math.max(gy - 0.5, Math.min(gy + 1.2, tf.y)), z);
+  } else if (state === 'result' && level) {
     // look at the first goal, or for a boss at what you were protecting
-    const tf = level.toy && toy ? toy.focus : null;
-    const g0 = level.goals[0] ?? level.boss?.protect[0] ?? (tf ? { x0: tf.x, x1: tf.x, z0: tf.z, z1: tf.z } : undefined);
+    const g0 = level.goals[0] ?? level.boss?.protect[0];
     if (g0) focus.set((g0.x0 + g0.x1) / 2, terrain.heightAt((g0.x0 + g0.x1) / 2, (g0.z0 + g0.z1) / 2), (g0.z0 + g0.z1) / 2).lerp(new THREE.Vector3(m.pos.x, m.groundY, m.pos.y), 0.4);
   }
-  const offScale = state === 'result' ? 0.75 : state === 'brief' ? Math.max(zoom, 1.3) : zoom;
+  const offScale = state === 'result' ? (toyResult ? 0.9 : 0.75) : state === 'brief' ? Math.max(zoom, 1.3) : zoom;
+  if (toyResult) {
+    // the card covers the bottom of the screen: aim short of the toy so it sits up in the space above the card (the
+    // top third, or the middle of the gap if the card's tall). The camera's slowly circling, so "short" turns with it
+    const top = $('resultPanel').getBoundingClientRect().top / innerHeight;
+    const want = Math.max(0.22, Math.min(1 / 3, top / 2));
+    const halfH = 9.75 * offScale * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const shift = (0.5 - want) * 2 * halfH / Math.sin(0.8);
+    const back = new THREE.Vector3(1, 0, 1).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), resultSpin);
+    focus.x += back.x * shift; focus.z += back.z * shift;
+  }
   if (state === 'brief' && tour.length) {
     // the briefing tour: rest on each stop in turn and light up its line on the card
     const at = Math.floor(briefT / TOUR_HOLD) % tour.length, s = tour[at];
@@ -1951,6 +2015,7 @@ function frame(now: number) {
       focus.x -= camFwd.x * shift; focus.z -= camFwd.y * shift;
     }
   }
+  if (state === 'brief' && tourSnap) { camTarget.copy(focus); tourSnap = false; }
   camTarget.lerp(focus, Math.min(1, dt * (state === 'result' ? 1.5 : state === 'brief' ? 1.8 : 4)));
   const off = atWork ? new THREE.Vector3(4.8, 7.0, 4.8).multiplyScalar(offScale) : new THREE.Vector3(9, 10, 9);
   camYaw += (camYawTarget - camYaw) * Math.min(1, dt * 8);

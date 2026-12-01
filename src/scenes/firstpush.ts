@@ -1,7 +1,7 @@
 import type { Level } from '../levels';
 import { frame, mound, noise } from '../shape';
 
-// The very first scene, coached step by step (coach.ts): the blue hatchback has to cross little brother's ditch.
+// The very first scene, coached step by step (coach.ts): the battery monster truck has to cross little brother's ditch.
 const level: Level = {
   id: 'firstpush',
   title: 'First Push',

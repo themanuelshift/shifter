@@ -17,6 +17,9 @@ const CAP = 0.03;               // bucket volume
 const R_MIN = 0.6, R_MAX = 1.9; // reach from machine centre
 const SLEW = 1.35;              // rad/s
 const DIG_R = 0.2;              // bucket footprint radius
+// the bucket is over the aim ring (close enough to scoop or dump there): swing within this, reach within this
+const ON_YAW = 0.1, ON_REACH = 0.15;
+const ON_SLACK = 1.6;           // once it's there it can trail a dragged ring by a bit more without lifting
 const PIVOT = new THREE.Vector3(0, 0.42, 0.2);
 const L1 = 1.0, L2 = 0.85;
 
@@ -43,6 +46,9 @@ export class Excavator extends Tracked {
   digging = false;
   dumping = false;
   inReach = true;
+  /** the bucket has swung over to the aim ring: scooping and dumping wait for it, so they happen at the ring */
+  onTarget = false;
+  private waitT = 0;   // seconds a button has been held while the arm is still swinging over
   private curl = 0;
   private house = new THREE.Group();
   private boomPivot = new THREE.Group();
@@ -89,6 +95,7 @@ export class Excavator extends Tracked {
     this.houseYaw = this.heading;
     this.reach = 1.0;
     this.fill = 0;
+    this.onTarget = false; this.waitT = 0;
     this.bucket.set(this.pos.x + Math.sin(this.heading) * this.reach, this.groundY + 0.5, this.pos.y + Math.cos(this.heading) * this.reach);
   }
 
@@ -117,7 +124,9 @@ export class Excavator extends Tracked {
       this.inReach = dist >= R_MIN - 0.05 && dist <= R_MAX + 0.05;
       const r = clamp(dist, R_MIN, R_MAX);
       this.reach += clamp(r - this.reach, -1.3 * dt, 1.3 * dt);
-    }
+      const s = this.onTarget ? ON_SLACK : 1;
+      this.onTarget = Math.abs(wrap(want - this.houseYaw)) < ON_YAW * s && Math.abs(r - this.reach) < ON_REACH * s;
+    } else this.onTarget = false;   // (parked, or swamped: nothing to dig with anyway)
     const bx = this.pos.x + Math.sin(this.houseYaw) * this.reach;
     const bz = this.pos.y + Math.cos(this.houseYaw) * this.reach;
     const surf = this.surfaceAt(bx, bz);
@@ -125,9 +134,13 @@ export class Excavator extends Tracked {
 
     // a rock under the bucket? small ones can be grabbed
     const rockHere = this.rocks?.nearest(bx, bz, 0.05) ?? null;
-    const grabbing = inp.cut && !swamped && this.fill === 0 && !this.held && rockHere !== null && rockHere.r <= ROCK_LIFT_MAX;
-    this.digging = inp.cut && !swamped && this.fill < this.cap && !overWall;
-    this.dumping = inp.raise && !swamped && this.fill > 0;
+    // (nothing happens mid-swing: the bucket stays up until it's over the ring, then a held button scoops / dumps)
+    const ready = this.onTarget && !swamped;
+    const grabbing = inp.cut && ready && this.fill === 0 && !this.held && rockHere !== null && rockHere.r <= ROCK_LIFT_MAX;
+    this.digging = inp.cut && ready && this.fill < this.cap && !overWall;
+    this.dumping = inp.raise && ready && this.fill > 0;
+    const waiting = !swamped && !this.onTarget && ((inp.cut && this.fill < this.cap) || (inp.raise && this.fill > 0));
+    this.waitT = waiting ? this.waitT + dt : 0;
     const carryY = Math.max(surf + 0.35, this.groundY + 0.55) + (this.held ? this.held.r : 0);
     const wantY = grabbing ? surf - 0.02 : this.digging ? surf - 0.03 : carryY;
     const by = this.bucket.y + clamp(wantY - this.bucket.y, -1.0 * dt, 1.0 * dt);
@@ -140,7 +153,7 @@ export class Excavator extends Tracked {
       this.held = rockHere; this.fill = this.cap;
       this.emitAt('dig', { x: bx, y: surf, z: bz }, 0.002);
     }
-    if (inp.cut && rockHere && rockHere.r > ROCK_LIFT_MAX) this.hint = 'Too heavy for the bucket — shove it with the dozer in 1st';
+    if (inp.cut && this.onTarget && rockHere && rockHere.r > ROCK_LIFT_MAX) this.hint = 'Too heavy for the bucket — shove it with the dozer in 1st';
     if (this.held) {
       this.held.mesh.position.set(bx, by - 0.08, bz);
       if (this.dumping) {
@@ -166,13 +179,14 @@ export class Excavator extends Tracked {
       else if (this.drop(bx, bz, amt)) { this.fill -= amt; this.emitAt('dump', { x: bx, y: by, z: bz }, amt); }
       if (this.fill < 1e-5) this.fill = 0;
     }
+    if (this.waitT > 0.15) this.hint = 'Swinging over…';
     if (this.fill > 0 && !this.held && Math.abs(this.v) > 0.7 && !this.dumping) {
       const slop = Math.min(this.fill, (Math.abs(this.v) - 0.7) * 0.02 * dt);
       if (this.drop(bx, bz, slop)) { this.fill -= slop; this.spilled += slop; if (Math.random() < 0.3) this.emitAt('dump', { x: bx, y: by, z: bz }, slop); }
       this.hint = 'Sand is slopping out of the bucket — slow down, or load a truck';
     }
     if (inp.cut && this.fill >= this.cap) this.hint = 'Bucket full — swing and dump (Shift / RMB / LT)';
-    if (inp.cut && overWall && !rockHere && !this.held) this.hint = "Can't dig through a wall";
+    if (inp.cut && this.onTarget && overWall && !rockHere && !this.held) this.hint = "Can't dig through a wall";
     if (this.gear === 0 && Math.abs(throttle) > 0.5) this.emptyRun += dt; else this.emptyRun = 0;
     if (this.emptyRun > 2.5) this.hint = 'Long drive? Shift up to travel (E / RB)';
 

@@ -10,7 +10,7 @@ const level: Level = {
   title: 'Strike! Alien Bowling',
   icon: '🎳',
   blurb: "Ten cheeky little aliens are playing skittles at the bottom of Sand Mountain, and they say nobody can knock them over! Your bowling ball is waiting at the top. Let go and it rolls wherever the sand takes it, and the castle is right in the way. Dig it a lane down the mountain and round the castle (deep and wide on the bend, so it stays in), then press G. Strike!",
-  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 165, sticks: 3,
+  tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 225, sticks: 3,
   spawn: { x: -1.4, z: -1.0, heading: Math.PI * 0.75 },
   walls: [...frame(), { x0: -0.3, z0: -0.2, x1: 0.9, z1: 1.0, h: 1.0, kind: 'castle' }],
   goals: [],

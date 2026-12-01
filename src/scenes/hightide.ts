@@ -16,6 +16,8 @@ const level: Level = {
   tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 150, sticks: 1,
   spawn: { x: 0.9, z: 0.7, heading: Math.PI },
   walls: frame(), goals: [],
+  // the briefing camera looks at the gap between the dunes
+  see: [[0, -1.4]],
   toy: { kind: 'tide', side: 'n', level: 0.42, rise: 0.03, max: 0.56, seconds: 16, erosion: 0.5, soak: 0.0005, low: 0.4,
     garden: { x0: -1.7, z0: -0.6, x1: 1.7, z1: 1.7 }, tolerance: 0.1, dolls: [[-1.35, 0.15], [-0.55, 0.05], [-0.95, -0.35]],
     table: [-0.95, 0.0], house: { x0: -0.7, z0: 2.1, x1: 0.7, z1: 3.3, top: 1.4 }, posts: [[-2.3, -2.6], [2.3, -2.6], [1.5, -0.3]], band: 0.58,

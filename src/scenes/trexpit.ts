@@ -14,6 +14,8 @@ const level: Level = {
   spawn: { x: -0.4, z: 2.4, heading: Math.PI },
   crew: [{ kind: 'excavator', x: -0.4, z: 2.4, heading: Math.PI }],
   walls: frame(), goals: [],
+  // the briefing camera looks at the birthday cake
+  see: [[3.0, 0.8]],
   toy: { kind: 'stomp', from: [-4.0, 0.8], to: [3.0, 0.8], speed: 0.9, depth: 0.25, side: 0.15, len: 0.3 },
   build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.25 + mound(x, z, -3.0, -2.6, 1.1, 0.3) + mound(x, z, -2.4, 0.8, 0.5, 0.14)),
 };

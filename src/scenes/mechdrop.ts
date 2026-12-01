@@ -15,6 +15,8 @@ const level: Level = {
   tier: 'Sandbox', stage: 'play', pay: 0, needXp: 0, par: 75,
   spawn: { x: -1.4, z: 2.1, heading: Math.PI / 2 },
   walls: frame(), goals: [],
+  // the briefing camera looks at the landing ring
+  see: [[1.4, 0.6]],
   toy: { kind: 'land', ring: [1.4, 0.6], ringR: 0.9, feet: [[1.15, 0.6], [1.65, 0.6]], foot: [0.22, 0.34], maxRange: 0.08, maxDiff: 0.06 },
   build: t => t.shape((x, z) => 0.45 + noise(x, z) * 0.3
     + mound(x, z, 1.15, 0.5, 0.5, 0.2)       // the lump under his west foot

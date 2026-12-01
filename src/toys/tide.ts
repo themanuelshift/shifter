@@ -145,10 +145,18 @@ export class TideToy implements Toy {
     this.rainbow = new THREE.Group();
     const cols = [0xff4b4b, 0xff9a2e, 0xffe14a, 0x5fd35a, 0x4aa8ff, 0x9a6bff];
     const [x0, x1, gz] = this.gap, span = (x1 - x0) / 2 + 0.2;
+    // it turns round its upright to face whichever camera is drawing it, so it never goes edge-on as the result
+    // camera swings round (set just before each arc's drawn, while its matrices can still change this frame)
+    const rb = this.rainbow, at = new THREE.Vector3(), eye = new THREE.Vector3();
+    const face = (_r: unknown, _s: unknown, cam: THREE.Camera) => {
+      at.setFromMatrixPosition(rb.matrixWorld); eye.setFromMatrixPosition(cam.matrixWorld);
+      const a = Math.atan2(eye.x - at.x, eye.z - at.z);
+      if (rb.rotation.y !== a) { rb.rotation.y = a; rb.updateMatrixWorld(true); }
+    };
     cols.forEach((c, i) => {
       const m = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
       const arc = new THREE.Mesh(new THREE.TorusGeometry(span - i * 0.075, 0.042, 6, 40, Math.PI), m);
-      arc.renderOrder = 3; this.rainbow!.add(arc); this.bow.push(m);
+      arc.renderOrder = 3; arc.onBeforeRender = face; rb.add(arc); this.bow.push(m);
     });
     this.rainbow.position.set((x0 + x1) / 2, 0.6, gz - 1.3);
     this.rainbow.visible = false;

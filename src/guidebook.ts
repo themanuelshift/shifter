@@ -56,3 +56,6 @@ export const PAGES: Page[] = [
 ];
 
 export const pageOf = (id: PageId) => PAGES.find(p => p.id === id)!;
+
+/** pages only the grown-up jobs (?grown) can turn up: no toy scene has a buried service or a boulder */
+export const GROWN_PAGES: PageId[] = ['float', 'rocks'];

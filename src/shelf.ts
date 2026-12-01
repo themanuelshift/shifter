@@ -29,8 +29,9 @@ const chapterStars = (n: number) => ({
 export const SHELF: ShelfToy[] = [
   // cars: they drive round the track you lay in Free Play (they all go the same: it's your track and your driving)
   { id: 'racer', kind: 'car', icon: '🏎️', name: 'Red Racer', desc: "Captain Sandy's old slot car. Quick, red, a bit scratched.", ...start },
-  { id: 'hatch', kind: 'car', icon: '🚙', name: 'Blue Hatchback', desc: 'The little battery car from your very first push.', ...clear('firstpush') },
-  { id: 'monster', kind: 'car', icon: '🛻', name: 'Monster Truck', desc: 'Jumped right over a sleeping dragon. Shhh.', ...clear('truckjump') },
+  // (First Push's car is the red monster truck, so it's that scene's prize; the knight's hatchback is the dragon's)
+  { id: 'monster', kind: 'car', icon: '🛻', name: 'Monster Truck', desc: "Your very first push got it right across little brother's ditch. Next stop: a sleeping dragon. Shhh.", ...clear('firstpush') },
+  { id: 'hatch', kind: 'car', icon: '🚙', name: 'Blue Hatchback', desc: "The knight's little battery car. He drove it to the far riverbank to watch the big jump.", ...clear('truckjump') },
   { id: 'soapbox', kind: 'car', icon: '📦', name: 'Soapbox Racer', desc: 'A crate, four pram wheels and a lot of nerve. Won it off the bowling aliens.', ...clear('derby') },
   { id: 'police', kind: 'car', icon: '🚓', name: 'Police Car', desc: 'Lights flashing, sirens on: the aliens have landed!', ...clear('aliens') },
   { id: 'taxi', kind: 'car', icon: '🚕', name: 'Taxi', desc: 'Got the princess home from the fort. Keep the change.', ...clear('cannon') },
