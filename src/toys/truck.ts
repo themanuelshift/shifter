@@ -41,6 +41,21 @@ const PARKED = "BONK!<small>Your dozer's in the way. Drive it out of the truck's
 /** how long the win's little show runs before the result (the dragon rolls over; the strike and the aliens' getaway) */
 const SHOW = { dragon: 2.4, ball: 3.4 };
 
+/** the red pull-back monster truck, facing +z on its big black wheels (they're listed in `wheels`, to spin about x) */
+export function monsterTruck(body = new THREE.Group(), wheels: THREE.Object3D[] = []) {
+  const red = toyMat(0xd8342c, 0.35), black = toyMat(0x1d1d1f, 0.8), chrome = toyMat(0xd9dde0, 0.2);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.5), red); cab.position.y = 0.3; body.add(cab);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.24), red); top.position.set(0, 0.43, -0.04); body.add(top);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.09, 0.02), toyMat(0x2b3f55, 0.1)); glass.position.set(0, 0.43, 0.085); body.add(glass);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.04), chrome); bar.position.set(0, 0.24, 0.27); body.add(bar);
+  for (const [x, z] of [[-0.21, 0.17], [0.21, 0.17], [-0.21, -0.17], [0.21, -0.17]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 14), black);
+    w.rotation.z = Math.PI / 2; w.position.set(x, 0.12, z); body.add(w); wheels.push(w);
+  }
+  body.traverse(o => { o.castShadow = true; });
+  return { body, wheels };
+}
+
 /** Monster truck jump: wind it up, let go, it drives straight off whatever ramp you've built. */
 export class TruckToy implements Toy {
   readonly goal: string;
@@ -87,16 +102,7 @@ export class TruckToy implements Toy {
   private build() {
     if (this.d.look === 'soapbox') { this.buildSoapbox(); return; }
     if (this.d.look === 'ball') { this.buildBall(); return; }
-    const red = toyMat(0xd8342c, 0.35), black = toyMat(0x1d1d1f, 0.8), chrome = toyMat(0xd9dde0, 0.2);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.5), red); cab.position.y = 0.3; this.body.add(cab);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.24), red); top.position.set(0, 0.43, -0.04); this.body.add(top);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.09, 0.02), toyMat(0x2b3f55, 0.1)); glass.position.set(0, 0.43, 0.085); this.body.add(glass);
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.04), chrome); bar.position.set(0, 0.24, 0.27); this.body.add(bar);
-    for (const [x, z] of [[-0.21, 0.17], [0.21, 0.17], [-0.21, -0.17], [0.21, -0.17]]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 14), black);
-      w.rotation.z = Math.PI / 2; w.position.set(x, 0.12, z); this.body.add(w); this.wheels.push(w);
-    }
-    this.body.traverse(o => { o.castShadow = true; });
+    monsterTruck(this.body, this.wheels);
   }
 
   /** a soapbox racer: a wooden crate on pram wheels, a red nose, a number, and Captain Sandy standing in it */

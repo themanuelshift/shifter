@@ -1,6 +1,6 @@
 # SHIFTER
 
-A tiny sandbox toy box for **GitHub Game Off 2026** (theme: **SHIFT**) by The Manuel Shift.
+A tiny sandbox toy box for **GitHub Game Off 2026** (theme: **SHIFT**) by theManuelShift.
 
 You're a kid in a sandbox with a toy bulldozer and a toy digger. Every scene is a little make-believe
 emergency (aliens marching on the dollhouse, the floor is lava, a T-rex heading for the birthday cake, the
@@ -58,6 +58,12 @@ or can't), `fill.ts` (water finds its level: moats and tides), `water.ts` (shall
 drawn as lava), `marble.ts` (cannonballs, bowling), and `props.ts` (the procedural toys: dollhouse, UFO, aliens,
 army men, pirate ship, T-rex). Chapters open as you clear the one before; the menu's judge bar opens them all.
 The older grown-up career jobs are still in the code (`src/levels.ts`): add `?grown` to the address to see them.
+
+## Credits (`src/credits.ts`)
+Clear the whole toy box and the credits roll by themselves: a 70-second film made in the sandbox (Ace's jet flyover, a
+kid's-eye monster-truck jump, a splash, Rexy chasing the dolls home, and the toy dozer bowling over a row of
+cheering knights) to the Afterburner record, with the names scrolling up the side. The menu's 🎬 Credits button
+plays it any time.
 
 ## Toy Shelf (`src/shelf.ts`)
 Every toy-box scene you clear puts a toy on the shelf (in the menu), and a few more come from stars and from

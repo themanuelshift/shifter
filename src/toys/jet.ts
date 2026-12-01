@@ -39,7 +39,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 /** the jet, facing +z with its main wheels at the origin: grey with red stripes, swept wings, twin fins, a bubble
  *  canopy with Ace inside */
-function buildJet() {
+export function buildJet() {
   const g = new THREE.Group(), body = new THREE.Group(); body.scale.setScalar(K); g.add(body);
   const grey = toyMat(0xb3bec9, 0.35), red = toyMat(0xe0352b, 0.35), dark = toyMat(0x2b2f36, 0.6), white = toyMat(0xf6f6f2, 0.4);
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, p: THREE.Object3D = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; p.add(m); return m; };
@@ -94,7 +94,7 @@ function buildJet() {
 }
 
 /** Ace, the pilot (she's on the Toy Shelf too): an orange flight suit and a white helmet with a dark visor (about 0.15 tall) */
-function buildPilot() {
+export function buildPilot() {
   const g = new THREE.Group(), orange = toyMat(0xff8a1f, 0.5), white = toyMat(0xf6f6f2, 0.3);
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, p: THREE.Object3D = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; p.add(m); return m; };
   add(new THREE.CapsuleGeometry(0.028, 0.045, 4, 10), orange, 0, 0.055, 0);

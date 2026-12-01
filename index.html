@@ -139,6 +139,37 @@
   .btn:hover { transform: translate(-1px,-1px); box-shadow: 4px 4px 0 var(--ink); }
   .controls { font-size: 13px; line-height: 1.6; columns: 2; }
   kbd { background: var(--ink); color: var(--paper); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+  /* the credits (credits.ts): letterbox bars, the roll up the right, a caption bottom left, the end card, and a black for the cuts */
+  body[data-state="credits"] .hud, body[data-state="credits"] #musicBtn { display: none !important; }
+  #credits { position: fixed; inset: 0; z-index: 9; display: none; cursor: pointer; overflow: hidden; }
+  #credits.show { display: block; }
+  #credits.leaving { pointer-events: none; }
+  #credits.leaving > :not(.cr-fade) { display: none; }
+  #credits .cr-bar { position: absolute; left: 0; right: 0; height: 6vh; background: #0d0a06; }
+  #credits .cr-bar.top { top: 0; } #credits .cr-bar.bot { bottom: 0; }
+  #credits .cr-bar span { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); font-weight: 800; font-size: 12px; color: rgba(255,246,227,.5); }
+  #credits .cr-roll { position: absolute; top: 6vh; bottom: 6vh; right: 0; width: min(30vw, 400px); overflow: hidden;
+    background: linear-gradient(90deg, rgba(20,15,8,0), rgba(20,15,8,.42) 35%);
+    -webkit-mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent); mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent); }
+  #credits .cr-in { position: absolute; left: 0; right: 0; top: 0; padding: 0 22px 0 40px; text-align: center; color: var(--paper); text-shadow: 2px 2px 0 var(--ink); will-change: transform; }
+  #credits .cr-in .logo { font-size: 56px; }
+  #credits .cr-in .tag { font-weight: 800; font-size: 16px; margin: 8px 0 0; }
+  #credits .cr-in h4 { font-family: 'Bungee'; font-weight: normal; font-size: 14px; letter-spacing: 1px; color: var(--hv); margin: 40px 0 6px; }
+  #credits .cr-in p { margin: 0; font-weight: 800; font-size: 20px; line-height: 1.3; }
+  #credits .cr-in small { display: block; font-size: 13px; font-weight: 600; opacity: .85; margin-top: 3px; }
+  #credits .cr-cap { position: absolute; left: 4vw; bottom: calc(6vh + 26px); color: var(--paper); text-shadow: 2px 2px 0 var(--ink);
+    opacity: 0; transform: translateX(-24px); transition: opacity .35s, transform .45s cubic-bezier(.2,1.4,.4,1); }
+  #credits .cr-cap.on { opacity: 1; transform: none; }
+  #credits .cr-cap small { display: block; font-weight: 800; font-size: 15px; opacity: .9; }
+  #credits .cr-cap b { display: block; font-family: 'Bungee'; font-weight: normal; font-size: 34px; color: var(--hv); text-shadow: 3px 3px 0 var(--ink); line-height: 1.05; }
+  #credits .cr-card { position: absolute; left: 0; right: 0; top: 10vh; text-align: center; color: var(--paper); text-shadow: 2px 2px 0 var(--ink); }
+  #credits .cr-card > * { opacity: 0; transform: scale(.5); transition: opacity .3s, transform .5s cubic-bezier(.2,1.6,.4,1); }
+  #credits .cr-card > .on { opacity: 1; transform: none; }
+  #credits .cr-card .logo { font-size: min(13vw, 112px); }
+  #credits .cr-thanks { font-family: 'Bungee'; font-size: min(5.5vw, 40px); margin-top: 10px; }
+  #credits .cr-sub { font-weight: 800; font-size: 18px; margin-top: 6px; }
+  #credits .cr-fade { position: absolute; inset: 0; background: #000; pointer-events: none; }
+  @media (max-width: 760px) { #credits .cr-roll { width: 46vw; } #credits .cr-in p { font-size: 16px; } #credits .cr-cap b { font-size: 24px; } }
 </style>
 </head>
 <body data-state="menu">
@@ -163,6 +194,7 @@
   <div id="result" class="overlay"><div class="panel" id="resultPanel" style="max-width:520px;text-align:center"></div></div>
   <div id="brief" class="overlay"><div class="panel brief" id="briefPanel"></div></div>
   <div id="pause" class="overlay"><div class="panel brief" id="pausePanel"></div></div>
+  <div id="credits"></div>
 
   <script type="module" src="/src/main.ts"></script>
 </body>

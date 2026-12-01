@@ -16,6 +16,8 @@ export interface Save {
   car?: string;
   /** the Toy Shelf record the toy box plays (shelf.ts, music.ts) */
   record?: string;
+  /** the credits have rolled by themselves once (after clearing the whole toy box) */
+  credits?: boolean;
 }
 
 export const PATCHES: Record<string, { name: string; desc: string; icon: string }> = {

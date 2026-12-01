@@ -31,6 +31,7 @@ import { initLook } from './look';
 import { RuleBook, Broken, ruleIcon } from './rules';
 import { SHELF, has, owned, myCar, myRecord, ShelfDisplay, type ShelfToy } from './shelf';
 import { Placer, loadSandbox, storeSandbox, clearSandbox, packHeights, unpackHeights } from './freeplay';
+import { Credits } from './credits';
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -193,7 +194,7 @@ scene.add(placer.group);
 type FreeTool = 'off' | 'track' | 'sticks' | 'toys';
 let freeTool: FreeTool = 'off', freeSaveT = 0, clearArm = 0, skipFreeSave = false;
 function saveFree() {
-  if (!level?.free || !toy?.track) return;
+  if (!level?.free || !toy?.track || state === 'credits') return;   // (the credits have borrowed the sand)
   storeSandbox({ h: packHeights(terrain.h), track: toy.track.laidKinds, sticks: sticks.placed.map(p => [p.x, p.z, p.ang]),
     toys: placer.placed.map(p => [p.id, p.x, p.z, p.ang]), crew: crew.map(c => [c.kind, c.pos.x, c.pos.y, c.heading]) });
 }
@@ -217,12 +218,13 @@ function setFreeTool(t: FreeTool) {
 }
 window.addEventListener('pagehide', () => saveFree());
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveFree(); hush(); } });
+const heard = () => state !== 'menu' && state !== 'credits';
 const toyCtx: ToyCtx = {
   terrain, wallTop, water, fx,
-  // (a toy still playing on behind the menu, like the jet's air show, keeps quiet there)
-  sound: { hit: e => { if (state !== 'menu') rockHit(e); }, roll: r => { toyRoll = r; }, splash: sz => { if (state !== 'menu') splash(sz); },
-    go: () => { if (state !== 'menu') sfx.go(); }, say: (line, o) => { if (state !== 'menu') say(line, o); },
-    fx: (name, o) => { if (state !== 'menu') kidFx(name, o); }, loop: (name, level, rate) => { if (state !== 'menu') loop(name, level, rate); } },
+  // (a toy still playing on behind the menu or the credits, like the jet's air show, keeps quiet there)
+  sound: { hit: e => { if (heard()) rockHit(e); }, roll: r => { toyRoll = r; }, splash: sz => { if (heard()) splash(sz); },
+    go: () => { if (heard()) sfx.go(); }, say: (line, o) => { if (heard()) say(line, o); },
+    fx: (name, o) => { if (heard()) kidFx(name, o); }, loop: (name, level, rate) => { if (heard()) loop(name, level, rate); } },
   shake: a => { shake = Math.max(shake, a); },
   machines: () => crew.map(c => ({ x: c.pos.x, z: c.pos.y, heading: c.heading })),
 };
@@ -355,7 +357,7 @@ function syncTerrain(level: Level | null) {
       const nearly = !ok && goalProgress[z - 1] > 0.6 && g.type !== 'rocks';
       tmp.lerp(ok ? C_OK : C_TODO, nearly ? 0.55 + 0.35 * Math.sin(performance.now() * 0.008) : 0.45);
     }
-    rules.tint(k, tmp);
+    if (level) rules.tint(k, tmp);
     colors[k * 3] = tmp.r; colors[k * 3 + 1] = tmp.g; colors[k * 3 + 2] = tmp.b;
   }
   pos.needsUpdate = true;
@@ -510,8 +512,8 @@ function floodMarkers(f: Flood) {
 
 // ---------- game state ----------
 // brief: the job's briefing card is up and the camera tours the site; nothing runs and the clock hasn't started.
-// pause: Esc mid-job; everything holds until Resume.
-type State = 'menu' | 'brief' | 'play' | 'pause' | 'result';
+// pause: Esc mid-job; everything holds until Resume. credits: the credits film is on (credits.ts), over the menu or a result.
+type State = 'menu' | 'brief' | 'play' | 'pause' | 'result' | 'credits';
 let state: State = 'menu';
 let level: Level | null = null;
 let time = 0;
@@ -1101,6 +1103,11 @@ function win() {
   const next = level.toy ? (box < 0 ? undefined : LEVELS.find(l => l.id === TOY_BOX[box + 1]))
     : LEVELS.slice(LEVELS.indexOf(level) + 1).find(l => !l.toy);
   const nextOpen = next && (next.toy ? chapterOpen(next.chapter ?? 1, LEVELS, l => !!save.levels[l.id], !!save.unlockAll) : save.unlockAll || save.xp >= next.needXp);
+  // the credits: the first time every toy-box scene is done they come next (rolling by themselves after a bit, unless
+  // you're busy with the card); the air show, the box's finale, offers them (just a button) till then
+  const wholeBox = !!level.toy && TOY_BOX.every(id => id === 'freeplay' || save.levels[id]);
+  const autoCredits = wholeBox && !creditsSeen(), offerCredits = autoCredits || (level.id === 'jet' && !creditsSeen());
+  const rollBtn = offerCredits ? `<button class="btn" id="bRoll">🎬 Roll the credits ▶</button>` : '';
   $('resultPanel').innerHTML = `
     <div class="logo" style="font-size:44px">JOB DONE!</div>
     <div style="font-size:42px;margin:8px 0">${starSlots()}</div>
@@ -1111,8 +1118,11 @@ function win() {
     ${newToys.map(t => `<div class="newtoy"><span>${t.icon}</span><div><b>New on the Toy Shelf: ${t.name}</b><br>${t.desc} ${shelfUse(t)}${
       t.kind === 'record' ? `<br><button class="btn" data-playrec="${t.id}" style="font-size:13px;padding:4px 10px;margin-top:6px">▶ Play it</button>` : ''}</div></div>`).join('')}
     ${opened.map(ch => `<div class="newtoy"><span>${ch.icon}</span><div><b>Chapter ${ch.n} is open: ${ch.title}</b></div></div>`).join('')}
-    <p style="margin-top:18px">
+    ${offerCredits ? `<p style="margin:18px 0 0"><b>${autoCredits ? "That's the whole toy box!" : "That's the big finale!"}</b></p>` : ''}
+    <p style="margin-top:${offerCredits ? 8 : 18}px">
+      ${autoCredits ? rollBtn : ''}
       ${nextOpen ? `<button class="btn" id="bNext">Next job ▶</button>` : ''}
+      ${autoCredits ? '' : rollBtn}
       <button class="btn" id="bRetry">Retry</button>
       <button class="btn" id="bMenu">Menu</button>
     </p>`;
@@ -1128,7 +1138,80 @@ function win() {
     pickRecord(b.dataset.playrec!);
     recBtns.forEach(o => o.textContent = o === b ? '🔊 Now playing' : '▶ Play it');
   });
+  if (offerCredits) {
+    // the whole box: a countdown on the button, then they roll (touch anything and it waits for you to press it); back
+    // on this card after, with the stars all in and a button to see them again
+    const b = $('bRoll'), touch = ['pointerdown', 'wheel', 'keydown'];
+    let counting = autoCredits;
+    const hold = () => { counting = false; touch.forEach(e => removeEventListener(e, held, true)); };
+    const held = () => { if (!counting) return; hold(); if (b.isConnected && b.className === 'btn') b.textContent = '🎬 Roll the credits ▶'; };
+    const roll = () => {
+      hold();
+      if (autoCredits) { (save as CreditsSave).credits = true; store(save); }
+      rollCredits(() => {
+        document.querySelectorAll<HTMLElement>('#resultPanel .rs').forEach((e, i) => { if (i < st) e.textContent = '⭐'; });
+        // (a small one now: Enter on this card is for the other buttons)
+        b.className = 'chip'; b.style.margin = '0 4px'; b.textContent = '🎬 Watch the credits again'; b.onclick = () => rollCredits();
+      });
+    };
+    b.onclick = roll;
+    if (counting) {
+      touch.forEach(e => addEventListener(e, held, true));
+      for (let k = 1; k <= CREDITS_IN; k++) later(k, () => {
+        if (!counting || state !== 'result') return hold();
+        b.textContent = k < CREDITS_IN ? `🎬 Roll the credits ▶ ${CREDITS_IN - k}` : '🎬 Roll the credits ▶'; if (k === CREDITS_IN) roll();
+      });
+    }
+  }
 }
+
+// ---------- the credits (credits.ts): a little film in the sandbox, then back where you were ----------
+const CREDITS_IN = 12;   // seconds the whole-toy-box card waits before rolling them
+type CreditsSave = typeof save & { credits?: boolean };
+/** seen the credits roll for the whole toy box (the save's one credits flag) */
+const creditsSeen = () => !!(save as CreditsSave).credits;
+let credits: Credits | null = null, creditsBack: (() => void) | null = null, creditsSkip = false;
+let creditsSnap: { from: State; h: Float32Array; solid: Uint8Array; block: Uint8Array; wall: Float32Array; marks: Float32Array; cam: THREE.Vector3;
+  shown: [THREE.Object3D, boolean][]; theme: Theme } | null = null;
+/** roll the credits over the menu or a result card: the scene's sand, toys, camera and music are put back after
+ *  (`back` runs once the card's up again) */
+function rollCredits(back: (() => void) | null = null) {
+  if (state === 'credits') return;
+  ensureAudio();
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  newScreen(); toastQ.length = 0; showMsg('');
+  const hide = [levelGroup, shelfShow.group, placer.group, sticks.group, rocks.group, water.mesh, rain.group, reticle, fx.mesh, fx.puffs.mesh, ...ALL.map(c => c.mesh)];
+  creditsSnap = { from: state === 'result' ? 'result' : 'menu', h: terrain.h.slice(), solid: terrain.solid.slice(), block: terrain.block.slice(), wall: wallTop.slice(),
+    marks: marks.slice(), cam: camTarget.clone(), shown: hide.map(o => [o, o.visible]), theme };
+  for (const o of hide) o.visible = false;
+  marks.fill(0);
+  applyTheme(THEMES.Sandbox);
+  $('menu').classList.remove('show'); $('result').classList.remove('show');
+  creditsBack = back; creditsSkip = false;
+  state = 'credits';
+  // the Afterburner record, from the top (if it's your record already, step off it a moment so it starts again)
+  musicTier('box');
+  if (myRecord(save) === 'afterburner') musicRecord('shuffle');
+  musicRecord('afterburner');
+  (credits ??= new Credits({ scene, camera, terrain, wallTop })).start();
+}
+/** the credits are over (or skipped): everything back as it was, and the menu or the result card up again */
+function endCredits() {
+  const s = creditsSnap; if (!s || !credits) return;
+  credits.stop();
+  terrain.h.set(s.h); terrain.solid.set(s.solid); terrain.block.set(s.block); wallTop.set(s.wall); marks.set(s.marks); prevH.set(terrain.h);
+  for (const [o, v] of s.shown) o.visible = v;
+  camTarget.copy(s.cam); wetSplash.length = 0;
+  applyTheme(s.theme);
+  creditsSnap = null; state = s.from;
+  musicRecord(myRecord(save));
+  if (s.from === 'result') { $('result').classList.add('show'); creditsBack?.(); }
+  else openMenu();
+  creditsBack = null;
+}
+// Esc, a click or any key skips them (M and P still do the music and the graphics); a pad's buttons skip in frame()
+addEventListener('keydown', e => { if (state === 'credits' && !e.repeat && !['KeyM', 'KeyP'].includes(e.code) && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) creditsSkip = true; });
+$('credits').addEventListener('click', () => { if (state === 'credits') creditsSkip = true; });
 
 function lose() {
   if (!level) return;
@@ -1245,7 +1328,8 @@ function playMenu() {
   }).join('');
   return `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
-      <div><h1 class="logo">SHIFTER</h1><div class="by">a sandbox full of toy adventures, by The Manuel Shift · Game Off 2026</div></div>
+      <div><h1 class="logo">SHIFTER</h1><div class="by">a sandbox full of toy adventures, by theManuelShift · Game Off 2026</div></div>
+      <button class="btn ghost" id="bCredits" style="font-size:14px;padding:6px 12px;margin:6px 0 0">🎬 Credits</button>
     </div>
     <p style="margin:6px 0 0">Shape the sandbox with your toy machines, then press <kbd>G</kbd>: <b>Let's see!</b> Your toys play it out, and the sand has to work.</p>
     ${save.unlockAll ? `<div class="judgebar open" style="margin-top:12px"><div><b>Every chapter is open.</b> <a href="#" id="relockAll">Lock them again</a></div></div>`
@@ -1342,6 +1426,7 @@ function openMenu() {
   });
   document.getElementById('bGrown')?.addEventListener('click', () => { menuMode = 'grown'; openMenu(); $('menuPanel').scrollTop = 0; });
   document.getElementById('bPlaytime')?.addEventListener('click', () => { menuMode = 'play'; openMenu(); $('menuPanel').scrollTop = 0; });
+  document.getElementById('bCredits')?.addEventListener('click', () => rollCredits());
   document.getElementById('unlockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = true; store(save); openMenu(); sayOr('tada', { prio: 6 }, sfx.place); });
   document.getElementById('relockAll')?.addEventListener('click', e => { e.preventDefault(); save.unlockAll = false; store(save); openMenu(); });
   document.querySelectorAll<HTMLButtonElement>('#menuPanel [data-car], #menuPanel [data-rec]').forEach(b => {
@@ -1586,7 +1671,7 @@ startLevel(LEVELS[0]); state = 'menu'; openMenu();
 
 function frame(now: number) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.033, (now - last) / 1000);
+  const dt = Math.min(0.033, (now - last) / 1000), realDt = Math.min(0.25, (now - last) / 1000);
   last = now;
   const inp = poll();
   if (inp.moveX || inp.moveY || inp.cut) ensureAudio();
@@ -1755,6 +1840,10 @@ function frame(now: number) {
   } else if (state === 'pause') {
     if (inp.pause || inp.confirm) resumeJob();
     else if (inp.reset && level && !level.free) { resets++; startLevel(level); }
+  } else if (state === 'credits') {
+    // the credits: any key, a click or a pad button skips them (after a moment, so the click that rolled them doesn't)
+    if ((creditsSkip || inp.pause || inp.confirm || inp.start || inp.test || inp.reset || inp.build || inp.swap || inp.view) && (credits?.t ?? 1) > 0.15) endCredits();
+    creditsSkip = false;
   } else {
     // keep sand alive in the background
     terrain.relax();
@@ -1823,7 +1912,9 @@ function frame(now: number) {
   grind(state === 'play' ? rocks.scrape : 0, state === 'play' && focused);
   setVehicle(m === wagon ? 'wagon' : 'engine');
   engine(m.rpm, m === dozer ? dozer.load : m === skid ? skid.load : 0, state === 'play' && focused, m.v < -0.05);
-  musicUpdate(state === 'play' && focused ? 'play' : 'menu', Math.max(m === dozer ? dozer.load : m === skid ? skid.load : 0, sandRate / 300), dt);
+  // (the credits get the whole record: drums and the working-hard layer)
+  if (state === 'credits') musicUpdate('play', 0.7, dt);
+  else musicUpdate(state === 'play' && focused ? 'play' : 'menu', Math.max(m === dozer ? dozer.load : m === skid ? skid.load : 0, sandRate / 300), dt);
   if (musicOn() !== musicWas) { musicWas = musicOn(); kidFx('click'); }   // (M, the pad's d-pad up or the HUD button)
   soundTick();
 
@@ -1871,7 +1962,7 @@ function frame(now: number) {
   if (state === 'menu') off.applyAxisAngle(new THREE.Vector3(0, 1, 0), now * 0.00005);
   camera.position.copy(camTarget).add(off);
   camera.lookAt(camTarget);
-  let wantFov = 38;
+  let wantFov = state === 'credits' && credits ? credits.fov : 38;
   const cabless = theme.id === 'Sandbox' || m.kind === 'wagon';
   cockpit.group.visible = fpv && !cabless;
   if (cockpit.group.visible) cockpit.update(dt, m, inp, theme.id);
@@ -1935,13 +2026,17 @@ function frame(now: number) {
     camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
     shake *= Math.exp(-dt * 9);
   }
-  waterFx(dt);
+  if (state === 'credits' && credits) {
+    // the credits film runs its own camera and sand, on the real clock to keep time with the music (and when it's over,
+    // everything goes back)
+    if (credits.update(realDt)) camTarget.copy(credits.focus); else endCredits();
+  } else waterFx(dt);
   fx.update(dt);
   peopleUpdate(dt, new THREE.Vector3(m.pos.x, m.groundY, m.pos.y));
   sun.target.position.copy(camTarget); sun.position.copy(camTarget).add(new THREE.Vector3(-8, 9, 3));
   sun.target.updateMatrixWorld();
 
-  syncTerrain(level);
+  syncTerrain(state === 'credits' ? null : level);
   water.sync();
   look.render(dt, camTarget, fpv);
 }
@@ -1957,5 +2052,5 @@ addEventListener('resize', () => {
 // debug hook for automated play-testing
 (window as any).__shifter = { rocks, scene, look, terrain, dozer, excavator, aim, sticks, water,
   bossFwd: (s: number) => { for (let f = 0; f < s * 60 && state === 'play'; f++) bossTick(1 / 60); return { bossPhase, bossT, levels: meter?.levels }; }, machine: () => m, setZoom: (z: number) => { zoom = z; }, startLevel: (i: number, brief = false) => startLevel(LEVELS[i], brief), levelIndex: (id: string) => LEVELS.findIndex(l => l.id === id), toy: () => toy, placer: () => placer, test: () => startTest(), watch: (i: number, counts = false) => watchBot(LEVELS[i], counts), musicNow, openMenu, save, goals: () => goalProgress,
-  state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob,
+  state: () => state, begin: beginJob, pause: pauseJob, resume: resumeJob, rollCredits: () => rollCredits(), credits: () => credits, skipCredits: () => { creditsSkip = true; },
   soundLog, soundStats, audioLoadStats, sfx: { ...sfx, say, fx: kidFx, loop, splash, hit: rockHit, ready: cueReady, recorded, cues: cueInfo, stats: audioLoadStats, meter: outputMeter } };
